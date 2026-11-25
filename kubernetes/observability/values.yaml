@@ -7,6 +7,7 @@ images:
   grafana: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
   nodeExporter: quay.io/prometheus/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
   query: nginxinc/nginx-unprivileged:1.28.2-alpine@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8
+  kubeStateMetrics: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.18.0@sha256:1545919b72e3ae035454fc054131e8d0f14b42ef6fc5b2ad5c751cafa6b2130e
 loki:
   retention: 720h
   storage: {class: local-path, size: 20Gi}
@@ -22,7 +23,10 @@ prometheus:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: "1", memory: 1Gi}
 grafana:
+  # Resource reference, not a credential value.
+  # kics-scan ignore-line
   adminSecret: observability-grafana-admin
+  ingressHost: ""
   storage: {class: local-path, size: 1Gi}
   # Optional OIDC secret must contain client_id and client_secret.
   # No public route is added even when OIDC is enabled.
@@ -32,7 +36,9 @@ grafana:
     limits: {cpu: 500m, memory: 512Mi}
 collector:
   # Deliberately collect only disposable synthetic sources until opted in.
+  mode: allowlist
   namespaces: [observability-smoke]
+  excludeNamespaces: []
   statePath: /var/lib/infra-observability/fluent-bit
   resources:
     requests: {cpu: 50m, memory: 64Mi}
@@ -41,6 +47,10 @@ nodeExporter:
   resources:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {cpu: 200m, memory: 128Mi}
+kubeStateMetrics:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {cpu: 300m, memory: 256Mi}
 query:
   resources:
     requests: {cpu: 10m, memory: 16Mi}

@@ -6,4 +6,6 @@ k3s_observability_verify_only: false
 # Explicit one-time recovery only: verify the exact Secret UID and credential
 # match before repairing an interrupted initial credential receipt.
 k3s_observability_recover_admin_uid: ""
+# Explicit, one-time kind/name: UID approvals for objects left by failed Helm.
+k3s_observability_recover_resource_uids: {}
 k3s_observability_chart: "{{ playbook_dir }}/../../kubernetes/observability"

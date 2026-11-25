@@ -27,7 +27,7 @@
   ansible.builtin.assert:
     that:
       - item.item | bootstrap_resource_subset(item.stdout | from_json)
-      - (item.stdout | from_json).metadata.uid == k3s_observability_receipt.uids[item.item.kind + '/' + item.item.metadata.name]
+      - (item.stdout | from_json).metadata.uid == ((k3s_observability_current_identities | items2dict) if k3s_observability_current_identities is defined else k3s_observability_receipt.uids)[item.item.kind + '/' + item.item.metadata.name]
     fail_msg: Applied public configuration differs from the rendered desired state.
   loop: "{{ k3s_observability_public.results }}"
   loop_control:

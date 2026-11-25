@@ -3,13 +3,17 @@
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import time
 import uuid
 from urllib.parse import urlencode
 
-from query import query_path
+try:
+    from .query import query_path
+except ImportError:  # Direct script execution.
+    from query import query_path
 
 IMAGE = "alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a"
 NAMESPACE = "observability-smoke"
@@ -29,9 +33,8 @@ def read_records(kubectl, query, *, now=None):
     ]
 
 
-def restart_owned_stack(kubectl, query, sample):
+def restart_owned_stack(kubectl, query, sample, marker, owner):
     """Verify old data and new delivery across a bounded, owned-stack outage."""
-    start = time.time_ns()
     for kind, name in [("deployment", "observability-loki"), ("daemonset", "observability-fluent-bit")]:
         resource = json.loads(kubectl("-n", "observability", "get", kind, name, "-o=json").stdout)
         metadata = resource["metadata"]
@@ -48,17 +51,98 @@ def restart_owned_stack(kubectl, query, sample):
         ]
         kubectl("-n", "observability", "patch", kind, name, "--type=json", "-p", json.dumps(patch))
         kubectl("-n", "observability", "rollout", "status", kind + "/" + name, "--timeout=120s")
+    start = time.time_ns()
+    fresh = marker + "-after-" + uuid.uuid4().hex
+    kubectl(
+        "-n",
+        NAMESPACE,
+        "create",
+        "-f=-",
+        body={
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {
+                "name": "recovery-" + uuid.uuid4().hex[:8],
+                "labels": {"app": "observability-smoke", "infra.observability/test-owner": owner},
+            },
+            "spec": {
+                "automountServiceAccountToken": False,
+                "restartPolicy": "Never",
+                "securityContext": {"runAsNonRoot": True, "runAsUser": 65532, "seccompProfile": {"type": "RuntimeDefault"}},
+                "containers": [
+                    {
+                        "name": "source",
+                        "image": IMAGE,
+                        "command": ["/bin/sh", "-c", 'i=0; while [ "$i" -lt 60 ]; do echo "$1"; i=$((i+1)); sleep 2; done', "marker", fresh],
+                        "resources": {"requests": {"cpu": "5m", "memory": "8Mi"}, "limits": {"cpu": "50m", "memory": "32Mi"}},
+                        "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}},
+                    }
+                ],
+            },
+        },
+    )
     historical = read_records(kubectl, query, now=sample["timestamp"] + 1)
     require(
         any(r["timestamp"] == sample["timestamp"] and r["message"] == sample["message"] for r in historical), "Pre-restart sample was not preserved"
     )
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        if any(r["timestamp"] > start for r in read_records(kubectl, query)):
+        if any(r["timestamp"] > start and r["message"] == fresh for r in read_records(kubectl, query)):
             print("Stored sample and new delivery survived Loki/collector Pod replacement", flush=True)
             return
         time.sleep(3)
     raise RuntimeError("New synthetic delivery did not recover; evidence retained")
+
+
+def verify_reader_boundary(kubectl):
+    prefix = "/api/v1/namespaces/observability/services/http:observability-query:8080/proxy"
+    kubectl("get", "--raw", prefix + "/ready", reader=True)
+    for path in ["/loki/api/v1/push", "/loki/api/v1/delete", "/config"]:
+        denied = kubectl("get", "--raw", prefix + path, reader=True, check=False)
+        require(
+            denied.returncode != 0 and re.match(r"^Error from server \(Forbidden\):", denied.stderr.strip()),
+            "Expected HTTP 403 from the query boundary, not a transport failure",
+        )
+    kubectl("get", "--raw", prefix + "/ready", reader=True)
+    for verb in ("create", "update", "patch", "delete", "deletecollection"):
+        denied = kubectl(
+            "auth", "can-i", verb, "services/http:observability-query:8080", "--subresource=proxy", "-n", "observability", reader=True, check=False
+        )
+        require(denied.returncode == 1 and denied.stdout.strip() == "no", "Reader write authorization check failed")
+
+
+NETWORK_PROBE = (
+    # Fail safely if the exact image stops supplying zero-I/O TCP scans.
+    "nc -h 2>&1 | grep -qi 'zero.i/o' || exit 2; "
+    "for target in observability-loki.observability.svc.cluster.local:3100 "
+    "observability-query.observability.svc.cluster.local:8080 "
+    "observability-prometheus.observability.svc.cluster.local:9090; do "
+    'host=${target%:*}; port=${target##*:}; answer=$(nslookup "$host") || exit 2; '
+    "ip=$(printf '%s\\n' \"$answer\" | awk '/^Name:/ {answer=1} "
+    'answer && $1=="Address:" {print $2; exit} '
+    'answer && $1=="Address" && $2 ~ /^[0-9]+:$/ {print $3; exit}\'); '
+    '[ -n "$ip" ] || exit 2; '
+    'if nc -z -w 3 "$ip" "$port"; then exit 1; fi; done; exit 0'
+)
+
+
+def cleanup_namespace(kubectl, uid, owner):
+    current = json.loads(kubectl("get", "namespace", NAMESPACE, "-o=json").stdout)
+    require(
+        current["metadata"]["uid"] == uid and current["metadata"]["labels"]["infra.observability/test-owner"] == owner,
+        "Cleanup identity differs; no namespace is deleted",
+    )
+    kubectl(
+        "delete",
+        "--raw",
+        "/api/v1/namespaces/" + NAMESPACE,
+        "-f=-",
+        body={
+            "apiVersion": "v1",
+            "kind": "DeleteOptions",
+            "preconditions": {"uid": uid, "resourceVersion": current["metadata"]["resourceVersion"]},
+        },
+    )
 
 
 def main():  # noqa: PLR0915 -- one bounded ownership-guarded acceptance sequence
@@ -209,12 +293,7 @@ def main():  # noqa: PLR0915 -- one bounded ownership-guarded acceptance sequenc
     print("Plain-text/JSON/stdout/stderr and timestamps verified through the reader identity;", len(records), "synthetic records", flush=True)
 
     # The reader must be unable to use ingestion or admin paths.
-    for path in ["/loki/api/v1/push", "/loki/api/v1/delete", "/config"]:
-        endpoint = "/api/v1/namespaces/observability/services/http:observability-query:8080/proxy" + path
-        denied = kubectl("get", "--raw", endpoint, reader=True, check=False)
-        require(denied.returncode != 0, "Query boundary accepted a forbidden endpoint")
-    denied = kubectl("auth", "can-i", "create", "services/proxy", "-n", "observability", reader=True, check=False)
-    require(denied.stdout.strip() == "no", "Reader unexpectedly has write access")
+    verify_reader_boundary(kubectl)
     print("Reader denied write methods and ingestion/admin endpoints", flush=True)
 
     kubectl(
@@ -237,11 +316,7 @@ def main():  # noqa: PLR0915 -- one bounded ownership-guarded acceptance sequenc
                         "command": [
                             "/bin/sh",
                             "-c",
-                            "nslookup observability-loki.observability.svc.cluster.local || exit 2; "
-                            "for url in observability-loki.observability.svc.cluster.local:3100/ready "
-                            "observability-query.observability.svc.cluster.local:8080/ready "
-                            "observability-prometheus.observability.svc.cluster.local:9090/-/ready; do "
-                            'if wget -q -T 3 -O /dev/null "http://$url"; then exit 1; fi; done; exit 0',
+                            NETWORK_PROBE,
                         ],
                         "resources": {"requests": {"cpu": "5m", "memory": "8Mi"}, "limits": {"cpu": "50m", "memory": "32Mi"}},
                         "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}},
@@ -264,24 +339,9 @@ def main():  # noqa: PLR0915 -- one bounded ownership-guarded acceptance sequenc
         print("Healthy native scrape:", job, flush=True)
 
     if args.restart_owned:
-        restart_owned_stack(kubectl, query, records[0])
+        restart_owned_stack(kubectl, query, records[0], marker, owner)
 
-    current = json.loads(kubectl("get", "namespace", NAMESPACE, "-o=json").stdout)
-    require(
-        current["metadata"]["uid"] == uid and current["metadata"]["labels"]["infra.observability/test-owner"] == owner,
-        "Cleanup identity differs; no namespace is deleted",
-    )
-    kubectl(
-        "delete",
-        "--raw",
-        "/api/v1/namespaces/" + NAMESPACE,
-        "-f=-",
-        body={
-            "apiVersion": "v1",
-            "kind": "DeleteOptions",
-            "preconditions": {"uid": uid},
-        },
-    )
+    cleanup_namespace(kubectl, uid, owner)
     print("Removed exact test-owned namespace; logging backends and claims retained")
 
 

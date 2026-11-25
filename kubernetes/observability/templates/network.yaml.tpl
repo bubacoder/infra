@@ -22,7 +22,7 @@ spec:
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
-{{- range $component, $sources := dict "loki" (list "fluent-bit" "query") "prometheus" (list "grafana" "prometheus") "query" (list "grafana") "fluent-bit" (list "prometheus") "node-exporter" (list "prometheus") }}
+{{- range $component, $sources := dict "loki" (list "fluent-bit" "query") "prometheus" (list "grafana" "prometheus") "query" (list "grafana") "fluent-bit" (list "prometheus") "node-exporter" (list "prometheus") "kube-state-metrics" (list "prometheus") }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -44,7 +44,7 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: {{ if eq $component "loki" }}3100{{ else if eq $component "prometheus" }}9090{{ else if eq $component "query" }}8080{{ else if eq $component "fluent-bit" }}2020{{ else }}9100{{ end }}
+          port: {{ if eq $component "loki" }}3100{{ else if eq $component "prometheus" }}9090{{ else if or (eq $component "query") (eq $component "kube-state-metrics") }}8080{{ else if eq $component "fluent-bit" }}2020{{ else }}9100{{ end }}
 {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -96,7 +96,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: [prometheus, fluent-bit]
+        values: [prometheus, fluent-bit, kube-state-metrics]
   egress:
     - toEntities: [kube-apiserver]
       toPorts:

@@ -410,13 +410,13 @@ separately designed integration, not an implied output of this feature.
    deployment using section 12 rather than only attaching Docker Grafana.
 3. The initial additive installation uses separate fresh local-path backend
    claims and a fixed node-local collector state path, with budgets in the
-   role guide. Collection is synthetic-only until application privacy/scope
-   review. Grafana and agent queries use a private GET-only proxy boundary.
+   role guide. Application namespace collection is automatic with system and
+   configured namespace exclusions. Agent queries use a private GET-only proxy.
 4. Packaging is selected in section 12. Notification receivers, old monitoring
    asset migration and actual SSO/route cutover remain unresolved.
 
-Next: complete application-source/privacy and monitoring-migration decisions,
-then expand collection and test real browser acceptance before route cutover.
+Next: review file-only sources and monitoring migration, and configure alert
+delivery. Review application log privacy as collection coverage expands.
 Multi-node, rotation/overflow, actual retention deletion, real reader credential
 issuance and representative resource baselines remain outstanding.
 
@@ -427,8 +427,9 @@ issuance and representative resource baselines remain outstanding.
 The operator confirmed the one-node target and requested a Kubernetes-native
 Prometheus/Grafana setup instead of keeping monitoring in Docker indefinitely.
 Use platform-managed Kubernetes resources, not another conversion of the
-monitoring Compose stack. Preserve Docker monitoring and the existing converted
-k3s Prometheus until replacement acceptance and separate cutover approval.
+monitoring Compose stack. Preserve Docker monitoring until replacement
+acceptance and separate cutover approval. The converted k3s monitoring stack
+was subsequently retired under explicit operator approval, as recorded below.
 
 No historical metrics/database migration, distributed storage, HA replicas,
 new cluster nodes, production secret changes or teardown are implicitly
@@ -570,12 +571,6 @@ logs, Docker monitoring databases or private dashboard exports were read.
 | Existing services | Prior Deployment/DaemonSet/IngressRoute UIDs and generations unchanged |
 | Test cleanup | Exact test-owned namespace deleted with UID precondition |
 
-The smoke harness initially froze query time before messages arrived and used
-a BusyBox DNS lookup without the cluster domain. Those test errors were
-diagnosed separately from the working collection path and corrected before
-the successful acceptance run. Failed synthetic sources were retained until
-identity-checked resume and final cleanup.
-
 A single post-smoke metrics snapshot reported approximately 32m total CPU and
 330 MiB memory for the six new Pods. This is not a representative week, peak
 query load, capacity guarantee or comparative idle benchmark. Storage requests
@@ -585,8 +580,49 @@ Short Pod-replacement recovery is not complete outage/overflow/rotation testing.
 No actual 30-day retention deletion, external backup restoration or
 production-source completeness claim follows from these checks.
 
-Application namespace opt-in/privacy review, file-only sources, real OIDC and
+Application log privacy review, file-only sources, real OIDC and
 existing dashboards/external targets, notification receivers, actual retention
 deletion, prolonged backlog/overflow behavior, external backup/restore and
-multi-node acceptance remain incomplete. No old monitoring teardown is
-authorized or required by the successful additive installation.
+multi-node acceptance remain incomplete. Docker monitoring teardown is not
+authorized or required by the successful native installation.
+
+#### Application collection and workload state
+
+The deployment uses automatic application namespace collection, with built-in
+system/security exclusions and explicit additional exclusions in the private
+deployment values. The role guide describes the name-based selection and its
+limitations. File-only application logs remain out of scope.
+
+Grafana has a separate k3s Traefik route with `localaccess@file`; the existing
+Docker Grafana route is unchanged. A trusted-TLS request to the new login page
+returned HTTP 200; browser login and outside-network denial have not been
+independently tested. kube-state-metrics provides workload, node and claim state;
+Prometheus scraped it successfully, workload series were present, and the
+overview and alert rules include initial workload-state coverage. No alert
+receiver is configured.
+
+The collector passed synthetic text/JSON and stdout/stderr ingestion and
+reader/isolation checks in automatic mode. Loki also reported an application
+namespace in its stream labels; this does not prove every application produces
+stdout/stderr or that file-only logs are covered.
+
+#### Converted k3s monitoring retirement, 2026-11-25
+
+The operator explicitly chose the native stack and authorized removing the
+Compose-converted monitoring resources. Eight exact `konverter`-managed
+objects were removed from namespace `prometheus`: the Prometheus, cAdvisor and
+node-exporter Deployments, old Prometheus Service/IngressRoute/ConfigMap, and
+its two Cilium policies. Cluster/namespace identity, resource UIDs, unchanged
+desired content and UID/resourceVersion delete preconditions guarded removal.
+Private resource snapshots and restoration manifests were retained.
+
+No old Deployment, ReplicaSet, Pod, Service, route or Cilium policy remains in
+that namespace. The namespace, its cluster-managed root CA ConfigMap and
+host-mounted TSDB data were preserved; no filesystem data or PVC was deleted.
+Data retention is not a backup or proof that historical metrics are migrated.
+Docker services and Compose sources were untouched.
+
+All six native scrape targets remained healthy afterward; the four native
+Deployments and two DaemonSets remained ready and all three backend claims
+remained bound. The old k3s Prometheus hostname no longer serves that route.
+No native public endpoint or Grafana hostname cutover was introduced.

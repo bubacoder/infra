@@ -39,11 +39,14 @@ compactor:
   retention_delete_worker_count: 10
   delete_request_store: filesystem
 limits_config:
+  # Includes escaped original + parsed JSON for a 1 MiB assembled source record.
+  max_line_size: 16MB
+  max_line_size_truncate: true
   retention_period: {{ .Values.loki.retention }}
   allow_structured_metadata: true
   volume_enabled: true
   ingestion_rate_mb: 2
-  ingestion_burst_size_mb: 4
+  ingestion_burst_size_mb: 32
   max_query_parallelism: 2
   max_query_length: 24h
   max_entries_limit_per_query: 500
