@@ -1,0 +1,7 @@
+# Explicit Konverter input only; Docker does not load this file.
+version: 1
+services:
+  mosquitto:
+    console:
+      adapter: mosquitto
+      target: /mosquitto/config/mosquitto.conf
