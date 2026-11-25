@@ -20,3 +20,17 @@ groups:
         for: 10m
         labels: {severity: warning}
         annotations: {summary: "Less than 15 percent node filesystem space available"}
+      - alert: KubernetesDeploymentReplicasUnavailable
+        expr: kube_deployment_spec_replicas > kube_deployment_status_replicas_available
+        for: 15m
+        labels: {severity: warning}
+        annotations: {summary: "Kubernetes Deployment has unavailable replicas"}
+      - alert: KubernetesPodRestarting
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+        labels: {severity: warning}
+        annotations: {summary: "Kubernetes container is repeatedly restarting"}
+      - alert: KubernetesJobFailed
+        expr: kube_job_failed{condition="true"} == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Kubernetes Job has failed"}

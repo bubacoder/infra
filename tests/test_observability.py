@@ -2,10 +2,13 @@
 
 # ruff: noqa: PT009, PT027, S603 -- unittest and fixed Helm commands on repository fixtures
 
+import configparser
+import fnmatch
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -69,6 +72,9 @@ class ObservabilityTests(unittest.TestCase):
         self.assertEqual(config["limits_config"]["retention_period"], "720h")
         self.assertEqual(config["common"]["replication_factor"], 1)
         self.assertEqual(config["ingester"]["wal"]["dir"], "/data/wal")
+        self.assertEqual(config["limits_config"]["max_line_size"], "16MB")
+        self.assertTrue(config["limits_config"]["max_line_size_truncate"])
+        self.assertGreaterEqual(config["limits_config"]["ingestion_burst_size_mb"], 16)
 
     def test_collector_is_allowlisted_and_has_bounded_durable_state(self):
         data = self.by_name["ConfigMap", "observability-fluent-bit"]["data"]
@@ -79,16 +85,47 @@ class ObservabilityTests(unittest.TestCase):
         self.assertIn("storage.type filesystem", config)
         self.assertIn("Skip_Long_Lines On", config)
         self.assertIn("multiline.parser cri", config)
-        self.assertNotIn("Path /var/log/containers/*.log\n", config)
+        paths = next(line.strip().split(None, 1)[1] for line in config.splitlines() if line.strip().startswith("Path ")).split(",")
+        self.assertEqual(paths, ["/var/log/containers/*_observability-smoke_*.log"])
         self.assertIn("Keep_Log On", config)
         self.assertIn("Auto_Kubernetes_Labels Off", config)
         self.assertIn("Annotations Off", config)
+        self.assertIn("Buffer_Size 4M", config)
+        self.assertIn("multiline_buffer_limit 1M", config)
         self.assertIn('record["app"] = "unknown"', data["normalize.lua"])
         pod = self.by_name["DaemonSet", "observability-fluent-bit"]["spec"]["template"]["spec"]
         self.assertEqual(
             {v["hostPath"]["path"] for v in pod["volumes"] if "hostPath" in v},
             {"/var/log/containers", "/var/log/pods", "/var/lib/infra-observability/fluent-bit"},
         )
+
+    def test_application_collection_excludes_infrastructure_before_tailing(self):
+        raw = subprocess.check_output(
+            [
+                HELM,
+                "template",
+                "observability",
+                str(CHART),
+                "-n",
+                "observability",
+                "--set",
+                "collector.mode=applications",
+                "--set",
+                "collector.excludeNamespaces={private-app}",
+            ],
+            text=True,
+        )
+        objects = list(yaml.safe_load_all(raw))
+        config = next(
+            o["data"]["fluent-bit.conf"] for o in objects if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "observability-fluent-bit"
+        )
+        exclusions = next(line.strip().split(None, 1)[1] for line in config.splitlines() if line.strip().startswith("Exclude_Path ")).split(",")
+        for namespace in ("kube-system", "kube-new", "cilium-secrets", "security-crowdsec", "default", "observability", "private-app"):
+            path = f"/var/log/containers/pod_{namespace}_container-123.log"
+            self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in exclusions), namespace)
+        for namespace in ("media-video-jellyfin", "observability-smoke", "new-app"):
+            path = f"/var/log/containers/pod_{namespace}_container-123.log"
+            self.assertFalse(any(fnmatch.fnmatchcase(path, pattern) for pattern in exclusions), namespace)
 
     def test_prometheus_scrapes_kubernetes_without_insecure_tls_or_proxy_rbac(self):
         config = yaml.safe_load(self.by_name["ConfigMap", "observability-prometheus"]["data"]["prometheus.yaml"])
@@ -107,6 +144,7 @@ class ObservabilityTests(unittest.TestCase):
         self.assertIn("return 403", config)
         self.assertNotIn("loki/api/v1/push", config)
         self.assertNotIn("loki/api/v1/delete", config)
+        self.assertIn('set $args "limit=$bounded_limit&$args";', config)
         deny = self.by_name["NetworkPolicy", "observability-default-deny"]["spec"]
         self.assertEqual(deny["podSelector"], {})
         self.assertEqual(set(deny["policyTypes"]), {"Ingress", "Egress"})
@@ -119,7 +157,9 @@ class ObservabilityTests(unittest.TestCase):
         data = self.by_name["ConfigMap", "observability-grafana"]["data"]
         sources = yaml.safe_load(data["datasources.yaml"])["datasources"]
         self.assertEqual({s["uid"] for s in sources}, {"native-prometheus", "native-loki"})
-        self.assertIn("enabled = false", data["grafana.ini"])
+        ini = configparser.ConfigParser()
+        ini.read_string(data["grafana.ini"])
+        self.assertFalse(ini.getboolean("auth.anonymous", "enabled"))
         self.assertIn("observability-query", next(s["url"] for s in sources if s["type"] == "loki"))
 
     def test_invalid_profiles_fail_before_render(self):
@@ -130,6 +170,7 @@ class ObservabilityTests(unittest.TestCase):
             "collector.statePath=/",
             "grafana.adminSecret=",
             "prometheus.storage.size=garbage",
+            "grafana.oidc.enabled=true,grafana.oidc.host=sso.example.invalid,grafana.oidc.authBaseUrl=https://sso.example.invalid:8443/application/o",
         ):
             with self.subTest(setting=setting):
                 result = subprocess.run(
@@ -171,6 +212,41 @@ class ObservabilityTests(unittest.TestCase):
         config = next(o for o in objects if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-grafana"))
         self.assertIn("client_secret = $__file", config["data"]["grafana.ini"])
 
+    def test_kube_state_metrics_is_scoped_and_scraped(self):
+        deployment = self.by_name["Deployment", "observability-kube-state-metrics"]
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertEqual(pod["serviceAccountName"], "observability-kube-state-metrics")
+        args = pod["containers"][0]["args"]
+        self.assertEqual(len(args), 1)
+        self.assertIn("nodes", args[0].removeprefix("--resources=").split(","))
+        rules = self.by_name["ClusterRole", "observability-observability-kube-state-metrics"]["rules"]
+        self.assertNotIn("secrets", json.dumps(rules))
+        self.assertTrue(all(rule["verbs"] == ["list", "watch"] for rule in rules))
+        prometheus = self.by_name["ConfigMap", "observability-prometheus"]["data"]["prometheus.yaml"]
+        self.assertIn("kube-state-metrics", prometheus)
+        jobs = yaml.safe_load(prometheus)["scrape_configs"]
+        rule = next(r for r in jobs[0]["relabel_configs"] if r.get("target_label") == "node")
+        import re  # noqa: PLC0415 -- small relabel semantic check
+
+        self.assertIsNone(re.fullmatch(rule["regex"], "kube-state-metrics;node-a"))
+        self.assertEqual(re.fullmatch(rule["regex"], "node-exporter;node-a").group(2), "node-a")
+        self.assertIn('kube_job_failed{condition="true"} == 1', self.by_name["ConfigMap", "observability-prometheus"]["data"]["rules.yaml"])
+        policy = self.by_name["NetworkPolicy", "observability-to-kube-state-metrics"]["spec"]
+        self.assertEqual(policy["ingress"][0]["ports"][0]["port"], 8080)
+
+    def test_grafana_ingress_is_opt_in_and_local_only(self):
+        raw = subprocess.check_output(
+            [HELM, "template", "observability", str(CHART), "-n", "observability", "--set", "grafana.ingressHost=grafana.example.invalid"],
+            text=True,
+        )
+        objects = list(yaml.safe_load_all(raw))
+        route = next(o for o in objects if o["kind"] == "IngressRoute")
+        self.assertEqual(route["spec"]["entryPoints"], ["websecure"])
+        self.assertEqual(route["spec"]["routes"][0]["middlewares"], [{"name": "localaccess@file"}])
+        self.assertEqual(route["spec"]["routes"][0]["match"], "Host(`grafana.example.invalid`)")
+        policy = next(o for o in objects if o["kind"] == "NetworkPolicy" and o["metadata"]["name"] == "observability-grafana-traefik")
+        self.assertEqual(policy["spec"]["ingress"][0]["ports"], [{"protocol": "TCP", "port": 3000}])
+
 
 class QueryBoundaryTests(unittest.TestCase):
     def test_query_is_get_only_with_explicit_bounded_range_and_limit(self):
@@ -188,6 +264,52 @@ class QueryBoundaryTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ansible-playbook"), "Ansible is required")
 class ObservabilityGuardTests(unittest.TestCase):
+    def test_upgrade_guard_refuses_unrecorded_or_foreign_resources(self):
+        tasks = yaml.safe_load((ROOT / "ansible/roles/k3s_observability/tasks/install.yaml").read_text())
+        guard = next(t for t in tasks if t.get("name") == "Refuse unrecorded or non-Helm-owned existing objects")
+        base = {
+            "kind": "ConfigMap",
+            "metadata": {
+                "name": "example",
+                "uid": "owned-uid",
+                "labels": {"app.kubernetes.io/managed-by": "Helm"},
+                "annotations": {"meta.helm.sh/release-name": "observability", "meta.helm.sh/release-namespace": "observability"},
+            },
+        }
+        for mode in ("owned", "unrecorded", "replaced", "foreign"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                obj = json.loads(json.dumps(base))
+                receipt = {"ConfigMap/example": "owned-uid"}
+                if mode == "unrecorded":
+                    receipt = {}
+                elif mode == "replaced":
+                    obj["metadata"]["uid"] = "foreign-uid"
+                elif mode == "foreign":
+                    obj["metadata"]["annotations"]["meta.helm.sh/release-name"] = "other"
+                play = Path(directory) / "play.yaml"
+                play.write_text(
+                    yaml.safe_dump(
+                        [
+                            {
+                                "hosts": "localhost",
+                                "connection": "local",
+                                "gather_facts": False,
+                                "vars": {
+                                    "k3s_observability_receipt": {"uids": receipt},
+                                    "k3s_observability_existing_objects": [obj],
+                                    "k3s_observability_release": "observability",
+                                    "k3s_observability_namespace": "observability",
+                                },
+                                "tasks": [guard],
+                            }
+                        ]
+                    )
+                )
+                result = subprocess.run(
+                    [shutil.which("ansible-playbook"), "-i", "localhost,", str(play)], capture_output=True, text=True, check=False, timeout=60
+                )
+                self.assertEqual(result.returncode == 0, mode == "owned", result.stdout + result.stderr)
+
     def test_credential_identity_is_durable_before_block_condition_changes(self):
         tasks = yaml.safe_load((ROOT / "ansible/roles/k3s_observability/tasks/install.yaml").read_text())
         block = next(
@@ -280,6 +402,9 @@ class ObservabilityGuardTests(unittest.TestCase):
                         "PATH": str(root) + os.pathsep + os.environ["PATH"],
                         "ANSIBLE_CONFIG": str(ROOT / "ansible/ansible.cfg"),
                         "ANSIBLE_ROLES_PATH": str(ROOT / "ansible/roles"),
+                        "ANSIBLE_CACHE_PLUGIN": "memory",
+                        "ANSIBLE_GATHERING": "explicit",
+                        "ANSIBLE_PYTHON_INTERPRETER": sys.executable,
                     },
                 )
                 self.assertNotEqual(result.returncode, 0)

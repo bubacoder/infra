@@ -29,6 +29,10 @@ spec:
       {{- end }}
       securityContext:
         runAsUser: {{ if eq $component "fluent-bit" }}0{{ else }}65534{{ end }}
+        {{- if eq $component "node-exporter" }}
+        runAsGroup: 65534
+        fsGroup: 65534
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: {{ $component }}
@@ -47,10 +51,12 @@ spec:
             - {name: pods, mountPath: /var/log/pods, readOnly: true}
             - {name: state, mountPath: /state}
           {{- else }}
-          args: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root]
+          command: [/bin/sh, /config/node-exporter.sh]
           ports: [{name: metrics, containerPort: 9100}]
           readinessProbe: {httpGet: {path: /metrics, port: metrics}}
           volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: proc-view, mountPath: /run/node-exporter}
             - {name: proc, mountPath: /host/proc, readOnly: true}
             - {name: sys, mountPath: /host/sys, readOnly: true}
             - {name: root, mountPath: /host/root, readOnly: true, mountPropagation: HostToContainer}
@@ -66,6 +72,10 @@ spec:
         - name: state
           hostPath: {path: {{ $.Values.collector.statePath }}, type: DirectoryOrCreate}
         {{- else }}
+        - name: config
+          configMap: {name: {{ $.Release.Name }}-node-exporter}
+        - name: proc-view
+          emptyDir: {sizeLimit: 4Mi}
         - name: proc
           hostPath: {path: /proc, type: Directory}
         - name: sys

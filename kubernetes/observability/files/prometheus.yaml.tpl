@@ -12,15 +12,17 @@ scrape_configs:
           names: [{{ .Release.Namespace }}]
     relabel_configs:
       - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
-        regex: prometheus|query|fluent-bit|node-exporter
+        regex: prometheus|query|fluent-bit|node-exporter|kube-state-metrics
         action: keep
       - source_labels: [__meta_kubernetes_pod_container_port_name]
         regex: metrics
         action: keep
       - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
         target_label: component
-      - source_labels: [__meta_kubernetes_pod_node_name]
+      - source_labels: [component, __meta_kubernetes_pod_node_name]
+        regex: (prometheus|query|fluent-bit|node-exporter);(.+)
         target_label: node
+        replacement: ${2}
       - source_labels: [component]
         regex: fluent-bit
         target_label: __metrics_path__

@@ -3,11 +3,44 @@
 
 import argparse
 import json
+import os
+import selectors
 import shutil
 import subprocess
 import sys
 import time
 from urllib.parse import urlencode
+
+
+def run_bounded(argv, *, timeout=45, stdout_limit=1024 * 1024, stderr_limit=64 * 1024):
+    """Drain both pipes concurrently; never buffer more than each budget + 1."""
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:  # noqa: S603 -- argv, no shell
+        try:
+            with selectors.DefaultSelector() as selector:
+                buffers = {process.stdout: bytearray(), process.stderr: bytearray()}
+                limits = {process.stdout: stdout_limit, process.stderr: stderr_limit}
+                for pipe in buffers:
+                    selector.register(pipe, selectors.EVENT_READ)
+                while selector.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Query timed out")
+                    for key, _ in selector.select(remaining):
+                        pipe = key.fileobj
+                        chunk = os.read(pipe.fileno(), min(65536, limits[pipe] + 1 - len(buffers[pipe])))
+                        if not chunk:
+                            selector.unregister(pipe)
+                            continue
+                        buffers[pipe].extend(chunk)
+                        if len(buffers[pipe]) > limits[pipe]:
+                            raise ValueError("Query response budget exceeded")
+                code = process.wait(timeout=max(0.001, deadline - time.monotonic()))
+                return subprocess.CompletedProcess(argv, code, bytes(buffers[process.stdout]), bytes(buffers[process.stderr]))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
 
 def query_path(query, *, minutes=15, limit=20, now=None):
@@ -33,11 +66,16 @@ def main():
     if not kubectl:
         parser.error("kubectl is required")
     # No shell, arbitrary HTTP method, endpoint or administrative operation.
-    result = subprocess.run([kubectl, "--context", args.context, "get", "--raw", path], capture_output=True, timeout=45, check=False)  # noqa: S603 -- fixed executable and GET-only API path
-    if result.returncode or len(result.stdout) > 1024 * 1024:
+    try:
+        result = run_bounded([kubectl, "--context", args.context, "get", "--raw", path])
+        if result.returncode:
+            print("Query failed; narrow its scope or check reader access.", file=sys.stderr)
+            return 1
+        document = json.loads(result.stdout)
+    except (ValueError, TimeoutError, subprocess.TimeoutExpired):
         print("Query failed or exceeded the 1 MiB response budget; narrow its scope.", file=sys.stderr)
         return 1
-    print(json.dumps(json.loads(result.stdout)))
+    print(json.dumps(document))
     return 0
 
 

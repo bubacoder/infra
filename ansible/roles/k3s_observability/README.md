@@ -13,24 +13,30 @@ defines all public resources and configuration. No new controller is installed.
 - Single-process Loki with TSDB v13, filesystem chunks/index/WAL/compactor state
   on a persistent claim, replication factor one and 30-day compactor retention.
 - Fluent Bit DaemonSet: CRI partial-record handling, opportunistic JSON parsing,
-  preserved original messages, namespace allowlist and persistent node-local
+  preserved original messages, namespace selection and persistent node-local
   offsets/queue. Only four explicit identity fields become Loki labels.
 - A query-only proxy for Grafana/agents, plus a separate Loki-metrics listener.
   Ingestion and administrative paths are not forwarded by the query listener.
 - Default-deny network policies, explicit internal flows, Cilium API/kubelet
-  access and least-privilege ServiceAccounts. No ingress, NodePort, LoadBalancer,
-  anonymous Grafana, remote-write receiver or administrative Prometheus API.
+  access and least-privilege ServiceAccounts. An optional Grafana ingress uses
+  `localaccess@file`; no NodePort, LoadBalancer, anonymous Grafana,
+  remote-write receiver or administrative Prometheus API.
+- kube-state-metrics exposes selected workload, node and claim state to
+  Prometheus, with list/watch permissions limited to the selected resources.
 
 The chart deliberately avoids Operator CRDs, dedicated caches, distributed
-storage and kube-state-metrics. This keeps the initial footprint explicit.
+storage. This keeps the initial footprint explicit.
 Compared with kube-prometheus-stack, we maintain discovery, rules and
 provisioning ourselves. The Operator stack remains a future alternative, not
 a second installation. No claims about comparative measured idle use are made.
 
-Current Docker monitoring and the older converted k3s Prometheus are not
-adopted, upgraded, removed or routed away. Existing dashboards/historical data,
-external scrape targets, SSO cutover and notification receivers require
-operator acceptance before retiring them.
+Docker monitoring is not adopted, upgraded, removed or routed away. The older
+converted k3s Prometheus/cAdvisor/node-exporter resources were separately
+retired at the operator's request; their namespace and host-mounted data remain.
+The old k3s Prometheus ingress was removed, not redirected to a public native
+endpoint. Existing dashboards/historical data, external scrape targets, SSO
+cutover and notification receivers still require migration/acceptance before
+retiring Docker monitoring.
 
 ## Reproduce
 
@@ -88,6 +94,17 @@ credential equality under `no_log` before repairing its missing receipt entry.
 It cannot rotate, adopt a foreign credential or recreate a lost identity.
 Remove the recovery option on subsequent runs.
 
+If Helm creates public objects but its rollout fails before their UIDs are
+recorded, inspect those identities without reading release Secrets. Retry with
+an explicitly approved `k3s_observability_recover_resource_uids` mapping, for
+example `{"ConfigMap/observability-loki": "<exact-live-UID>"}`. List every
+unrecorded object left by that attempt. Recovery requires the existing release
+intent, exact live UIDs and matching Helm ownership; recorded/replaced objects
+cannot be reassigned. Approvals are persisted before proceeding. Remove the
+mapping on the next run. Never delete resources or receipts to bypass recovery.
+Retired optional objects are identity-checked separately before Helm removes
+them; successful installation reconciles the receipt to the current set.
+
 ## Budgets and data
 
 Default backend claims are Loki 20 GiB, Prometheus 10 GiB and Grafana 1 GiB.
@@ -104,12 +121,23 @@ It does not mount container runtime sockets or application volumes.
 Node-exporter has read-only proc/sys/root mounts, but no hostPID, hostNetwork
 or privileged mode. These host-access permissions are intentional trust
 boundaries, not application permissions.
+It disables netlink collection and uses a private proc view whose `net` entry
+points at host `/proc/1/net`, rather than `/proc/self/net` in the Pod namespace.
+The wrapper uses the pinned image's BusyBox shell and fails startup if host
+network proc files are unreadable (for example under incompatible hidepid
+restrictions). It does not add capabilities, root execution or a host listener.
+Verify host-interface counters during native acceptance.
 
 The Fluent Bit queue is capped at 256 MiB per node for the configured output;
 old queued chunks can be evicted when the cap is reached. Tail state and queue
 metadata add overhead. Retry/backoff is bounded in delay, not retry count.
 Newly discovered files start at their end unless a saved offset exists.
 Lines larger than 1 MiB are skipped with diagnostics instead of stopping tailing.
+CRI assembly is also capped at 1 MiB. The metadata HTTP buffer is bounded at
+4 MiB. Loki permits 16 MB encoded entries and a 32 MB ingestion burst to
+accommodate JSON escaping and the original/parsed envelope; unexpected oversized
+entries are explicitly truncated, not endlessly retried. These are ceilings, not
+guarantees against queue pressure or loss, and truncation can invalidate JSON.
 The source kubelet rotates at 10 MiB/five files in the observed environment.
 Long outages, rotation, queue overflow and node loss can lose logs; delivery
 is not exactly-once. App-specific multiline joining and file-only logs are not
@@ -123,11 +151,14 @@ DaemonSets; backend storage does not automatically migrate.
 
 ## Collection and queries
 
-Add approved application namespaces to a copied public values profile, then
-rerun the same playbook. New Pods within those namespaces are discovered
-automatically; new namespaces require opt-in. System/security namespaces and
-the backend's own namespace are excluded initially. Review secret/PII exposure
-before opting in; there is no generic redactor that can guarantee safe logs.
+Set `collector.mode: applications` in the deployment values to collect new
+application namespaces automatically. Tail excludes `kube-*`, `cilium-*`,
+`security-*`, `default`, the release namespace and each exact name in
+`collector.excludeNamespaces` before reading files. Exclusions are based on
+names, not namespace labels; review new infrastructure namespace naming and
+extend the list as needed. The default `allowlist` mode collects only
+`collector.namespaces`. Review secret/PII exposure before enabling broad
+collection; there is no generic redactor that can guarantee safe logs.
 
 The collector's neutral record contains `message` (original), optional `parsed`
 JSON, `namespace`, `app`, `container`, `pod`, `node`, `stream` and `source`.
@@ -139,8 +170,10 @@ App precedence is
 instance label, name label, then `app`; the fallback is `unknown`. Arbitrary
 annotations, labels, Pod UIDs and container IDs are not shipped.
 
-Grafana is initially accessible only by authorized administrator port-forward,
-using its retained local-recovery credential. No existing Grafana route changes.
+Grafana can be accessed by authorized administrator port-forward or an optional
+private Traefik route configured with `grafana.ingressHost`. The route uses
+`localaccess@file` and a policy allowing only the k3s Traefik Pod. It uses
+the retained local-recovery credential and does not change existing routes.
 For example, the operator may forward `service/observability-grafana` port 3000
 on loopback. Do not expose the tunnel on all interfaces.
 
@@ -200,8 +233,9 @@ python3 scripts/observability/smoke.py --context k3s \
 
 The opt-in smoke creates only the absent `observability-smoke` namespace and
 synthetic source, checks plain-text/JSON logs, reader denial and native scrapes,
-then deletes only that namespace with ownership/UID preconditions. Failures
-retain its evidence; inspect before manually removing exactly owned resources.
+then deletes only that namespace with UID and resourceVersion preconditions
+bound to the ownership check. Failures retain its evidence; inspect before
+manually removing exactly owned resources.
 It never queries application logs or restarts existing services.
 After a failed run, `--resume-owner` and `--resume-uid` accept only the recorded
 namespace identity and create fresh nonce-named synthetic sources. They do not
