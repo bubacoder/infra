@@ -1,0 +1,5 @@
+---
+- name: Manage explicitly approved K3s runtime AppArmor attachments
+  hosts: k3s_apparmor_hosts
+  roles:
+    - k3s_apparmor

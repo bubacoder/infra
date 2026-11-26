@@ -90,6 +90,11 @@ the pinned chart and migration/removal guards belong to the Cilium role guide.
 
 ## Access and lifecycle
 
+Ubuntu 26.04 runtime AppArmor integration is available through the separate,
+explicitly approved [`k3s_apparmor` role](../k3s_apparmor/README.md). It is not
+enabled by this installer and does not automatically upgrade K3s or rewrite
+workload security settings.
+
 For optional shared middleware, Cloudflare DNS-01 and persistent certificates,
 select [`k3s_traefik`](../k3s_traefik/README.md) after this role. It configures
 the bundled controller through HelmChartConfig, requires explicit feature

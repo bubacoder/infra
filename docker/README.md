@@ -79,8 +79,10 @@ For a security emergency, explicitly review any exception to the waiting period.
 For a single service, use [`labctl`](guidelines.md#managing-individual-services-labctl)
 rather than applying every configured service. Rendered Compose configuration may
 contain credentials; do not print or share it without redaction.
-See the [labctl design](../docs/labctl-design.md) for its Compose contract and
-the planned Kubernetes boundary.
+See the [labctl guide](../docs/labctl-design.md) for its Compose contract and
+opt-in Konverter-backed Kubernetes `up`/`down` commands. Kubernetes `down` scales
+workloads to zero and retains resources/data; host-wide service lists remain
+Compose-only.
 
 ## Tips
 

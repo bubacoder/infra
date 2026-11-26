@@ -44,6 +44,11 @@ These files are not a recursive `kubectl apply` bundle. For example,
 requires the K3s Helm controller, and CrowdSec's files are runtime fragments.
 Use the owning role's documented workflow.
 
+Application Compose stacks can separately use
+[labctl's Konverter-backed Kubernetes backend](../docs/labctl-design.md#kubernetes-backend)
+for explicit single-stack `up`/`down` operations. This does not manage or adopt
+the Ansible-owned platform services above.
+
 ## Related locations
 
 - `ansible/`: deployment, ownership, safety guards and verification.
