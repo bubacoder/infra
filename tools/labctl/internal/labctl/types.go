@@ -1,4 +1,4 @@
-// Package labctl implements Docker Compose stack orchestration for labctl.
+// Package labctl implements stack orchestration for labctl.
 package labctl
 
 import (

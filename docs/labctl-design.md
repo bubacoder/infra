@@ -3,13 +3,13 @@
 ## Purpose
 
 Labctl is the operator-facing command for selecting and managing application
-stacks. Its current Compose backend preserves the established stack layout,
-host-specific configuration, and Docker Compose operations. A later Kubernetes
-backend will convert selected Compose stacks with Konverter and manage only the
+stacks. Its Compose backend preserves the established stack layout,
+host-specific configuration, and Docker Compose operations. Its Kubernetes
+backend invokes Konverter for a single selected stack and manages only the
 resulting, explicitly owned Kubernetes resources.
 
-This document defines the boundary between the two tools before Kubernetes
-implementation begins.
+This document defines the boundary between the two tools and their lifecycle
+and ownership contracts.
 
 ## Existing Compose contract
 
@@ -71,7 +71,8 @@ as in the previous Python CLI.
 
 The command has a backend-neutral controller for stack identifiers and
 configuration iteration, and a Compose backend that invokes Docker explicitly.
-It neither reads Kubernetes configuration nor makes Kubernetes API calls.
+The default Compose path neither reads Kubernetes configuration nor makes
+Kubernetes API calls.
 
 The phase-one implementation must preserve the Compose config-file format,
 environment precedence, GPU override behavior, external-network creation,
@@ -92,9 +93,9 @@ only if subprocess use becomes a measured limitation and a stable API can be
 designed. A Go workspace or local `replace` directive resolves local modules;
 it does not bypass Go's `internal` visibility rule.
 
-## Future Kubernetes backend
+## Kubernetes backend
 
-The intended flow is:
+The single-stack flow is:
 
 ```text
 labctl selects a stack
@@ -113,38 +114,150 @@ Responsibilities are intentionally separate:
 No Kubernetes context, namespace, environment file, converter configuration,
 or security setting may be inferred from the shell environment.
 
-### Operation semantics requiring approval
+### Commands
+
+Kubernetes is opt-in on `service up` and `service down`. `config apply` and its
+services manifest remain Compose-only; Kubernetes service-list support is not
+implemented.
+
+```sh
+scripts/labctl service up tools/cyberchef \
+  --backend kubernetes \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s \
+  --konverter /absolute/path/to/konverter/bin/konverter \
+  --converter-config config/converter/platform.yaml \
+  --converter-config config/converter/cyberchef.yaml \
+  --cluster-env-path config/docker/k3s
+
+scripts/labctl service down tools/cyberchef \
+  --backend kubernetes \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s
+```
+
+The paths above are examples, not a supplied deployment profile. Build/pin a
+reviewed Konverter binary separately. `kubectl` must be on `PATH` and compatible
+with the selected cluster. Stack paths are anchored to the repository; explicit
+flag paths are relative to the caller's working directory, as for Compose's
+explicit config path.
+
+Every Kubernetes operation requires `--kubeconfig`, `--context` and
+`--state-dir`. No current-context fallback is used. `up` additionally requires
+`--konverter`; it uses only the stack's base Compose file and the explicitly
+provided converter inputs:
+
+- Repeatable `--converter-config` becomes Konverter's repeatable `--config`.
+  Relative paths inside those configs retain Konverter's declaring-file rules.
+- `--cluster-env-path`, `--env-overlay-path`, `--application-logging` and
+  repeatable `--env KEY=VALUE` pass through explicitly.
+- `--logging-policy` and `--dependency-policy` are optional explicit Konverter
+  policies, not automatic relaxations. For example, `--logging-policy cluster`
+  opts out of Docker rotation settings; it does not configure node rotation.
+
+Labctl does not discover host environment files, logging policies or GPU
+overrides on this backend. Set `namespaceRoot` to the repository's absolute
+`docker/` path in an explicit converter config for path-derived namespaces;
+alternatively select `namespace` explicitly there. Without either, Konverter's
+own project-derived namespace behavior applies. Labctl does not invent namespace
+names. Shared namespaces are allowed, but generated objects must not collide.
+
+Conversion diagnostics go to stderr and failures stop the operation. There is
+no automatic partial conversion, arbitrary converter-argument passthrough,
+Docker fallback, image build, platform provisioning or adoption of an existing
+conversion. A stack requiring an unsupported converter CLI feature must fail
+until a deliberate integration is added.
+
+### Operation semantics
 
 Kubernetes is declarative, so Docker operation names are not automatically
 equivalent:
 
-| Compose operation | Candidate Kubernetes behavior | Decision needed |
+| Operation | Kubernetes behavior | Scope |
 | --- | --- | --- |
-| `up` | Convert, validate, and apply | Apply/preflight contract |
-| `down` | Delete only verified labctl-owned resources | Retention and deletion scope |
-| `restart` | Trigger a Deployment rollout | Workload/container selection |
-| `recreate` | Apply and force a rollout | Exact disruption policy |
-| `config` | Convert without applying; optionally server dry-run | Review output location |
-| `logs` | Select workload, Pod, and container for `kubectl logs` | Selection rules |
-| `pull` | No implicit equivalent | Whether pre-pull is ever allowed |
+| `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported |
+| `down` | Scale verified Deployments to zero | Supported; no conversion required |
+| `restart`, `recreate`, `config`, `logs`, `pull` | No implicit equivalent | Not supported |
 
-`down` is particularly sensitive. It must never delete a namespace merely
-because a stack used it, and it must not silently delete PVCs, externally
-referenced Secrets, or platform-owned resources. Scaling to zero, deletion of
-selected resources, and stopped-state overlays are distinct choices.
+`down` retains Services, routes, configuration, network policies, namespaces,
+PVCs and PVs. Routes may still resolve but have no serving Pods. This is not
+uninstallation and does not remove public load balancers or their cost.
+An independent scaler, GitOps controller or operator can start workloads again;
+labctl does not install a persistent stopped-state reconciler.
+
+`up` applies configuration changes only when the resource identity set is
+unchanged. Renames/additions/removals fail without pruning. Storage and namespaces
+are create-only: existing generated PVs/PVCs are retained unchanged, not resized
+or reconciled. External Secret/claim references remain external. The generated
+allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPolicy
+and Traefik IngressRoute. DaemonSets, Jobs, StatefulSets, CRDs, RBAC, generated
+Secrets and generated cross-namespace grants are deliberately unsupported.
+
+All objects are checked for ownership before mutation. New namespaces are
+server-dry-run validated and created first because full namespaced server
+preflight needs them to exist. A later preflight failure can therefore leave a
+retained namespace and receipt, but no application workload has started.
+All remaining writes are server-dry-run validated before actual writes.
+Storage/config/network resources are established before Deployments.
+
+New objects use conditional `kubectl create` under `labctl-create`, never an
+upsert. The UID returned by creation is checked against subsequent reads; a
+replacement cannot become the recorded creation identity. Existing mutable
+objects use SSA under the non-default `labctl` manager, avoiding kubectl's
+implicit migration writes. Legacy ownership from `kubectl-client-side-apply`
+and `kubectl`, and initial `labctl-create` ownership, is transferred with a
+JSON patch that tests UID and resourceVersion. Other managers are not taken
+over. Actual applies never force conflicts. Preflight alone can force conflicts
+without persistence, before any ownership transfer is attempted.
+
+Replica ownership is explicitly excluded from that transfer without changing
+the persisted count. Counts are excluded from subsequent SSA updates and changed through
+JSON patches that atomically test UID and resourceVersion before replacing
+`spec.replicas`. This avoids apply/scale field-ownership conflicts. `down`
+checks the entire receipt before changing the first workload. `up` restores
+Konverter's explicitly generated replica counts, not a guessed value of one.
+
+Operations are not transactional: failures during writes can leave partial
+changes. Keep the receipt and retry the same operation after diagnosing the
+failure. Commands report desired-state submission, not application readiness or
+Pod termination. They do not wait for rollouts or prove storage/network health.
 
 ### Ownership and namespace decisions
 
-Before any apply/delete feature, every generated object needs a stable
-labctl-specific ownership label and stack identity. Destructive selection must
-require that identity and the labctl manager label; namespace-only deletion is
-prohibited.
+`--state-dir` is created with mode `0700`; existing directories must also be
+private and not symlinks. Use one durable directory per target, under ignored
+`config/`, not a temporary directory. Receipt files are `0600` and atomically
+replaced. They contain stack identity, the `kube-system` namespace UID as cluster
+identity, a random owner token and exact resource identities/UIDs; they do not
+contain manifests, environment values, credentials or configuration contents.
+Conversion manifests are written in a private temporary directory and removed
+when the command returns.
+Each operation first snapshots the explicit context using kubectl's minified,
+flattened configuration. All later reads and writes use that same `0600` private
+snapshot, including the initial cluster UID read. The snapshot contains resolved
+credentials, is never printed and is removed on normal return; a crash can leave
+it inside the private state directory for operator inspection/cleanup. The agent
+must never read these credential-bearing snapshots. Original configuration
+changes cannot retarget a running operation.
 
-The project must choose whether namespaces are per stack, per category, or
-otherwise mapped. This must align with Konverter's Compose-project-derived
-namespace names and prevent collisions between path-based labctl identifiers.
-Per-stack namespaces simplify isolation and lifecycle ownership; shared
-namespaces complicate network and deletion safety.
+Each generated object's metadata has `labctl.misiko.li/managed-by: labctl`,
+an opaque `labctl.misiko.li/owner` token and a `labctl.misiko.li/stack` annotation
+containing the original stack path. Existing resources require matching
+ownership and recorded UID. Existing namespaces are an exception: their UID
+is recorded, but their labels/spec are never modified. Namespace-only selection
+or deletion is never used.
+
+A receipt is persisted before mutation and after each verified resource,
+including namespace creation. Interrupted creation can recover only resources
+with the pending receipt's exact ownership token. A missing/replaced previously
+recorded object, ownership mismatch, changed cluster identity or lost/corrupt
+receipt fails closed. Existing manually converted stacks are not adopted.
+Do not delete receipts to retry or to target a different cluster.
+
+An exclusive per-stack lock prevents concurrent commands sharing the same
+state directory. A crash can leave a `.lock` file: verify no command still runs
+and preserve/inspect the receipt before manually removing that exact lock.
+Do not use separate state directories to bypass a lock or ownership failure.
 
 ### Conversion boundaries
 
@@ -156,16 +269,72 @@ report conversion diagnostics and fail each unsuitable stack clearly. It must
 not globally enable partial conversion, silently fall back to Docker, build
 images, infer registry credentials, or weaken security settings.
 
-## Adoption sequence
+### Logging acceptance for each migration
 
-1. Inventory current stacks as convertible now, convertible with explicit
-   configuration, requiring image/storage/network decisions, or Docker-only.
-2. Complete and validate the Go Compose backend without changing live service
-   behavior.
-3. Add a non-mutating Kubernetes conversion preview for sanitized,
-   representative stacks.
-4. Define and test explicit context selection, server-side preflight,
-   namespaces, ownership labels, and apply behavior.
-5. Add Kubernetes lifecycle operations one at a time, including persistent-data
-   and networking validation.
-6. Reassess whether a public Konverter Go API is justified.
+Treat log coverage as part of the stack migration, not as a separate collector
+installation for every application. The
+[observability guide](../ansible/roles/k3s_observability/README.md#collection-and-queries)
+describes the collector's namespace selection, privacy boundaries and query
+interface. Collection from stdout/stderr is the default for eligible namespaces;
+it does not prove every application event is present.
+
+Before converting a stack:
+
+1. For each Compose service, identify expected stdout/stderr and file streams,
+   including access, authentication, helper and subprocess logs. Inspect public
+   configuration and mount metadata first; a log directory or backup exclusion
+   is a discovery clue, not proof that its contents are unique or needed.
+2. Review sensitive fields, retention and authorized readers before collection.
+   Original messages are retained without general redaction. Confirm that the
+   generated namespace is included; in application mode, `security-*` and other
+   platform namespaces are excluded by name. A Pod annotation is not an opt-out.
+3. Identify consumers such as CrowdSec separately: Loki ingestion does not
+   automatically preserve their acquisition or detection. Keep the existing
+   Docker source and its consumers until their replacements are accepted.
+4. Prefer an application-supported console setting in explicit Kubernetes-only
+   converter inputs. Use a supported, reviewed stack-local `logging.yaml` only
+   when necessary; pass it explicitly with `--application-logging` or the
+   converter's `applicationLogging` configuration. The currently supported
+   adapter is Mosquitto; an absent file is not proof of complete coverage.
+   File relays and arbitrary substitutions are not currently supported.
+5. Review Compose logging-driver settings separately. `loggingPolicy: cluster`
+   explicitly accepts the loss of Docker rotation settings; it neither configures
+   kubelet rotation nor enables collection of application log files.
+
+After deployment, exercise each required stream with a safe synthetic event and
+verify it is queryable under the expected namespace, app and container identity.
+Check privacy, duplicates, restart/rotation behavior and any security consumer;
+record gaps rather than treating a successful `up` or a single log line as proof
+of complete coverage. Avoid reading or publishing private log contents by
+default. Collector offsets, bounded queues and source rotation can cause gaps;
+newly discovered files start at their end.
+
+Prefer reusable, explicit configuration and deterministic validation over
+application-specific Go or Ansible branches. Do not silently discover or tail
+file paths, mount application data into the node collector, weaken namespace
+exclusions, or alter the Compose source merely to make migration succeed.
+Additional collection mechanisms require a separately reviewed design and
+acceptance; the [coverage plan](plans/k8s-application-log-coverage.md) discusses
+their tradeoffs without implying they are implemented.
+
+## Validation
+
+`task test:labctl` tests both backends with fake executors; it does not contact
+Docker or Kubernetes. To also exercise an explicitly selected real Konverter
+binary against synthetic inputs and the tracked CyberChef, OpenSpeedTest,
+Mosquitto and Navidrome stacks, with all cluster operations still fake:
+
+```sh
+KONVERTER_BIN=/absolute/path/to/konverter/bin/konverter \
+  go -C tools/labctl test ./... -run 'TestKubernetes(RealKonverter|TrackedApplications)' -v
+```
+
+The tracked-stack tests use explicit synthetic environment values, reserved
+`.invalid` hostnames, local-only middleware overrides, omitted broker host ports
+and fresh claim declarations. They check unchanged source files and stable
+resource identities across start/stop/resume; they do not run the applications.
+
+Live tests require separate authorization. See
+[Kubernetes acceptance](labctl-kubernetes-validation.md) for the application
+checks and runtime AppArmor boundary. Fake executors do not model
+the Kubernetes API's field-management implementation or host security profiles.

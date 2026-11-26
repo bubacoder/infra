@@ -1,0 +1,18 @@
+---
+- name: Require explicit approval and the tested Ubuntu platform
+  ansible.builtin.assert:
+    that:
+      - k3s_apparmor_enabled | bool
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '26.04'
+      - ansible_facts.nodename == k3s_apparmor_expected_hostname
+    fail_msg: Opt in explicitly for the approved Ubuntu 26.04 node.
+
+- name: Manage the approved runtime attachment transaction
+  become: true
+  k3s_apparmor_policy:
+    expected_hostname: "{{ k3s_apparmor_expected_hostname }}"
+    vendor_sha256: "{{ k3s_apparmor_vendor_sha256 }}"
+    expected_loaded_sha256: "{{ k3s_apparmor_expected_loaded_sha256 }}"
+    recovery_loaded_sha256: "{{ k3s_apparmor_recovery_loaded_sha256 | default('') }}"
+    state: "{{ k3s_apparmor_state }}"
