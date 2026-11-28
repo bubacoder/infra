@@ -36,6 +36,8 @@ properties:
 examples:
   - services:
       - core:
+          - name: docker-socket-proxy
+            state: up
           - name: crowdsec
             state: up
           - name: traefik

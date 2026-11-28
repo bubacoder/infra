@@ -963,7 +963,7 @@ class NativeBootstrapTests(unittest.TestCase):
                 task.pop("ansible.builtin.pause")
                 task["ansible.builtin.set_fact"] = {"test_pause_skipped": True}
         (self.root / "ansible/playbooks/bootstrap/compose.yaml").write_text(
-            "- name: Mock repeat Compose deployment\n  ansible.builtin.assert:\n    that: bootstrap_service.directory in bootstrap.services\n"
+            "- name: Mock repeat Compose deployment\n  ansible.builtin.assert:\n    that: bootstrap_service.directory in bootstrap_managed_services\n"
         )
         volumes = self.root / "volumes"
         (volumes / "traefik/letsencrypt").mkdir(parents=True)
@@ -976,7 +976,8 @@ class NativeBootstrapTests(unittest.TestCase):
         profile = self.root / "selected-services.yaml"
         for homepage in (False, True):
             services = ["core/traefik"] + (["core/homepage"] if homepage else [])
-            containers = ["traefik", "logrotate"] + (["homepage", "dockerproxy"] if homepage else [])
+            managed_services = (["core/docker-socket-proxy"] if homepage else []) + services
+            containers = (["docker-socket-proxy"] if homepage else []) + ["traefik", "logrotate"] + (["homepage"] if homepage else [])
             play = [
                 {
                     "name": "Selected application acceptance",
@@ -985,7 +986,8 @@ class NativeBootstrapTests(unittest.TestCase):
                     "vars": {
                         "bootstrap": {"domain": "test.example.com", "docker_volumes": str(volumes), "services": services},
                         "bootstrap_containers": containers,
-                        "bootstrap_services": [{"directory": service} for service in services],
+                        "bootstrap_managed_services": managed_services,
+                        "bootstrap_services": [{"directory": service} for service in managed_services],
                         "ansible_become": False,
                     },
                     "tasks": [
@@ -1012,7 +1014,7 @@ class NativeBootstrapTests(unittest.TestCase):
             ]
             (self.root / "ansible/playbooks/test-service-acceptance.yaml").write_text(yaml.safe_dump(play))
             self.run_play("test-service-acceptance.yaml")
-            expected = [{service.split("/")[0]: [{"name": service.split("/")[1], "state": "up"}]} for service in services]
+            expected = [{service.split("/")[0]: [{"name": service.split("/")[1], "state": "up"}]} for service in managed_services]
             self.assertEqual(yaml.safe_load(profile.read_text())["services"], expected)
 
     def fixture_git(self, repository: Path, *arguments: str) -> str:

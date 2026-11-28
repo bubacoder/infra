@@ -16,42 +16,16 @@ services:
       HOMEPAGE_ALLOWED_HOSTS: home.${MYDOMAIN}
     volumes:
       - ./config:/app/config
-      - ./icons:/app/public/icons
-      - ${STORAGE_BACKGROUNDS}:/app/public/images
+      - ${HOMEPAGE_ICONS:-./icons}:/app/public/icons:${HOMEPAGE_ASSETS_MODE:-rw}
+      - ${STORAGE_BACKGROUNDS}:/app/public/images:${HOMEPAGE_ASSETS_MODE:-rw}
       - ${DOCKER_VOLUMES}/homepage/logs:/app/logs
     networks:
       - proxy
-    depends_on:
-      - dockerproxy
     labels:
       traefik.enable: true
       traefik.http.routers.homepage.rule: Host(`home.${MYDOMAIN}`)
       traefik.http.routers.homepage.middlewares: localaccess@file
       traefik.http.services.homepage.loadbalancer.server.port: 3000
-
-  # Due to security concerns with exposing the docker socket directly, you can use a
-  #  docker-socket-proxy container to expose the docker socket on a more restricted and secure API.
-  #  https://gethomepage.dev/configs/docker/#using-docker-socket-proxy
-  dockerproxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
-    container_name: dockerproxy
-    expose:
-      - "2375"
-    restart: unless-stopped
-    environment:
-      - CONTAINERS=1 # Allow access to viewing containers
-      - INFO=1 # Allow CrowdSec Docker log acquisition to read daemon metadata
-      - SERVICES=1 # Allow access to viewing services (necessary when using Docker Swarm)
-      - TASKS=1 # Allow access to viewing tasks (necessary when using Docker Swarm)
-      - POST=0 # Disallow any POST operations (effectively read-only)
-    volumes:
-      # kics-scan ignore-line
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    # Enable only if access is needed from localhost
-    # ports:
-    #   - 127.0.0.1:2375:2375
-    networks:
-      - proxy
 
 networks:
   proxy:

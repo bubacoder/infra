@@ -6,6 +6,9 @@ Configure the host firewall bouncer with
 Docker; the firewall bouncer runs as a host systemd service.
 The published LAPI port binds only to `127.0.0.1:7080` for the host bouncer;
 Traefik connects directly to `crowdsec:8080` over the Docker network.
+Docker log acquisition also requires
+[`core/docker-socket-proxy`](../docker-socket-proxy/README.md) to be running
+before CrowdSec.
 
 ## Enforcement
 

@@ -1,0 +1,23 @@
+name: docker-socket-proxy
+services:
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    container_name: docker-socket-proxy
+    expose:
+      - "2375"
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - INFO=1
+      - SERVICES=1
+      - TASKS=1
+      - POST=0
+    volumes:
+      # kics-scan ignore-line
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true

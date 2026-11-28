@@ -3,7 +3,7 @@
 # https://gethomepage.dev/configs/docker/
 
 local-docker-proxy:
-  host: dockerproxy
+  host: docker-socket-proxy
   port: 2375
 
 # docker-host:
