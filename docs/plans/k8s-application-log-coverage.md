@@ -97,7 +97,7 @@ and Gitea action temporary data must not become collection sources.
 
 ## Ownership and reproducibility
 
-The [per-service inventory](k8s-application-log-inventory.md) covers all 68 tracked
+The [per-service inventory](k8s-application-log-inventory.md) covers all 69 tracked
 stacks and 87 distinct services. It recommends an optional stack-local
 `logging.yaml`, keyed by original Compose service, rather than a large set of
 logging labels. The initial implementation supports only the explicit Mosquitto

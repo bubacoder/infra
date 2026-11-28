@@ -9,7 +9,7 @@ labels:
   type: traefik
 ---
 source: docker
-docker_host: tcp://dockerproxy:2375
+docker_host: tcp://docker-socket-proxy:2375
 container_name:
   - authentik-server
 labels:

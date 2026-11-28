@@ -3,6 +3,8 @@
 ---
 services:
   - core:
+      - name: docker-socket-proxy
+        state: up
       - name: traefik
         state: up
       - name: homepage

@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-Inventory of **68 tracked Compose stacks and 87 distinct stack/service pairs**.
+Inventory of **69 tracked Compose stacks and 87 distinct stack/service pairs**.
 Base files follow `docker/<stack>/<basename>.yaml`. Three service declarations
 are repeated in hardware overlays; those are not additional services. The
 Immich hardware overlay also changes non-service configuration.
@@ -90,7 +90,7 @@ an init container. No application has been marked fully covered.
 | core/authentik | worker | U | Distinct worker diagnostics, not interchangeable with server logs |
 | core/crowdsec | crowdsec | P | Native LAPI already managed separately; Docker acquisition mounts are inputs, not its output logs |
 | core/homepage | homepage | F | Dedicated `/app/logs` mount and public `logpath` setting, not found through backup hints |
-| core/homepage | dockerproxy | P | Docker API proxy; determine whether needed at all for the Kubernetes deployment |
+| core/docker-socket-proxy | docker-socket-proxy | P | Docker API proxy shared by Homepage and CrowdSec; review its role separately for Kubernetes |
 | core/kopia | kopia-b2 | F | `/app/logs` mount/backup hint; backup paths sensitive; settle future backup architecture first |
 | core/traefik | traefik | P | Docker general/access file sinks under `/logs`; native ingress logging is separately managed |
 | core/traefik | logrotate | H | Rotates Docker Traefik files; not a log source/collector or automatic k3s dependency |

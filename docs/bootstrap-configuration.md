@@ -299,6 +299,10 @@ from the lists does **not** uninstall software, stop existing containers, or del
 data/DNS. Such lifecycle changes require separately reviewed operations.
 
 Currently supported services are `core/traefik` and `core/homepage`.
+Selecting `core/homepage` also deploys the separate
+`core/docker-socket-proxy` stack first and includes it in the generated
+service-management profile. CrowdSec and Homepage use that shared proxy on
+Docker hosts.
 The legacy names `security/traefik` and `dashboard/homepage` are accepted and
 normalized in memory; existing operator inputs need not be rewritten. Selecting
 both names for the same service is rejected as a duplicate.

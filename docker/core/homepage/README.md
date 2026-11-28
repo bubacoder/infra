@@ -1,5 +1,12 @@
 A highly customizable homepage (or startpage / application dashboard) with Docker and service API integrations.
 
+Start [`core/docker-socket-proxy`](../docker-socket-proxy/README.md) before
+Homepage for its Docker integration.
+
+`HOMEPAGE_ICONS` selects the custom-icons directory and defaults to `./icons`.
+`HOMEPAGE_ASSETS_MODE` controls the icons and backgrounds bind mount mode and
+defaults to `rw`; set it to `ro` when both directories are read-only.
+
 ## References
 
 - Home: [Home - Homepage](https://gethomepage.dev/)
