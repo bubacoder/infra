@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/labctl"
 )
@@ -104,8 +105,10 @@ func runService(
 	flags.SetOutput(stderr)
 	var options labctl.DockerOptions
 	var backend string
+	var timeout time.Duration
 	var kubernetes labctl.KubernetesOptions
 	registerKubernetesFlags(flags, &backend, &kubernetes)
+	flags.DurationVar(&timeout, "timeout", 0, "Kubernetes operation timeout (for example 5m)")
 	flags.BoolVar(&options.PullBeforeStart, "pull-before-start", false,
 		"pull images before starting the service")
 	flags.BoolVar(&options.Quiet, "quiet", false, "use quiet mode for image pulls")
@@ -124,17 +127,20 @@ func runService(
 		"kubeconfig": true, "context": true, "state-dir": true, "konverter": true,
 		"converter-config": true, "cluster-env-path": true, "env-overlay-path": true,
 		"application-logging": true, "env": true,
-		"logging-policy": true, "dependency-policy": true,
+		"logging-policy": true, "dependency-policy": true, "timeout": true,
 	}
-	invalid := false
+	invalid, timeoutProvided := false, false
 	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "timeout" {
+			timeoutProvided = true
+		}
 		if f.Name == "backend" {
 			return
 		}
 		if (backend == "compose" && kubeFlags[f.Name]) ||
 			(backend == "kubernetes" && !kubeFlags[f.Name]) ||
 			(backend == "kubernetes" && operation == "down" &&
-				f.Name != "kubeconfig" && f.Name != "context" && f.Name != "state-dir") {
+				f.Name != "kubeconfig" && f.Name != "context" && f.Name != "state-dir" && f.Name != "timeout") {
 			fmt.Fprintf(stderr, "Error: --%s is not supported for this backend/operation\n", f.Name)
 			invalid = true
 		}
@@ -142,8 +148,21 @@ func runService(
 	if invalid {
 		return 2
 	}
+	if timeoutProvided && timeout <= 0 {
+		fmt.Fprintln(stderr, "Error: --timeout must be positive")
+		return 2
+	}
 	if backend == "kubernetes" {
+		if timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, timeout)
+			defer cancel()
+		}
 		if err := controller.KubernetesService(ctx, commandRunner{}, operation, name, kubernetes); err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				fmt.Fprintf(stderr, "Error: Kubernetes operation deadline exceeded: %v\n", err)
+				return 1
+			}
 			fmt.Fprintln(stderr, "Error:", err)
 			return 1
 		}
@@ -192,8 +211,8 @@ func usage(writer io.Writer) {
 	fmt.Fprintln(writer, `Usage:
   labctl config apply [--config FILE] [--mode OPERATION] [--pull-before-start]
   labctl service OPERATION CATEGORY/NAME [options]
-  labctl service up CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR --konverter BIN [--converter-config FILE ...]
-  labctl service down CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR
+  labctl service up CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR --konverter BIN [--converter-config FILE ...] [--timeout DURATION]
+  labctl service down CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--timeout DURATION]
 
 Compose operations: pull, up, down, restart, recreate, config, logs
 Kubernetes operations: up, down (scale to zero; retain resources and data)`)

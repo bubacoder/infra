@@ -1,0 +1,4 @@
+title: Homepage IaC acceptance
+background:
+  image: /images/background.jpg
+logpath: /app/logs

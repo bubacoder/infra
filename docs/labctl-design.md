@@ -142,6 +142,18 @@ with the selected cluster. Stack paths are anchored to the repository; explicit
 flag paths are relative to the caller's working directory, as for Compose's
 explicit config path.
 
+Both Kubernetes operations accept an optional positive `--timeout` duration
+such as `--timeout 5m`. The deadline covers the entire operation and cancels
+its subprocess when reached, allowing labctl to remove its lock and private
+target snapshot. A timeout does not roll back changes already sent to the
+cluster; retain the receipt and retry or investigate the resulting state.
+Without this flag no operation deadline is imposed by labctl. Abrupt termination
+of labctl itself can still leave the lock or snapshot behind.
+Cancellation kills the direct subprocess, not its descendants; a wrapper or
+credential plugin that keeps output pipes open may delay exit or continue
+running. Use trusted executables and do not assume the deadline is a hard
+upper bound on process exit.
+
 Every Kubernetes operation requires `--kubeconfig`, `--context` and
 `--state-dir`. No current-context fallback is used. `up` additionally requires
 `--konverter`; it uses only the stack's base Compose file and the explicitly
@@ -189,9 +201,33 @@ labctl does not install a persistent stopped-state reconciler.
 unchanged. Renames/additions/removals fail without pruning. Storage and namespaces
 are create-only: existing generated PVs/PVCs are retained unchanged, not resized
 or reconciled. External Secret/claim references remain external. The generated
-allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPolicy
-and Traefik IngressRoute. DaemonSets, Jobs, StatefulSets, CRDs, RBAC, generated
-Secrets and generated cross-namespace grants are deliberately unsupported.
+allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPolicy,
+Traefik IngressRoute and validated stack-generated ServiceAccounts and read-only
+Role/RoleBinding or ClusterRole/ClusterRoleBinding resources. DaemonSets, Jobs,
+StatefulSets, CRDs, generated Secrets and generated cross-namespace network grants
+remain unsupported.
+
+Konverter's common-config `stackProfile` can explicitly load a stack-local
+`kubernetes.yaml` profile and its `kubernetes-access.yaml` declaration. No new
+labctl or Konverter flag is required. Service accounts default to no token mount;
+only selected workloads opt in. Labctl independently checks the supported
+read-only resource surface, rejects aggregation and external binding targets,
+and requires each account and binding to be used within the generated stack.
+Roles and accounts are established before bindings, and bindings before Pods.
+Cluster-scoped resources participate in the same receipt, collision, UID and
+ownership checks as namespaced resources.
+
+The same profile's `configFiles` entries can replace selected already-snapshotted
+configuration files for Kubernetes. Replacement sources stay within the stack,
+and original Docker inputs remain unchanged. Generated output is still ordinary
+ConfigMaps, subject to Konverter's limits and labctl's existing ownership checks;
+this is not arbitrary manifest patching or an additional lifecycle operation.
+
+RBAC changes are server-preflighted; immutable binding role references are not
+deleted/recreated to bypass validation. Resource identity changes still fail
+without pruning. `down` scales workloads only, retaining accounts, roles and
+bindings: it is not credential revocation or uninstall. Replaced resources,
+foreign owners and manually deployed test resources are never adopted.
 
 All objects are checked for ownership before mutation. New namespaces are
 server-dry-run validated and created first because full namespaced server
@@ -270,6 +306,11 @@ not globally enable partial conversion, silently fall back to Docker, build
 images, infer registry credentials, or weaken security settings.
 
 ### Logging acceptance for each migration
+
+The [Homepage acceptance runner](homepage-kubernetes-acceptance.md) exercises
+stack profiles, generated read-only RBAC, configuration replacements and
+label-based discovery together through labctl, using isolated synthetic inputs
+and retained ownership receipts.
 
 Treat log coverage as part of the stack migration, not as a separate collector
 installation for every application. The

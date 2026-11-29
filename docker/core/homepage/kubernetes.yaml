@@ -1,0 +1,8 @@
+version: 1
+access: kubernetes-access.yaml
+configFiles:
+  homepage:
+    - target: /app/config/kubernetes.yaml
+      source: kubernetes-config/kubernetes.yaml
+    - target: /app/config/docker.yaml
+      source: kubernetes-config/docker.yaml
