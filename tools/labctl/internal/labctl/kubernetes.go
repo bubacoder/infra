@@ -224,10 +224,10 @@ func validReceiptResources(resources []resourceRecord) bool {
 		}
 	}
 	for _, r := range resources {
-		if r.Kind != "Namespace" && r.Kind != "PersistentVolume" && r.Namespace != namespace {
+		if !clusterScopedResource(r) && r.Namespace != namespace {
 			return false
 		}
-		if r.Kind == "PersistentVolume" && r.Namespace != "" {
+		if clusterScopedResource(r) && r.Namespace != "" {
 			return false
 		}
 	}
@@ -735,12 +735,15 @@ func (b *kubernetesBackend) decode(data []byte) ([]kubeObject, error) {
 	}
 	for _, object := range objects {
 		r := reference(object)
-		if r.Kind != "Namespace" && r.Kind != "PersistentVolume" && r.Namespace != namespace {
+		if !clusterScopedResource(r) && r.Namespace != namespace {
 			return nil, errors.New("generated resources must use the stack namespace")
 		}
-		if r.Kind == "PersistentVolume" && r.Namespace != "" {
-			return nil, errors.New("PersistentVolume must be cluster scoped")
+		if clusterScopedResource(r) && r.Namespace != "" {
+			return nil, errors.New("cluster-scoped resources must not specify a namespace")
 		}
+	}
+	if err := validateAccessObjects(objects, namespace); err != nil {
+		return nil, err
 	}
 	// Establish storage, config and network boundaries before starting Pods.
 	rank := func(o kubeObject) int {
@@ -752,9 +755,13 @@ func (b *kubernetesBackend) decode(data []byte) ([]kubeObject, error) {
 		case "PersistentVolumeClaim":
 			return 2
 		case "Deployment":
+			return 6
+		case "ServiceAccount", "Role", "ClusterRole":
+			return 3
+		case "RoleBinding", "ClusterRoleBinding":
 			return 4
 		default:
-			return 3
+			return 5
 		}
 	}
 	slices.SortStableFunc(objects, func(a, b kubeObject) int { return rank(a) - rank(b) })
@@ -766,6 +773,16 @@ func allowedResource(r resourceRecord) bool {
 		"v1/Namespace": true, "v1/Service": true, "v1/ConfigMap": true,
 		"v1/PersistentVolumeClaim": true, "v1/PersistentVolume": true,
 		"apps/v1/Deployment": true, "cilium.io/v2/CiliumNetworkPolicy": true,
-		"traefik.io/v1alpha1/IngressRoute": true,
+		"traefik.io/v1alpha1/IngressRoute":                true,
+		"v1/ServiceAccount":                               true,
+		"rbac.authorization.k8s.io/v1/Role":               true,
+		"rbac.authorization.k8s.io/v1/RoleBinding":        true,
+		"rbac.authorization.k8s.io/v1/ClusterRole":        true,
+		"rbac.authorization.k8s.io/v1/ClusterRoleBinding": true,
 	}[r.APIVersion+"/"+r.Kind]
+}
+
+func clusterScopedResource(r resourceRecord) bool {
+	return r.Kind == "Namespace" || r.Kind == "PersistentVolume" ||
+		r.Kind == "ClusterRole" || r.Kind == "ClusterRoleBinding"
 }

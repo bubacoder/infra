@@ -202,6 +202,15 @@ labels:
   homepage.description: "Service description"
 ```
 
+For Kubernetes conversion, common-config `homepageDiscovery: true` reuses these
+labels as `gethomepage.dev/*` annotations on one unambiguously matched generated
+IngressRoute. Pod selectors are derived by Konverter. The initial mapping supports
+literal `Host(...)` rules; ambiguous or complex mappings fail. Services with no
+generated route are diagnosed rather than given invented discovery resources.
+Widget labels are intentionally omitted with a diagnostic, because their values
+may contain credentials; configure widgets in reviewed Homepage configuration.
+Do not add a duplicate set of Kubernetes discovery labels to Compose.
+
 ## Environment Variables Management
 
 Environment variables are managed through `.env` files in a cascading priority:
