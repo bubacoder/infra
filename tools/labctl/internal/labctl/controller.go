@@ -2,7 +2,9 @@ package labctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -19,7 +21,26 @@ func (c *Controller) Service(
 	if err != nil {
 		return err
 	}
-	return c.service(ctx, c.hostConfigDir(), category, service, operation, options)
+	dir := c.hostConfigDir()
+	config, err := loadServicesConfig(filepath.Join(dir, "services.yaml"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w; create the manifest using config-example/docker/myhost/services.yaml as a template", err)
+		}
+		return err
+	}
+	var settings dockerSettings
+	for _, entry := range config.Services {
+		if selected, ok := entry[stack]; ok {
+			settings = selected.Settings
+		}
+	}
+	env, err := resolveDockerSettings(dir, config.Defaults, settings)
+	if err != nil {
+		return err
+	}
+	options.secretValues = dockerSecretValues(env, config.Defaults, settings)
+	return c.service(ctx, category, service, operation, options, env)
 }
 
 func (c *Controller) ApplyConfig(
@@ -40,48 +61,49 @@ func (c *Controller) ApplyConfig(
 	if stateOverride != "" && !ValidOperation(stateOverride) {
 		return fmt.Errorf("unknown operation %q", stateOverride)
 	}
-	fmt.Fprintln(c.Out, "Init...")
-	c.createLocalhostLink(filepath.Dir(hostConfigDir))
-	for _, category := range config.Services {
-		if len(category) != 1 {
-			fmt.Fprintf(c.Err, "Warning: skipping invalid category entry: %v\n", category)
-			continue
-		}
-		for categoryName, services := range category {
-			for _, service := range services {
-				if service.Name == "" {
-					fmt.Fprintf(c.Err,
-						"Warning: skipping invalid service entry in category %s: missing name\n",
-						categoryName,
-					)
-					continue
-				}
-				categoryPath, serviceName, err := splitStack(
-					filepath.ToSlash(categoryName) + "/" + service.Name,
-				)
-				if err != nil {
-					fmt.Fprintf(c.Err, "Warning: skipping invalid service entry %s/%s: %v\n",
-						categoryName, service.Name, err)
-					continue
-				}
-				operation := service.State
-				if stateOverride != "" {
-					operation = stateOverride
-				}
-				if operation == "" {
-					operation = "up"
-				}
-				operation = strings.ToLower(operation)
-				if !ValidOperation(operation) {
-					fmt.Fprintf(c.Err, "Warning: unknown state %q for service %s/%s\n",
-						operation, categoryName, service.Name)
-					continue
-				}
-				if err := c.service(ctx, hostConfigDir, categoryPath, serviceName,
-					operation, options); err != nil {
-					return err
-				}
+	// Prepare every stack before changing the localhost link or invoking Docker.
+	// Keep the effective operation and private inputs together in manifest order.
+	type servicePlan struct {
+		stack, operation string
+		env              map[string]string
+		secretValues     []string
+	}
+	var plans []servicePlan
+	for _, entry := range config.Services {
+		for stack, service := range entry {
+			operation := service.State
+			if stateOverride != "" {
+				operation = stateOverride
 			}
+			if operation != "" && !ValidOperation(strings.ToLower(operation)) {
+				return fmt.Errorf("unknown operation for stack %s", stack)
+			}
+			env, err := resolveDockerSettings(hostConfigDir, config.Defaults, service.Settings)
+			if err != nil {
+				return fmt.Errorf("%s: %w", stack, err)
+			}
+			if operation == "" {
+				operation = "up"
+			}
+			plans = append(plans, servicePlan{
+				stack:        stack,
+				operation:    strings.ToLower(operation),
+				env:          env,
+				secretValues: dockerSecretValues(env, config.Defaults, service.Settings),
+			})
+		}
+	}
+	fmt.Fprintln(c.Out, "Init...")
+	if !options.SkipLocalhostLink {
+		c.createLocalhostLink(filepath.Dir(hostConfigDir))
+	}
+	for _, plan := range plans {
+		categoryPath, serviceName, _ := splitStack(plan.stack)
+		stackOptions := options
+		stackOptions.secretValues = plan.secretValues
+		if err := c.service(ctx, categoryPath, serviceName,
+			plan.operation, stackOptions, plan.env); err != nil {
+			return err
 		}
 	}
 	return nil

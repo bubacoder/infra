@@ -35,7 +35,7 @@ func (d *recordedDocker) Run(_ context.Context, invocation Invocation) error {
 	return nil
 }
 
-func TestServiceUpUsesEnvironmentFilesAndGPUOverride(t *testing.T) {
+func TestServiceUpUsesManifestAndIgnoresDotenv(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "docker", "ai", "ollama", "ollama.yaml"), `
@@ -53,6 +53,7 @@ services:
 	writeFile(t, filepath.Join(hostConfig, ".env"), "GPU_COMPOSE_SUFFIX=amdgpu\n")
 	writeFile(t, filepath.Join(root, "config", "docker", ".env.ollama"), "SERVICE=1\n")
 	writeFile(t, filepath.Join(hostConfig, ".env.ollama"), "HOST_SERVICE=1\n")
+	writeFile(t, filepath.Join(hostConfig, "services.yaml"), "defaults:\n  environment: {GPU_COMPOSE_SUFFIX: amdgpu}\nservices:\n  - ai/ollama: {}\n")
 
 	docker := &recordedDocker{configOutput: `{}`}
 	controller := New(root, "host", docker, io.Discard, io.Discard)
@@ -64,10 +65,7 @@ services:
 		"compose",
 		"-f", filepath.Join(root, "docker", "ai", "ollama", "ollama.yaml"),
 		"-f", filepath.Join(root, "docker", "ai", "ollama", "ollama-amdgpu.yaml"),
-		"--env-file", filepath.Join(root, "config", "docker", ".env"),
-		"--env-file", filepath.Join(hostConfig, ".env"),
-		"--env-file", filepath.Join(root, "config", "docker", ".env.ollama"),
-		"--env-file", filepath.Join(hostConfig, ".env.ollama"),
+		"--env-file", os.DevNull,
 		"up", "--detach",
 	}
 	if len(docker.invocations) != 2 {
@@ -75,6 +73,9 @@ services:
 	}
 	if !reflect.DeepEqual(docker.invocations[1].Args, want) {
 		t.Errorf("arguments = %#v, want %#v", docker.invocations[1].Args, want)
+	}
+	if _, ok := docker.invocations[1].Env["COMMON"]; ok {
+		t.Fatal("legacy dotenv value was included in the child environment")
 	}
 }
 
@@ -87,6 +88,7 @@ func TestGPUOverrideAddsBuildAndExternalNetwork(t *testing.T) {
 	writeFile(t, base, "services:\n  app:\n    image: example.invalid/app\n")
 	writeFile(t, override, "services:\n  app:\n    build: .\nnetworks:\n  gpu:\n    external: true\n    name: ${GPU_NETWORK}\n")
 	writeFile(t, hostEnv, "GPU_COMPOSE_SUFFIX=gpu\nGPU_NETWORK=gpu-shared\n")
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "defaults:\n  environment: {GPU_COMPOSE_SUFFIX: gpu, GPU_NETWORK: gpu-shared}\nservices:\n  - ai/app: {}\n")
 	docker := &recordedDocker{
 		inspectError: true,
 		configOutput: `{"services":{"app":{"image":"example.invalid/app","build":{"context":"."}}},"networks":{"gpu":{"external":true,"name":"gpu-shared"}}}`,
@@ -96,7 +98,7 @@ func TestGPUOverrideAddsBuildAndExternalNetwork(t *testing.T) {
 	if err := controller.Service(context.Background(), "up", "ai/app", DockerOptions{PullBeforeStart: true}); err != nil {
 		t.Fatal(err)
 	}
-	baseArgs := []string{"compose", "-f", base, "-f", override, "--env-file", hostEnv}
+	baseArgs := []string{"compose", "-f", base, "-f", override, "--env-file", os.DevNull}
 	configArgs := append(append([]string{}, baseArgs...), "config", "--format", "json", "--no-env-resolution")
 	want := [][]string{
 		configArgs,
@@ -119,6 +121,7 @@ func TestGPUOverrideAddsBuildAndExternalNetwork(t *testing.T) {
 func TestServiceCreatesMissingExternalNetworksBeforeStart(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 	writeFile(t, filepath.Join(root, "docker", "core", "app", "app.yaml"), `
 services:
   app:
@@ -147,6 +150,7 @@ networks:
 		{"network", "create", "--driver", "bridge", "shared-network"},
 		{
 			"compose", "-f", filepath.Join(root, "docker", "core", "app", "app.yaml"),
+			"--env-file", os.DevNull,
 			"up", "--detach",
 		},
 	}
@@ -163,11 +167,10 @@ func TestApplyConfigDefaultsStateAndRespectsOrder(t *testing.T) {
 	writeFile(t, filepath.Join(root, "docker", "second", "two", "two.yaml"), "services: {}\n")
 	writeFile(t, filepath.Join(hostConfig, "services.yaml"), `
 services:
-  - first:
-      - name: one
-  - second:
-      - name: two
-        state: restart
+  - first/one: {}
+  - second/two:
+      state: restart
+      note: Preserved operator metadata
 `)
 	docker := &recordedDocker{}
 	controller := New(root, "host", docker, io.Discard, io.Discard)
@@ -181,9 +184,9 @@ services:
 	}
 	want := []string{
 		"compose -f " + filepath.Join(root, "docker", "first", "one", "one.yaml") +
-			" up --detach",
+			" --env-file " + os.DevNull + " up --detach",
 		"compose -f " + filepath.Join(root, "docker", "second", "two", "two.yaml") +
-			" restart",
+			" --env-file " + os.DevNull + " restart",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("operations = %#v, want %#v", got, want)
@@ -222,6 +225,7 @@ func TestServiceOperationsForwardComposeArguments(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 			composeFile := filepath.Join(root, "docker", "core", "app", "app.yaml")
 			writeFile(t, composeFile, "services: {}\n")
 			docker := &recordedDocker{}
@@ -234,7 +238,7 @@ func TestServiceOperationsForwardComposeArguments(t *testing.T) {
 			if len(docker.invocations) != 1 {
 				t.Fatalf("invocations = %d, want 1", len(docker.invocations))
 			}
-			want := append([]string{"compose", "-f", composeFile}, test.want...)
+			want := append([]string{"compose", "-f", composeFile, "--env-file", os.DevNull}, test.want...)
 			if !reflect.DeepEqual(docker.invocations[0].Args, want) {
 				t.Errorf("arguments = %#v, want %#v", docker.invocations[0].Args, want)
 			}
@@ -245,6 +249,7 @@ func TestServiceOperationsForwardComposeArguments(t *testing.T) {
 func TestPullBuildUsesBakeAndQuiet(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 	composeFile := filepath.Join(root, "docker", "dev", "app", "app.yaml")
 	writeFile(t, composeFile, "services:\n  app:\n    build: .\n")
 	docker := &recordedDocker{}
@@ -258,21 +263,23 @@ func TestPullBuildUsesBakeAndQuiet(t *testing.T) {
 		t.Fatalf("invocations = %d, want 2", len(docker.invocations))
 	}
 	invocation := docker.invocations[0]
-	want := []string{"compose", "-f", composeFile, "build", "--pull", "--quiet"}
+	want := []string{"compose", "-f", composeFile, "--env-file", os.DevNull, "build", "--pull", "--quiet"}
 	if !reflect.DeepEqual(invocation.Args, want) {
 		t.Errorf("arguments = %#v, want %#v", invocation.Args, want)
 	}
 	if !reflect.DeepEqual(invocation.Env, map[string]string{"COMPOSE_BAKE": "true"}) {
 		t.Errorf("environment = %#v", invocation.Env)
 	}
-	wantPull := []string{"compose", "-f", composeFile, "pull", "--ignore-buildable", "--quiet"}
+	wantPull := []string{"compose", "-f", composeFile, "--env-file", os.DevNull, "pull", "--ignore-buildable", "--quiet"}
 	if !reflect.DeepEqual(docker.invocations[1].Args, wantPull) {
 		t.Errorf("pull arguments = %#v, want %#v", docker.invocations[1].Args, wantPull)
 	}
 }
 
 func TestMissingServiceReturnsError(t *testing.T) {
-	controller := New(t.TempDir(), "host", &recordedDocker{}, io.Discard, io.Discard)
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
+	controller := New(root, "host", &recordedDocker{}, io.Discard, io.Discard)
 	if err := controller.Service(context.Background(), "up", "core/missing", DockerOptions{}); err == nil {
 		t.Fatal("expected missing Compose file error")
 	}
@@ -280,6 +287,7 @@ func TestMissingServiceReturnsError(t *testing.T) {
 
 func TestInterpolatedExternalNetworkUsesResolvedCompose(t *testing.T) {
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 	writeFile(t, filepath.Join(root, "docker", "core", "app", "app.yaml"), "networks:\n  shared:\n    external: true\n    name: ${NETWORK_ID}\n")
 	docker := &recordedDocker{configOutput: `{"networks":{"shared":{"external":true,"name":"resolved"}}}`}
 	controller := New(root, "host", docker, io.Discard, io.Discard)
@@ -291,53 +299,33 @@ func TestInterpolatedExternalNetworkUsesResolvedCompose(t *testing.T) {
 	}
 }
 
-func TestGPUSuffixDotenvSyntax(t *testing.T) {
-	for input, want := range map[string]string{
-		"GPU_COMPOSE_SUFFIX = amdgpu # comment\n":    "amdgpu",
-		"GPU_COMPOSE_SUFFIX='amd # gpu' # comment\n": "amd # gpu",
-	} {
-		dir := t.TempDir()
-		writeFile(t, filepath.Join(dir, ".env"), input)
-		if got := gpuSuffix(dir); got != want {
-			t.Errorf("gpuSuffix(%q) = %q, want %q", input, got, want)
-		}
-	}
-}
-
-func TestApplyConfigSkipsTraversalAndCreatesLocalhostLink(t *testing.T) {
+func TestApplyConfigRejectsTraversalBeforeSideEffects(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	hostConfig := filepath.Join(root, "config", "docker", "host")
 	writeFile(t, filepath.Join(hostConfig, "services.yaml"), `
 services:
-  - ../outside:
-      - name: app
+  - ../outside/app: {}
 `)
 	var stderr bytes.Buffer
 	docker := &recordedDocker{}
 	controller := New(root, "host", docker, io.Discard, &stderr)
 
-	if err := controller.ApplyConfig(context.Background(), "", "", DockerOptions{}); err != nil {
-		t.Fatal(err)
+	if err := controller.ApplyConfig(context.Background(), "", "", DockerOptions{}); err == nil {
+		t.Fatal("expected traversal rejection")
 	}
 	if len(docker.invocations) != 0 {
 		t.Fatalf("invocations = %#v, want none", docker.invocations)
 	}
-	if !strings.Contains(stderr.String(), "skipping invalid service entry") {
-		t.Errorf("stderr = %q, want validation warning", stderr.String())
-	}
-	link, err := os.Readlink(filepath.Join(root, "config", "docker", "localhost"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if link != "host/" {
-		t.Errorf("localhost link = %q, want host/", link)
+	if _, err := os.Lstat(filepath.Join(root, "config", "docker", "localhost")); !os.IsNotExist(err) {
+		t.Fatal("invalid configuration changed localhost link")
 	}
 }
 
 func TestMalformedNetworkWarningUsesControllerErrorWriter(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 	composeFile := filepath.Join(root, "docker", "core", "app", "app.yaml")
 	writeFile(t, composeFile, "networks: [\n")
 	var stderr bytes.Buffer
@@ -358,12 +346,39 @@ func TestMalformedNetworkWarningUsesControllerErrorWriter(t *testing.T) {
 func TestDockerFailureStopsOperation(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "config", "docker", "host", "services.yaml"), "services: []\n")
 	writeFile(t, filepath.Join(root, "docker", "core", "app", "app.yaml"), "services: {}\n")
 	controller := New(root, "host", &recordedDocker{runError: errors.New("unavailable")},
 		io.Discard, io.Discard)
 
 	if err := controller.Service(context.Background(), "down", "core/app", DockerOptions{}); err == nil {
 		t.Fatal("expected Docker error")
+	}
+}
+
+func TestServiceRequiresManifestForEveryOperation(t *testing.T) {
+	t.Parallel()
+	for _, operation := range Operations {
+		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "docker", "core", "app", "app.yaml"), "services: {}\n")
+			writeFile(t, filepath.Join(root, "config", "docker", "profile", ".env"), "LEGACY=value\n")
+			docker := &recordedDocker{}
+			controller := New(root, "profile", docker, io.Discard, io.Discard)
+
+			err := controller.Service(context.Background(), operation, "core/app", DockerOptions{})
+			want := filepath.Join(root, "config", "docker", "profile", "services.yaml")
+			if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v, want missing manifest at %s", err, want)
+			}
+			if !strings.Contains(err.Error(), "config-example/docker/myhost/services.yaml") {
+				t.Fatalf("error = %v, want manifest creation guidance", err)
+			}
+			if len(docker.invocations) != 0 {
+				t.Fatalf("invocations = %#v, want none", docker.invocations)
+			}
+		})
 	}
 }
 

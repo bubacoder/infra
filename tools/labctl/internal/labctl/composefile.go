@@ -3,6 +3,7 @@ package labctl
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -34,15 +35,20 @@ func documentHasBuild(document map[string]any) bool {
 	return false
 }
 
-func (c *Controller) resolvedCompose(ctx context.Context, baseArgs []string) (map[string]any, error) {
+func (c *Controller) resolvedCompose(ctx context.Context, baseArgs []string, env map[string]string, secrets []string) (map[string]any, error) {
 	var output bytes.Buffer
 	args := append(append([]string{}, baseArgs...), "config", "--format", "json", "--no-env-resolution")
-	if err := c.Docker.Run(ctx, Invocation{Args: args, Stdout: &output, Stderr: c.Err}); err != nil {
-		return nil, fmt.Errorf("resolve Compose configuration: %w", err)
+	stderr := newDockerRedactor(c.Err, secrets)
+	err := c.Docker.Run(ctx, Invocation{Args: args, Env: env, Stdout: &output, Stderr: stderr})
+	if flushErr := stderr.drain(true); flushErr != nil {
+		return nil, errors.New("could not write filtered Compose diagnostics")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("resolve Compose configuration: %w", redactDockerError(err, secrets))
 	}
 	document, err := parseComposeDocument(output.Bytes())
 	if err != nil {
-		return nil, fmt.Errorf("parse resolved Compose configuration: %w", err)
+		return nil, fmt.Errorf("parse resolved Compose configuration: %w", redactDockerError(err, secrets))
 	}
 	return document, nil
 }

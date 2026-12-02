@@ -15,7 +15,8 @@ func TestLauncherRootOverridesWorkingDirectory(t *testing.T) {
 	t.Setenv("LABCTL_ROOT", root)
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"service", "config", "core/missing"}, &stdout, &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "docker", "core", "missing")) {
+	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "docker")) ||
+		!strings.Contains(stderr.String(), "services.yaml") {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 }
@@ -28,7 +29,8 @@ func TestDirectBinaryFallsBackToWorkingDirectory(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"service", "config", "core/missing"}, &stdout, &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "docker", "core", "missing")) {
+	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "docker")) ||
+		!strings.Contains(stderr.String(), "services.yaml") {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
 }
@@ -46,7 +48,13 @@ func TestKubernetesCLIRejectsImplicitTargetsAndMixedFlags(t *testing.T) {
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--pull-before-start"}, 2, "--pull-before-start is not supported"},
 		{[]string{"service", "down", "tools/demo", "--backend", "kubernetes", "--konverter", "ignored"}, 2, "--konverter is not supported"},
 		{[]string{"service", "logs", "tools/demo", "--backend", "kubernetes"}, 1, "supports only up and down"},
-		{[]string{"config", "apply", "--backend", "kubernetes"}, 2, "flag provided but not defined"},
+		{[]string{"config", "apply", "--backend", "kubernetes"}, 1, "requires explicit --config"},
+		{[]string{"config", "apply", "--context", "not-a-compose-option"}, 2, "--context is not supported"},
+		{[]string{"config", "apply", "--backend", "unknown"}, 2, "--backend must"},
+		{[]string{"config", "apply", "--backend", "kubernetes", "--pull-before-start"}, 2, "--pull-before-start is not supported"},
+		{[]string{"config", "apply", "--backend", "kubernetes", "--converter-config", "common.yaml"}, 2, "settings belong in the services file"},
+		{[]string{"config", "apply", "--backend", "kubernetes", "--env", "TIMEZONE=UTC"}, 2, "settings belong in the services file"},
+		{[]string{"config", "apply", "--backend", "kubernetes", "--config", "explicit.yaml"}, 1, "requires explicit --context"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--env", "invalid"}, 2, "requires KEY=VALUE"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--converter-config", ""}, 2, "requires a file"},
 		{[]string{"service", "up", "tools/demo", "--timeout", "1s"}, 2, "--timeout is not supported"},
@@ -98,5 +106,39 @@ esac
 				t.Fatalf("state directory entries = %v, error = %v", entries, err)
 			}
 		})
+	}
+}
+
+func TestConfigMigrateIsOffline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LABCTL_ROOT", dir)
+	path := filepath.Join(dir, "services.yaml")
+	if err := os.WriteFile(path, []byte("services:\n - dev:\n   - name: httpbin\n     state: down\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"config", "migrate", "--config", path}, &stdout, &stderr); code != 0 {
+		t.Fatalf("%d: %s", code, stderr.String())
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "dev/httpbin:") || !strings.Contains(stdout.String(), "original backup:") {
+		t.Fatal("migration not routed")
+	}
+}
+
+func TestDockerConfigValidateDoesNotReadSecrets(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LABCTL_ROOT", dir)
+	path := filepath.Join(dir, "services.yaml")
+	content := "version: 1\ndefaults:\n  environment: {COMMON: value}\nservices:\n - dev/httpbin:\n     secrets:\n       TOKEN: {file: missing}\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"config", "validate", "--config", path}, &stdout, &stderr); code != 0 {
+		t.Fatal("offline validation rejected an unread secret reference")
+	}
+	if !strings.Contains(stdout.String(), "Secret files not read") {
+		t.Fatal("offline validation did not report its limits")
 	}
 }

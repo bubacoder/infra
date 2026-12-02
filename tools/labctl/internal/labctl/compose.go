@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 func (c *Controller) service(
 	ctx context.Context,
-	hostConfigDir, category, service, operation string,
+	category, service, operation string,
 	options DockerOptions,
+	env map[string]string,
 ) error {
 	composeFile := filepath.Join(c.DockerStacks, category, service, service+".yaml")
 	if _, err := os.Stat(composeFile); errors.Is(err, os.ErrNotExist) {
@@ -22,7 +24,14 @@ func (c *Controller) service(
 	}
 
 	composeFiles := []string{composeFile}
-	if suffix := gpuSuffix(hostConfigDir); suffix != "" {
+	suffix := env["GPU_COMPOSE_SUFFIX"]
+	if suffix != "" {
+		if containsDockerSecret(suffix, options.secretValues) {
+			return errors.New("GPU compose suffix must not contain a declared secret")
+		}
+		if filepath.Base(suffix) != suffix || suffix == "." || suffix == ".." {
+			return errors.New("invalid GPU compose suffix")
+		}
 		override := filepath.Join(filepath.Dir(composeFile), service+"-"+suffix+".yaml")
 		if _, err := os.Stat(override); err == nil {
 			fmt.Fprintf(c.Out, "  GPU override: %s\n", filepath.Base(override))
@@ -32,49 +41,48 @@ func (c *Controller) service(
 		}
 	}
 
-	envArgs := envFileArgs(hostConfigDir, service)
+	// Explicitly disable Compose's implicit project .env; application env_file
+	// directives remain part of the Compose model.
+	envArgs := []string{"--env-file", os.DevNull}
 	fileArgs := composeFileArgs(composeFiles)
 	baseArgs := append([]string{"compose"}, fileArgs...)
 	baseArgs = append(baseArgs, envArgs...)
 	if operation == "up" || operation == "recreate" {
-		if err := c.createServiceNetworks(ctx, composeFiles, baseArgs); err != nil {
+		if err := c.createServiceNetworks(ctx, composeFiles, baseArgs, env, options.secretValues); err != nil {
 			return err
 		}
 	}
 
 	switch operation {
 	case "pull":
-		return c.pull(ctx, composeFiles, envArgs, options.Quiet)
-	case "up":
+		return c.pull(ctx, composeFiles, envArgs, options.Quiet, env, options.secretValues)
+	case "up", "recreate":
 		if options.PullBeforeStart {
-			if err := c.pull(ctx, composeFiles, envArgs, options.Quiet); err != nil {
+			if err := c.pull(ctx, composeFiles, envArgs, options.Quiet, env, options.secretValues); err != nil {
 				return err
 			}
 		}
-		fmt.Fprintf(c.Out, ">>> Starting %s/%s\n", category, service)
-		return c.docker(ctx, append(baseArgs, "up", "--detach"), nil, false)
+		args := append(baseArgs, "up", "--detach")
+		if operation == "recreate" {
+			fmt.Fprintf(c.Out, ">>> Recreating %s/%s\n", category, service)
+			args = append(args, "--force-recreate")
+		} else {
+			fmt.Fprintf(c.Out, ">>> Starting %s/%s\n", category, service)
+		}
+		return c.docker(ctx, args, env, false, options.secretValues)
 	case "down":
 		fmt.Fprintf(c.Out, ">>> Stopping %s/%s\n", category, service)
-		return c.docker(ctx, append(baseArgs, "down"), nil, false)
+		return c.docker(ctx, append(baseArgs, "down"), env, false, options.secretValues)
 	case "restart":
 		fmt.Fprintf(c.Out, ">>> Restarting %s/%s\n", category, service)
-		return c.docker(ctx, append(baseArgs, "restart"), nil, false)
-	case "recreate":
-		if options.PullBeforeStart {
-			if err := c.pull(ctx, composeFiles, envArgs, options.Quiet); err != nil {
-				return err
-			}
-		}
-		fmt.Fprintf(c.Out, ">>> Recreating %s/%s\n", category, service)
-		return c.docker(ctx, append(baseArgs, "up", "--detach", "--force-recreate"),
-			nil, false)
+		return c.docker(ctx, append(baseArgs, "restart"), env, false, options.secretValues)
 	case "config":
 		fmt.Fprintf(c.Out, ">>> Checking %s/%s\n", category, service)
-		return c.docker(ctx, append(baseArgs, "config", "--no-interpolate", "--no-env-resolution"), nil, false)
+		return c.docker(ctx, append(baseArgs, "config", "--no-interpolate", "--no-env-resolution"), env, false, options.secretValues)
 	case "logs":
 		fmt.Fprintf(c.Out, ">>> Showing logs for %s/%s\n", category, service)
 		logArgs := append([]string{"logs"}, logFlags(options)...)
-		return c.docker(ctx, append(baseArgs, logArgs...), nil, false)
+		return c.docker(ctx, append(baseArgs, logArgs...), env, false, options.secretValues)
 	default:
 		return fmt.Errorf("unknown operation %q", operation)
 	}
@@ -84,13 +92,14 @@ func (c *Controller) pull(
 	ctx context.Context,
 	composeFiles, envArgs []string,
 	quiet bool,
+	env map[string]string,
+	secrets []string,
 ) error {
-	fileArgs := composeFileArgs(composeFiles)
+	baseArgs := append([]string{"compose"}, composeFileArgs(composeFiles)...)
+	baseArgs = append(baseArgs, envArgs...)
 	hasBuild := hasBuildDirective(composeFiles[0])
 	if len(composeFiles) > 1 {
-		baseArgs := append([]string{"compose"}, fileArgs...)
-		baseArgs = append(baseArgs, envArgs...)
-		document, err := c.resolvedCompose(ctx, baseArgs)
+		document, err := c.resolvedCompose(ctx, baseArgs, env, secrets)
 		if err != nil {
 			return err
 		}
@@ -98,27 +107,28 @@ func (c *Controller) pull(
 	}
 	if hasBuild {
 		fmt.Fprintf(c.Out, ">>> Pulling %s\n", composeFiles[0])
-		args := append([]string{"compose"}, fileArgs...)
-		args = append(args, envArgs...)
-		args = append(args, "build", "--pull")
+		args := slices.Concat(baseArgs, []string{"build", "--pull"})
 		if quiet {
 			args = append(args, "--quiet")
 		}
-		if err := c.docker(ctx, args, map[string]string{"COMPOSE_BAKE": "true"}, false); err != nil {
+		buildEnv := make(map[string]string, len(env)+1)
+		for key, value := range env {
+			buildEnv[key] = value
+		}
+		buildEnv["COMPOSE_BAKE"] = "true"
+		if err := c.docker(ctx, args, buildEnv, false, secrets); err != nil {
 			return err
 		}
 	}
 	fmt.Fprintf(c.Out, ">>> Pulling %s\n", composeFiles[0])
-	args := append([]string{"compose"}, fileArgs...)
-	args = append(args, envArgs...)
-	args = append(args, "pull")
+	args := slices.Concat(baseArgs, []string{"pull"})
 	if hasBuild {
 		args = append(args, "--ignore-buildable")
 	}
 	if quiet {
 		args = append(args, "--quiet")
 	}
-	return c.docker(ctx, args, nil, false)
+	return c.docker(ctx, args, env, false, secrets)
 }
 
 func (c *Controller) docker(
@@ -126,12 +136,24 @@ func (c *Controller) docker(
 	args []string,
 	env map[string]string,
 	quiet bool,
+	secrets []string,
 ) error {
 	stdout, stderr := c.Out, c.Err
 	if quiet {
 		stdout, stderr = io.Discard, io.Discard
 	}
-	return c.Docker.Run(ctx, Invocation{Args: args, Env: env, Stdout: stdout, Stderr: stderr})
+	if len(secrets) == 0 {
+		return c.Docker.Run(ctx, Invocation{Args: args, Env: env, Stdout: stdout, Stderr: stderr})
+	}
+	outFilter, errFilter := newDockerRedactor(stdout, secrets), newDockerRedactor(stderr, secrets)
+	err := c.Docker.Run(ctx, Invocation{Args: args, Env: env, Stdout: outFilter, Stderr: errFilter})
+	if flushErr := outFilter.drain(true); flushErr != nil {
+		return errors.New("could not write filtered Docker output")
+	}
+	if flushErr := errFilter.drain(true); flushErr != nil {
+		return errors.New("could not write filtered Docker output")
+	}
+	return redactDockerError(err, secrets)
 }
 
 func composeFileArgs(files []string) []string {

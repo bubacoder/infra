@@ -14,17 +14,20 @@ var Operations = []string{
 }
 
 type DockerOptions struct {
-	PullBeforeStart bool
-	Quiet           bool
-	Follow          bool
-	Tail            string
-	Since           string
-	Timestamps      bool
+	PullBeforeStart   bool
+	Quiet             bool
+	Follow            bool
+	Tail              string
+	Since             string
+	Timestamps        bool
+	SkipLocalhostLink bool
+	secretValues      []string
 }
 
 type Invocation struct {
 	Args   []string
 	Env    map[string]string
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
 }

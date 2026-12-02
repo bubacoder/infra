@@ -1,7 +1,23 @@
 # Generated from bootstrap.yaml; edit the source, not this profile.
+version: 1
+defaults:
+  environment:
+    TIMEZONE: {{ bootstrap.timezone | to_json }}
+    MYDOMAIN: {{ bootstrap.domain | to_json }}
+    ADMIN_EMAIL: {{ bootstrap.acme_email | to_json }}
+    DOCKER_VOLUMES: {{ bootstrap.docker_volumes | to_json }}
+    STORAGE_BACKGROUNDS: {{ (bootstrap.docker_volumes ~ '/homepage/backgrounds') | to_json }}
+    CROWDSEC_ENABLED: "false"
+    LOCAL_ACCESS_ADMIN_CIDR: {{ (hostvars.localhost.bootstrap_aws.admin_cidr if bootstrap.target == 'aws' else '127.0.0.1/32') | to_json }}
 services:
 {% for service in bootstrap_managed_services %}
-  - {{ service.split('/')[0] }}:
-      - name: {{ service.split('/')[1] }}
-        state: up
+  - {{ service }}:
+      state: up
+{% if service == 'core/traefik' %}
+      environment:
+        CROWDSEC_BOUNCER_API_KEY: ""
+      secrets:
+        CLOUDFLARE_DNS_API_TOKEN:
+          file: secrets/cloudflare-dns-api-token
+{% endif %}
 {% endfor %}

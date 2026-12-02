@@ -20,16 +20,12 @@ A stack identifier has the form `category/name` or
 docker/<category>/<name>/<name>.yaml
 ```
 
-The host configuration directory is `config/docker/<hostname>`. Labctl passes
-each existing environment file to Docker Compose in this order, with later
-files overriding earlier values:
+The host configuration directory is `config/docker/<hostname>`. Labctl resolves
+shared and per-stack settings from `services.yaml`, passes them through the
+child environment and disables implicit Compose `.env` loading. Explicit
+Compose service `env_file` directives remain separate.
 
-1. `config/docker/.env`
-2. `config/docker/<hostname>/.env`
-3. `config/docker/.env.<name>`
-4. `config/docker/<hostname>/.env.<name>`
-
-When the host `.env` supplies `GPU_COMPOSE_SUFFIX`, labctl also supplies the
+When the merged manifest supplies `GPU_COMPOSE_SUFFIX`, labctl also supplies the
 existing `<name>-<suffix>.yaml` Compose override. Before `up` or `recreate`,
 labctl creates missing external bridge networks declared by the stack.
 
@@ -37,11 +33,9 @@ Host-wide desired state remains a YAML file such as:
 
 ```yaml
 services:
-  - security:
-      - name: traefik
-        state: up
-  - dashboard:
-      - name: homepage
+  - core/traefik:
+      state: up
+  - core/homepage: {}
 ```
 
 The supported Compose operations are `pull`, `up`, `down`, `restart`,
@@ -65,17 +59,15 @@ scripts/labctl service recreate ai/ollama
 
 The launcher anchors stack and configuration paths to its repository, regardless
 of the caller's working directory.
-When `config apply --config FILE` selects an alternate manifest, its parent
-directory also selects the host-specific environment files and GPU override,
-as in the previous Python CLI.
+When `config apply --config FILE` selects an alternate manifest, secret file
+references resolve relative to its parent directory.
 
 The command has a backend-neutral controller for stack identifiers and
 configuration iteration, and a Compose backend that invokes Docker explicitly.
 The default Compose path neither reads Kubernetes configuration nor makes
 Kubernetes API calls.
 
-The phase-one implementation must preserve the Compose config-file format,
-environment precedence, GPU override behavior, external-network creation,
+The implementation supports GPU overrides, external-network creation,
 operations, and log options. Tests use temporary Compose/config fixtures and a
 fake Docker executor; they never contact a Docker daemon.
 
@@ -116,9 +108,8 @@ or security setting may be inferred from the shell environment.
 
 ### Commands
 
-Kubernetes is opt-in on `service up` and `service down`. `config apply` and its
-services manifest remain Compose-only; Kubernetes service-list support is not
-implemented.
+Kubernetes is opt-in on `service up`, `service down`, and `config apply`.
+Kubernetes `config apply` uses an explicitly selected services manifest and target.
 
 ```sh
 scripts/labctl service up tools/cyberchef \
@@ -240,10 +231,11 @@ New objects use conditional `kubectl create` under `labctl-create`, never an
 upsert. The UID returned by creation is checked against subsequent reads; a
 replacement cannot become the recorded creation identity. Existing mutable
 objects use SSA under the non-default `labctl` manager, avoiding kubectl's
-implicit migration writes. Legacy ownership from `kubectl-client-side-apply`
-and `kubectl`, and initial `labctl-create` ownership, is transferred with a
-JSON patch that tests UID and resourceVersion. Other managers are not taken
-over. Actual applies never force conflicts. Preflight alone can force conflicts
+implicit migration writes. Initial `labctl-create` ownership can be transferred
+with a JSON patch that tests UID and resourceVersion. Generic `kubectl` and
+`kubectl-client-side-apply` field managers require manual ownership review;
+they are not automatically transferred. Actual applies never force conflicts.
+Preflight alone can force conflicts
 without persistence, before any ownership transfer is attempted.
 
 Replica ownership is explicitly excluded from that transfer without changing
@@ -254,8 +246,9 @@ checks the entire receipt before changing the first workload. `up` restores
 Konverter's explicitly generated replica counts, not a guessed value of one.
 
 Operations are not transactional: failures during writes can leave partial
-changes. Keep the receipt and retry the same operation after diagnosing the
-failure. Commands report desired-state submission, not application readiness or
+changes. Keep the receipt and investigate before retrying. An existing Secret
+with a receipt lacking its UID requires manual identity review; matching labels
+alone do not authorize adoption. Commands report desired-state submission, not application readiness or
 Pod termination. They do not wait for rollouts or prove storage/network health.
 
 ### Ownership and namespace decisions
@@ -284,11 +277,20 @@ is recorded, but their labels/spec are never modified. Namespace-only selection
 or deletion is never used.
 
 A receipt is persisted before mutation and after each verified resource,
-including namespace creation. Interrupted creation can recover only resources
-with the pending receipt's exact ownership token. A missing/replaced previously
+including namespace creation. An existing Secret with no recorded UID cannot be
+automatically recovered, even with matching ownership markers. A missing/replaced previously
 recorded object, ownership mismatch, changed cluster identity or lost/corrupt
 receipt fails closed. Existing manually converted stacks are not adopted.
 Do not delete receipts to retry or to target a different cluster.
+
+Secret key retirement retains the owned Secret and its receipt, including when
+the last key is removed. Retirement requires permission to list potential
+namespace consumers and cluster-scoped PersistentVolumes. It blocks on
+PersistentVolume Secret references in the stack namespace, references in
+retained Pods, Jobs and ReplicaSets, and any recorded Deployment that is not
+fully rolled out. Consumer checks are not atomic with the update; coordinate other
+controllers and concurrent changes. Fake tests do not prove real API-server
+server-side apply behavior.
 
 An exclusive per-stack lock prevents concurrent commands sharing the same
 state directory. A crash can leave a `.lock` file: verify no command still runs

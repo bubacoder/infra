@@ -1,11 +1,22 @@
 # Minimal local core deployment: reverse proxy and dashboard only.
 # yaml-language-server: $schema=../services-schema.yaml
----
+version: 1
+defaults:
+  environment:
+    TIMEZONE: "Etc/UTC"
+    MYDOMAIN: "example.com"
+    ADMIN_EMAIL: "root@localhost"
+    DOCKER_VOLUMES: "/srv/docker-volumes"
+    STORAGE_BACKGROUNDS: "${DOCKER_VOLUMES}/homepage/backgrounds"
+    CROWDSEC_ENABLED: "false"
+    CROWDSEC_BOUNCER_API_KEY: ""
 services:
-  - core:
-      - name: docker-socket-proxy
-        state: up
-      - name: traefik
-        state: up
-      - name: homepage
-        state: up
+  - core/docker-socket-proxy:
+      state: up
+  - core/traefik:
+      state: up
+      secrets:
+        CLOUDFLARE_DNS_API_TOKEN:
+          file: secrets/cloudflare-dns-api-token
+  - core/homepage:
+      state: up

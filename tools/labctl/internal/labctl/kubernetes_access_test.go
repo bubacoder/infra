@@ -160,13 +160,7 @@ func TestKubernetesNamespaceAccess(t *testing.T) {
 }
 
 func TestKubernetesRealKonverterAccess(t *testing.T) {
-	binary := os.Getenv("KONVERTER_BIN")
-	if binary == "" {
-		t.Skip("set an absolute KONVERTER_BIN to test real access conversion")
-	}
-	if !filepath.IsAbs(binary) {
-		t.Fatal("KONVERTER_BIN must be absolute")
-	}
+	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
 	directory := filepath.Join(c.DockerStacks, "tools", "demo")
 	writeFile(t, filepath.Join(directory, "demo.yaml"), `name: demo

@@ -1,179 +1,146 @@
 # Docker service configuration for myhost
 # yaml-language-server: $schema=../services-schema.yaml
----
 services:
-  - core:
-      - name: docker-socket-proxy
-        state: up
-      - name: crowdsec
-        state: up
-      - name: traefik
-        state: up
-      - name: authentik
-        state: up
-      - name: homepage
-        state: up
-      - name: adguardhome
-        state: up
-      - name: adguardhome-sync
-        state: up
-      - name: kopia
-        state: up
+  - core/docker-socket-proxy:
+      state: up
+  - core/crowdsec:
+      state: up
+  - core/traefik:
+      state: up
+  - core/authentik:
+      state: up
+  - core/homepage:
+      state: up
+  - core/adguardhome:
+      state: up
+  - core/adguardhome-sync:
+      state: up
+  - core/kopia:
+      state: up
+  - security/wg-easy:
+      state: up
+  - security/cloudflared:
+      state: up
+  - security/endlessh:
+      state: up
+  - security/frigate:
+      state: up
+  - infra/unifi-network-application:
+      state: up
+  - infra/ddclient:
+      state: up
+  - monitoring/scrutiny:
+      state: up
+  - monitoring/uptime-kuma:
+      state: up
+  - monitoring/prometheus:
+      state: up
+  - monitoring/grafana:
+      state: up
+  - automation/homeassistant:
+      state: up
+  - automation/n8n:
+      state: up
+  - automation/mosquitto:
+      state: up
+  - automation/esphome-device-builder:
+      state: up
+  - media/video/jellyfin:
+      state: up
+  - media/video/metube:
+      state: up
+  - media/photo/immich:
+      state: up
+  - media/audio/navidrome:
+      state: up
+  - media/ebook/calibre:
+      state: down
+  - media/ebook/calibre-web-automated:
+      state: up
+  - media/ebook/kiwix-serve:
+      state: up
+  - storage/qbittorrent:
+      state: up
+  - storage/samba:
+      state: up
+  - database/adminer:
+      state: up
+  - database/couchdb:
+      state: up
+  - database/mongodb:
+      state: up
+  - database/postgresql:
+      state: up
+  - database/mssql-server:
+      state: down
+  # - storage/syncthing:
+  #     state: up
+  # - storage/webdav:
+  #     state: up
+  # - storage/bees:
+  #     state: down
+  - dev/code-server:
+      state: up
+  - dev/gitea:
+      state: up
+  - dev/gitea-act-runner:
+      state: up
+  - dev/jupyter-notebook:
+      state: down
+  - dev/httpbin:
+      state: up
+  - dev/dev-sites:
+      state: up
+  - tools/mattermost:
+      state: up
+  - tools/homelab-docs:
+      state: up
+  - tools/vaultwarden:
+      state: up
+  - tools/openspeedtest:
+      state: up
+  - tools/cyberchef:
+      state: up
+  - tools/guacamole:
+      state: up
+  - tools/kasm:
+      state: down
+  - tools/stirling-pdf:
+      state: down
+  - tools/searxng:
+      state: up
+  - tools/firefox:
+      state: down
+  - tools/obsidian:
+      state: up
+  - tools/scanservjs:
+      state: up
+  - ai/ollama:
+      state: up
+  - ai/litellm:
+      state: up
+  - ai/open-webui:
+      state: up
+  - ai/sillytavern:
+      state: down
+  - ai/qdrant:
+      state: up
+  # - arr/radarr:
+  #     state: down
+  # - arr/sonarr:
+  #     state: down
+  # - arr/bazarr:
+  #     state: down
+  # - arr/prowlarr:
+  #     state: down
+  # - arr/jellyseerr:
+  #     state: down
+  # - arr/flaresolverr:
+  #     state: down
 
-  - security:
-      - name: wg-easy
-        state: up
-      - name: cloudflared
-        state: up
-      - name: endlessh
-        state: up
-      - name: frigate
-        state: up
-
-  - infra:
-      - name: unifi-network-application
-        state: up
-      - name: ddclient
-        state: up
-
-  - monitoring:
-      - name: scrutiny
-        state: up
-      - name: uptime-kuma
-        state: up
-      - name: prometheus
-        state: up
-      - name: grafana
-        state: up
-
-  - automation:
-      - name: homeassistant
-        state: up
-      - name: n8n
-        state: up
-      - name: mosquitto
-        state: up
-      - name: esphome-device-builder
-        state: up
-
-  - media/video:
-      - name: jellyfin
-        state: up
-      - name: metube
-        state: up
-
-  - media/photo:
-      - name: immich
-        state: up
-
-  - media/audio:
-      - name: navidrome
-        state: up
-
-  - media/ebook:
-      - name: calibre
-        state: down
-      - name: calibre-web-automated
-        state: up
-      - name: kiwix-serve
-        state: up
-
-  - storage:
-      - name: qbittorrent
-        state: up
-      - name: samba
-        state: up
-  #     - name: syncthing
-  #       state: up
-  #     - name: webdav
-  #       state: up
-  #     - name: bees
-  #       state: down
-
-  - database:
-      - name: adminer
-        state: up
-      - name: couchdb
-        state: up
-      - name: mongodb
-        state: up
-      - name: postgresql
-        state: up
-      - name: mssql-server
-        state: down
-
-  - dev:
-      - name: code-server
-        state: up
-      - name: gitea
-        state: up
-      - name: gitea-act-runner
-        state: up
-      - name: jupyter-notebook
-        state: down
-      - name: httpbin
-        state: up
-      - name: dev-sites
-        state: up
-
-  - tools:
-      - name: mattermost
-        state: up
-      - name: homelab-docs
-        state: up
-      - name: vaultwarden
-        state: up
-      - name: openspeedtest
-        state: up
-      - name: cyberchef
-        state: up
-      - name: guacamole
-        state: up
-      - name: kasm
-        state: down
-      - name: stirling-pdf
-        state: down
-      - name: searxng
-        state: up
-      - name: firefox
-        state: down
-      - name: obsidian
-        state: up
-      - name: scanservjs
-        state: up
-
-  - ai:
-      - name: ollama
-        state: up
-      - name: litellm
-        state: up
-      - name: open-webui
-        state: up
-      - name: sillytavern
-        state: down
-      - name: qdrant
-        state: up
-
-  # - arr:
-  #     - name: radarr
-  #       state: down
-  #     - name: sonarr
-  #       state: down
-  #     - name: bazarr
-  #       state: down
-  #     - name: prowlarr
-  #       state: down
-  #     - name: jellyseerr
-  #       state: down
-  #     - name: flaresolverr
-  #       state: down
-
-  # - game:
-  #     - name: legendary-minecraft
-  #       state: down
-
-  - personal:
-      - name: personal-web
-        state: up
-      - name: tales
-        state: down
+  # - game/legendary-minecraft:
+  #     state: down
+  - personal/personal-web:
+      state: up
+  - personal/tales:
+      state: down

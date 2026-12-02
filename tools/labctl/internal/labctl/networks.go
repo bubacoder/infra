@@ -2,12 +2,13 @@ package labctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 )
 
-func (c *Controller) createServiceNetworks(ctx context.Context, composeFiles, baseArgs []string) error {
+func (c *Controller) createServiceNetworks(ctx context.Context, composeFiles, baseArgs []string, env map[string]string, secrets []string) error {
 	networks, err := externalNetworks(composeFiles[0])
 	if err != nil {
 		fmt.Fprintf(c.Err, "Warning: extract networks from %s: %v\n", composeFiles[0], err)
@@ -21,20 +22,23 @@ func (c *Controller) createServiceNetworks(ctx context.Context, composeFiles, ba
 		}
 	}
 	if resolve {
-		document, err := c.resolvedCompose(ctx, baseArgs)
+		document, err := c.resolvedCompose(ctx, baseArgs, env, secrets)
 		if err != nil {
 			return fmt.Errorf("resolve external networks: %w", err)
 		}
 		networks = networkNames(document)
 	}
 	for _, network := range networks {
-		err := c.docker(ctx, []string{"network", "inspect", network}, nil, true)
+		if containsDockerSecret(network, secrets) {
+			return errors.New("external network name must not contain a declared secret")
+		}
+		err := c.docker(ctx, []string{"network", "inspect", network}, nil, true, secrets)
 		if err == nil {
 			continue
 		}
 		fmt.Fprintf(c.Out, "Creating network: %s\n", network)
 		if err := c.docker(ctx, []string{"network", "create", "--driver", "bridge", network},
-			nil, false); err != nil {
+			nil, false, secrets); err != nil {
 			return err
 		}
 	}
