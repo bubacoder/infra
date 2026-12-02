@@ -10,10 +10,14 @@
 
 import argparse
 import fcntl
+import hashlib
+import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,6 +36,23 @@ OIDC_MAPPINGS = (
     "goauthentik.io/providers/oauth2/scope-profile",
     "goauthentik.io/providers/oauth2/scope-email",
 )
+LABCTL_APPLICATIONS = {
+    "gitea": ("dev/gitea", "GITEA_AUTHENTIK_CLIENT_ID", "GITEA_AUTHENTIK_SIGNING_KEY", "GITEA_AUTHENTIK_CLIENT_SECRET"),
+    "wg-easy": ("security/wg-easy", "WG_EASY_AUTHENTIK_CLIENT_ID", "WG_EASY_AUTHENTIK_CLIENT_SECRET"),
+    "open-webui": ("ai/open-webui", "OPEN_WEBUI_AUTHENTIK_CLIENT_ID", "OPEN_WEBUI_AUTHENTIK_SIGNING_KEY", "OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET"),
+    "grafana": ("monitoring/grafana", "GRAFANA_AUTHENTIK_CLIENT_ID"),
+    "calibre-web-automated": ("media/ebook/calibre-web-automated", "CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID"),
+    "immich": ("media/photo/immich", "IMMICH_AUTHENTIK_CLIENT_ID", "IMMICH_AUTHENTIK_SIGNING_KEY"),
+    "guacamole": ("tools/guacamole", "GUACAMOLE_AUTHENTIK_CLIENT_ID", "GUACAMOLE_AUTHENTIK_SIGNING_KEY"),
+    "uptime-kuma": ("monitoring/uptime-kuma",),
+    "adminer": ("database/adminer",),
+    "code-server": ("dev/code-server",),
+    "qbittorrent": ("storage/qbittorrent",),
+    "scrutiny": ("monitoring/scrutiny",),
+    "metube": ("media/video/metube",),
+    "obsidian": ("tools/obsidian",),
+    "kopia-b2": ("core/kopia",),
+}
 
 
 class ConfigError(ValueError):
@@ -46,22 +67,8 @@ class AuthentikApiError(RuntimeError):
         self.status = status
 
 
-def load_env_file(path: Path, values: dict[str, str]) -> None:
-    """Read simple dotenv assignments without executing configuration."""
-    if not path.is_file():
-        return
-    for raw_line in path.read_text().splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
-            values[key] = value.strip().strip("\"'")
-
-
 def manifest_slugs(path: Path) -> list[str]:
-    """Read and validate application slugs before using them as env filenames."""
+    """Read and validate application slugs."""
     try:
         manifest = yaml.safe_load(path.read_text())
     except (OSError, yaml.YAMLError) as error:
@@ -76,21 +83,6 @@ def manifest_slugs(path: Path) -> list[str]:
             raise ConfigError(f"Application slug is invalid or duplicated: {slug}")
         slugs.append(slug)
     return slugs
-
-
-def host_environment(host: str, manifest_path: Path, docker_config: Path | None = None) -> tuple[Path, dict[str, str]]:
-    """Load Docker environment files using the same common-to-host precedence."""
-    docker_config = docker_config or ROOT / "config/docker"
-    host_dir = docker_config / host
-    if not host_dir.is_dir():
-        raise ConfigError(f"Host configuration directory does not exist: {host_dir}")
-    values = dict(os.environ)
-    paths = [docker_config / ".env", host_dir / ".env", docker_config / ".env.authentik", host_dir / ".env.authentik"]
-    for slug in manifest_slugs(manifest_path):
-        paths.extend((docker_config / f".env.{slug}", host_dir / f".env.{slug}"))
-    for path in paths:
-        load_env_file(path, values)
-    return host_dir, values
 
 
 def expand(value: object, env: dict[str, str]) -> object:
@@ -123,11 +115,32 @@ def https_url(value: object, field: str) -> str:
     return value.rstrip("/")
 
 
-def load_manifest(path: Path, env: dict[str, str], host_dir: Path) -> dict:  # noqa: PLR0912
+def validate_client_secret_source(provider: dict, slug: str, host_dir: Path) -> None:
+    secret_file = provider.get("client_secret_file")
+    secret_variable = provider.get("client_secret_variable")
+    if secret_file is not None and secret_variable is not None:
+        raise ConfigError(f"OIDC application {slug} must select one client secret source")
+    if provider["client_type"] == "confidential" and secret_file is None and secret_variable is None:
+        raise ConfigError(f"OIDC application {slug} requires a client secret source")
+    if secret_variable is not None and (not isinstance(secret_variable, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", secret_variable)):
+        raise ConfigError(f"OIDC application {slug} has an invalid client secret variable")
+    if secret_file is not None:
+        if not isinstance(secret_file, str) or Path(secret_file).is_absolute() or ".." in Path(secret_file).parts:
+            raise ConfigError(f"OIDC application {slug} has an invalid client_secret_file")
+        provider["client_secret_file"] = host_dir / secret_file
+
+
+def load_manifest(path: Path, env: dict[str, str], host_dir: Path, application: str | None = None) -> dict:  # noqa: PLR0912
     try:
         raw = yaml.safe_load(path.read_text())
     except (OSError, yaml.YAMLError) as error:
         raise ConfigError(f"Cannot load manifest {path}: {error}") from error
+    if application is not None:
+        # Select before expansion: unrelated applications may use independent
+        # per-stack settings that are intentionally absent from this operation.
+        if not isinstance(raw, dict):
+            raise ConfigError("Manifest must be a mapping with version: 1")
+        raw = select_application(raw, application)
     manifest = expand(raw, env)
     if not isinstance(manifest, dict) or manifest.get("version") != 1:
         raise ConfigError("Manifest must be a mapping with version: 1")
@@ -169,13 +182,7 @@ def load_manifest(path: Path, env: dict[str, str], host_dir: Path) -> dict:  # n
             if not isinstance(grant_types, list) or not grant_types or any(not isinstance(grant, str) or not grant for grant in grant_types):
                 raise ConfigError(f"OIDC application {app['slug']} has invalid grant_types")
             provider["grant_types"] = grant_types
-            secret_file = provider.get("client_secret_file")
-            if client_type == "confidential" and not isinstance(secret_file, str):
-                raise ConfigError(f"OIDC application {app['slug']} requires a relative client_secret_file")
-            if secret_file is not None:
-                if not isinstance(secret_file, str) or Path(secret_file).is_absolute() or ".." in Path(secret_file).parts:
-                    raise ConfigError(f"OIDC application {app['slug']} has an invalid client_secret_file")
-                provider["client_secret_file"] = host_dir / secret_file
+            validate_client_secret_source(provider, app["slug"], host_dir)
             uris = provider.get("redirect_uris")
             if not isinstance(uris, list) or not uris:
                 raise ConfigError(f"OIDC application {app['slug']} requires redirect_uris")
@@ -201,7 +208,10 @@ def select_application(manifest: dict, slug: str | None) -> dict:
     """Restrict reconciliation to one declared application when requested."""
     if slug is None:
         return manifest
-    applications = [app for app in manifest["applications"] if app["slug"] == slug]
+    declared = manifest.get("applications")
+    if not isinstance(declared, list):
+        raise ConfigError("Manifest requires authentik and a non-empty applications list")
+    applications = [app for app in declared if isinstance(app, dict) and app.get("slug") == slug]
     if not applications:
         raise ConfigError(f"Application slug is not declared in the manifest: {slug}")
     return {**manifest, "applications": applications}
@@ -329,7 +339,7 @@ def plan(manifest: dict, client: AuthentikClient, routes: dict) -> list[str]:
                 raise RuntimeError(f"Required managed OIDC scope mappings are missing: {', '.join(missing)}")
             expected = [mappings[mapping] for mapping in app["provider"]["scope_mappings"]]
             provider_update = provider and (
-                (app["provider"]["reconcile_scope_mappings"] and provider.get("property_mappings", []) != expected)
+                (app["provider"]["reconcile_scope_mappings"] and Counter(provider.get("property_mappings", [])) != Counter(expected))
                 or ("signing_key" in app["provider"] and provider.get("signing_key") != app["provider"]["signing_key"])
             )
             provider_action = "UPDATE OIDC settings for" if provider_update else "NO-CHANGE"
@@ -365,10 +375,22 @@ def ensure_group(client: AuthentikClient, name: str) -> dict:
 
 
 def oidc_client_secret(provider: dict) -> str:
+    if "labctl_client_secret" in provider:
+        return provider["labctl_client_secret"]
     secret_path = provider["client_secret_file"]
     if not secret_path.is_file() or not (secret := secret_path.read_text().strip()):
         raise ConfigError(f"OIDC client secret file is missing or empty: {secret_path}")
     return secret
+
+
+def bind_labctl_client_secret(app: dict, env: dict[str, str], names: list[str]) -> None:
+    provider = app["provider"]
+    variable = provider.get("client_secret_variable")
+    if variable is None:
+        return
+    if variable not in names or not env.get(variable):
+        raise ConfigError("application client secret is not present in the selected labctl settings")
+    provider["labctl_client_secret"] = env[variable]
 
 
 def validate_client_secrets(manifest: dict) -> None:
@@ -391,7 +413,7 @@ def ensure_provider(client: AuthentikClient, app: dict) -> dict:
             if missing:
                 raise RuntimeError(f"Required managed OIDC scope mappings are missing: {', '.join(missing)}")
             expected = [mappings[mapping] for mapping in provider["scope_mappings"]]
-            if provider["reconcile_scope_mappings"] and existing.get("property_mappings", []) != expected:
+            if provider["reconcile_scope_mappings"] and Counter(existing.get("property_mappings", [])) != Counter(expected):
                 updates["property_mappings"] = expected
             if "signing_key" in provider and existing.get("signing_key") != provider["signing_key"]:
                 updates["signing_key"] = provider["signing_key"]
@@ -484,11 +506,84 @@ def apply(manifest: dict, client: AuthentikClient, routes_path: Path, lock_path:
     return actions
 
 
+def labctl_values(config: Path, stack: str, names: list[str]) -> dict[str, str]:
+    """Receive selected values through a private pipe; never print diagnostics."""
+    command = [str(ROOT / "scripts/labctl"), "config", "exec", "--config", str(config), "--stack", stack]
+    for name in names:
+        command.extend(("--name", name))
+    program = "import json,os,sys; json.dump({k:os.environ[k] for k in sys.argv[1:]},sys.stdout)"
+    command.extend(("--", sys.executable, "-c", program, *names))
+    try:
+        result = subprocess.run(command, check=False, capture_output=True, text=True)  # noqa: S603
+        if result.returncode:
+            raise ConfigError(f"Cannot resolve selected labctl settings for {stack}")
+        values = json.loads(result.stdout)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ConfigError(f"Cannot resolve selected labctl settings for {stack}") from error
+    if not isinstance(values, dict) or set(values) != set(names) or any(not isinstance(value, str) for value in values.values()):
+        raise ConfigError(f"Invalid selected labctl settings for {stack}")
+    return values
+
+
+def load_labctl_batch(config: Path, path: Path, host_dir: Path) -> dict:
+    """Preflight every app using its own effective stack settings."""
+    try:
+        original = hashlib.sha256(config.read_bytes()).digest()
+        original_apps = hashlib.sha256(path.read_bytes()).digest()
+    except OSError as error:
+        raise ConfigError("Cannot snapshot Docker services configuration") from error
+    slugs = manifest_slugs(path)
+    if any(slug not in LABCTL_APPLICATIONS for slug in slugs):
+        raise ConfigError("An application has no labctl stack mapping")
+    shared = labctl_values(config, "core/authentik", ["AUTHENTIK_URL", "MYDOMAIN"])
+    result = None
+    for slug in slugs:
+        stack, *names = LABCTL_APPLICATIONS[slug]
+        env = dict(shared)
+        if stack:
+            selected = labctl_values(config, stack, list(dict.fromkeys(["MYDOMAIN", *names])))
+            if selected["MYDOMAIN"] != shared["MYDOMAIN"]:
+                raise ConfigError("Authenticator target or domain differs across application stacks")
+            env.update(selected)
+        current = load_manifest(path, env, host_dir, slug)
+        bind_labctl_client_secret(current["applications"][0], env, names)
+        if result is None:
+            result = current
+        else:
+            if result["authentik"] != current["authentik"]:
+                raise ConfigError("Authenticator target or domain differs across application stacks")
+            result["applications"].extend(current["applications"])
+    try:
+        if hashlib.sha256(config.read_bytes()).digest() != original or hashlib.sha256(path.read_bytes()).digest() != original_apps:
+            raise ConfigError("Configuration changed during batch preflight")
+    except OSError as error:
+        raise ConfigError("Cannot recheck Docker services configuration") from error
+    validate_client_secrets(result)
+    return result
+
+
 def run(args: argparse.Namespace) -> int:
     """Run a validated plan or apply operation."""
-    host_dir, env = host_environment(args.host, args.manifest)
-    manifest = load_manifest(args.manifest, env, host_dir)
-    manifest = select_application(manifest, args.application)
+    host_dir = ROOT / "config/docker" / args.host
+    config = host_dir / "services.yaml"
+    if args.labctl_resolved:
+        raise ConfigError("Direct use of labctl-resolved settings is not supported")
+    if args.application and args.application not in LABCTL_APPLICATIONS:
+        raise ConfigError("An application has no labctl stack mapping")
+    if args.application:
+        stack, *names = LABCTL_APPLICATIONS[args.application]
+        shared = labctl_values(config, "core/authentik", ["AUTHENTIK_URL", "MYDOMAIN"])
+        env = dict(shared)
+        if stack:
+            selected = labctl_values(config, stack, list(dict.fromkeys(["MYDOMAIN", *names])))
+            if selected["MYDOMAIN"] != shared["MYDOMAIN"]:
+                raise ConfigError("Authenticator target or domain differs across application stacks")
+            env.update(selected)
+        manifest_slugs(args.manifest)
+        manifest = load_manifest(args.manifest, env, host_dir, args.application)
+        bind_labctl_client_secret(manifest["applications"][0], env, names)
+    else:
+        manifest = load_labctl_batch(config, args.manifest, host_dir)
     routes = load_outpost_routes(args.outpost_routes)
     token_path = manifest["authentik"]["token_file"]
     if not token_path.is_file() or not (token := token_path.read_text().strip()):
@@ -511,6 +606,7 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Application manifest path")
     parser.add_argument("--outpost-routes", type=Path, default=DEFAULT_OUTPOST_ROUTES, help="Traefik callback routes file")
     parser.add_argument("--apply", action="store_true", help="Create missing resources and reconcile declared OIDC scope mappings")
+    parser.add_argument("--labctl-resolved", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         return run(args)

@@ -5,38 +5,13 @@ import argparse
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PROPERTY_PATH = "/config/guacamole/guacamole.properties"
 ENV_PATTERN = re.compile(r"\$\{([A-Z][A-Z0-9_]*)\}")
-
-
-def load_env_file(path: Path, values: dict[str, str]) -> None:
-    """Load simple dotenv assignments without executing host configuration."""
-    if not path.is_file():
-        return
-    for raw_line in path.read_text().splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if re.fullmatch(r"[A-Z][A-Z0-9_]*", key):
-            values[key] = value.strip().strip("\"'")
-
-
-def host_environment(host: str) -> dict[str, str]:
-    """Load common and host-specific Guacamole environment files."""
-    docker_config = ROOT / "config/docker"
-    host_dir = docker_config / host
-    if not host_dir.is_dir():
-        raise ValueError(f"Host configuration directory does not exist: {host_dir}")
-    values = dict(os.environ)
-    for path in (docker_config / ".env", host_dir / ".env", docker_config / ".env.guacamole", host_dir / ".env.guacamole"):
-        load_env_file(path, values)
-    return values
 
 
 def expand(value: str, env: dict[str, str]) -> str:
@@ -127,11 +102,18 @@ def main() -> int:
     parser.add_argument("--host", required=True, help="Host directory name beneath config/docker")
     parser.add_argument("--container", default="guacamole", help="Guacamole container name")
     parser.add_argument("--apply", action="store_true", help="Write the declared OIDC properties")
+    parser.add_argument("--labctl-resolved", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.container):
         parser.error("--container must be a Docker container name")
+    if not args.labctl_resolved:
+        command = [str(ROOT / "scripts/labctl"), "config", "exec", "--profile", args.host, "--stack", "tools/guacamole"]
+        for name in ("MYDOMAIN", "GUACAMOLE_AUTHENTIK_CLIENT_ID"):
+            command.extend(("--name", name))
+        command.extend(("--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--labctl-resolved"))
+        return subprocess.run(command, check=False).returncode  # noqa: S603
     try:
-        desired = desired_properties(host_environment(args.host))
+        desired = desired_properties(dict(os.environ))
         current_content = read_properties(args.container)
         current = parse_properties(current_content)
         changed = [key for key, value in desired.items() if current.get(key) != value]

@@ -47,6 +47,9 @@ Configuration:
 - Setup CouchDB: `docs/tools/obsidian-livesync/init-couchdb.sh`
 - Generate configuration URL: `docs/tools/obsidian-livesync/generate-setupuri.sh`
   - Details of the process: [Setup a CouchDB server](https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/setup_own_server.md)
+- Both commands use `config/docker/localhost/services.yaml` through labctl.
+  CouchDB setup stops on an HTTP error; diagnose before retrying. The generated
+  setup URL contains sensitive configuration and must be kept private.
 - Configure Obsidian:
   - Install and enable the "Self-hosted LiveSync" plugin
   - On the "Welcome to Self-hosted LiveSync" screen, "Do you have Setup URL?" answer "Yes, I have"

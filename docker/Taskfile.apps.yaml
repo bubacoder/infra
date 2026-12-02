@@ -3,10 +3,14 @@ version: '3'
 tasks:
   ollama-port-forward:
     desc: Forward remote Ollama port to localhost
-    dotenv: ['config/docker/.env']
     env:
       REMOTE_PORT: 11444
       LOCAL_PORT: 11434
     cmds:
       - echo "Forwarding remote port (${REMOTE_PORT}) to local Ollama port (${LOCAL_PORT}). Press Ctrl+C to to stop."
-      - ssh -N -o 'ExitOnForwardFailure yes' -R "*:${REMOTE_PORT}:localhost:${LOCAL_PORT}" ${ADMIN_USER}@${PRIMARY_NODE}
+      - |
+        scripts/labctl config exec --profile localhost \
+          --stack ai/ollama --name ADMIN_USER --name PRIMARY_NODE -- sh -c '
+            exec ssh -N -o "ExitOnForwardFailure yes" \
+              -R "*:${REMOTE_PORT}:localhost:${LOCAL_PORT}" "${ADMIN_USER}@${PRIMARY_NODE}"
+          '

@@ -56,7 +56,7 @@ def main() -> None:
             target = config.load_target(args.service)
             if args.dry_run:
                 if target["engine"] == "homeassistant":
-                    source = "homeassistant:backup.create (requires host homeassistant/backup-token)"
+                    source = "homeassistant:backup.create (requires host secrets/homeassistant/backup-token)"
                 elif target["engine"] == "qdrant":
                     source = f"{target['container']}:full storage including collections and aliases"
                 elif target["engine"] == "couchdb":

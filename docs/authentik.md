@@ -36,25 +36,20 @@ web interface only through Traefik.
    `docker/core/authentik/authentik.yaml`.
 2. Copy the example configuration tree to the ignored `config/` directory.
 3. Create the host secret directory, for example
-   `config/docker/<host>/authentik/`.
+   `config/docker/<host>/secrets/authentik/`.
 4. Generate the required secrets:
 
 ```bash
-cd config/docker/<host>/authentik/
+cd config/docker/<host>/secrets/authentik/
 openssl rand -out postgresql-password -base64 36
 openssl rand -out secret-key -hex 60
 chmod 600 postgresql-password secret-key
 ```
 
-5. Set the host-specific service environment variable in
-   `config/docker/<host>/.env.authentik`:
+5. Set `AUTHENTIK_SECRETS_PATH` in the `core/authentik` stack's environment in
+   `config/docker/<host>/services.yaml` to the host secret directory.
 
-```dotenv
-AUTHENTIK_SECRETS_PATH=${INFRA_CONFIG_PATH}/docker/<host>/authentik
-```
-
-6. Add `authentik` under `security` in
-   `config/docker/<host>/services.yaml` with `state: up`.
+6. Register `core/authentik` in the manifest with `state: up`.
 7. Create the isolated Docker network and connect Traefik:
 
 ```bash
@@ -295,14 +290,12 @@ The Grafana Compose definition reads the OIDC client ID from ignored host
 configuration and mounts the client secret as a Docker secret file. On the
 Grafana host:
 
-1. Add these values to `config/docker/<host>/.env.grafana`:
+1. Add `GRAFANA_AUTHENTIK_CLIENT_ID` and
+   `GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH` to the `monitoring/grafana` stack's
+   `services.yaml` settings. The latter is the path to the secret file, not its
+   contents.
 
-   ```dotenv
-   GRAFANA_AUTHENTIK_CLIENT_ID=<Authentik Grafana client ID>
-   GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH=${INFRA_CONFIG_PATH}/docker/<host>/grafana/authentik-client-secret
-   ```
-
-2. Create `config/docker/<host>/grafana/authentik-client-secret`, paste only
+2. Create `config/docker/<host>/secrets/grafana/authentik-client-secret`, paste only
    the Authentik Grafana client secret into it, and set its mode to `0600`. Set
    its parent directory mode to `0700`.
 3. Recreate only Grafana:
@@ -347,13 +340,8 @@ It never deletes resources or overwrites an existing application, group binding,
 or outpost assignment. For existing OIDC providers, `--apply` reconciles only
 declared scope mappings and signing keys.
 
-On the Authentik Docker host, create these ignored files under
-`config/docker/<host>/`:
-
-```dotenv
-# .env.authentik
-AUTHENTIK_URL=https://sso.example.com
-```
+On the Authentik Docker host, set `AUTHENTIK_URL` in the `core/authentik`
+stack's `services.yaml` settings.
 
 ### Create the Application Helper API Token
 
@@ -382,18 +370,18 @@ will only manage OIDC applications.
 
 ```bash
 # Restrict both files to the Docker-host administrator.
-mkdir -p config/docker/<host>/authentik
-chmod 700 config/docker/<host>/authentik
-chmod 600 config/docker/<host>/authentik/api-token
-chmod 600 config/docker/<host>/grafana/authentik-client-secret
+mkdir -p config/docker/<host>/secrets/authentik
+chmod 700 config/docker/<host>/secrets/authentik
+chmod 600 config/docker/<host>/secrets/authentik/api-token
+chmod 600 config/docker/<host>/secrets/grafana/authentik-client-secret
 ```
 
 Create the API token in the Authentik admin interface and store only its value
-in `authentik/api-token` with a local editor; do not set it in a shell
+in `secrets/authentik/api-token` with a local editor; do not set it in a shell
 environment, Compose label, tracked file, or command line. The host
-`authentik/` directory is ignored by the repository's example configuration.
-The Grafana client ID remains in the ignored `.env.grafana` file described
-above and its secret remains in the existing ignored secret file.
+`secrets/` directory must be kept private and backed up separately.
+The Grafana client ID is declared in the stack's manifest settings and its
+secret remains in the private file described above.
 
 Validate the resolved configuration first:
 
@@ -407,10 +395,9 @@ Review the output, back up Authentik, then create the missing resources:
 scripts/authentik-apps.py --apply
 ```
 
-The helper defaults to the `config/docker/localhost` symlink. It loads
-`config/docker/.env`, the selected host `.env`, common and host `.env.authentik`,
-then common and host `.env.<application-slug>` files for every manifest entry.
-Pass `--host <name>` only to select a different configured host. It rejects
+The helper defaults to the `config/docker/localhost` symlink. It resolves
+`services.yaml` settings separately for each application's stack. Pass
+`--host <name>` only to select a different configured host. It rejects
 unsafe slugs, non-HTTPS Authentik URLs, and unresolved manifest variables before
 it reads the token or makes an API request. Plan mode then uses read-only API
 requests to report the actual create/no-change actions.

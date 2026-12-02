@@ -4,7 +4,7 @@ databases:
   engine: homeassistant
   container: homeassistant
   data: homeassistant
-  token_file: homeassistant/backup-token
+  token_file: secrets/homeassistant/backup-token
   required_files:
     - data/configuration.yaml
     - data/secrets.yaml

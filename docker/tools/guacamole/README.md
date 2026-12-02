@@ -18,7 +18,7 @@ the JDBC extension or retained local administrator.
 ### Setup
 
 Back up `${DOCKER_VOLUMES}/guacamole`, including its embedded database. Set the
-following non-secret values in ignored `config/docker/<host>/.env.guacamole`:
+following non-secret values in the Guacamole stack's `services.yaml` environment:
 
 ```dotenv
 GUACAMOLE_AUTHENTIK_CLIENT_ID=guacamole

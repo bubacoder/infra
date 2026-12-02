@@ -2,6 +2,10 @@
 
 # ruff: noqa: PT009, PT027
 
+import json
+import subprocess
+from unittest.mock import patch
+
 from scripts.backup import config
 from scripts.backup.apps import open_webui
 from scripts.backup.common import BackupError
@@ -43,7 +47,7 @@ class BackupConfigTests(BackupTestCase):
                 "engine": "homeassistant",
                 "container": "homeassistant",
                 "data": "homeassistant",
-                "token_file": "homeassistant/backup-token",
+                "token_file": "secrets/homeassistant/backup-token",
                 "required_files": requirements,
             },
             "files": {"ignore": ["/homeassistant/home-assistant.log*"]},
@@ -199,25 +203,90 @@ class BackupConfigTests(BackupTestCase):
         with self.assertRaises(BackupError):
             config.load_target("ai/qdrant", self.root)
 
-    def test_docker_volumes_uses_host_override_without_running_dotenv(self) -> None:
+    def test_docker_volumes_uses_labctl_defaults_without_dotenv(self) -> None:
         directory = self.root / "config"
         (directory / "myhost").mkdir(parents=True)
         (directory / ".env").write_text("DOCKER_VOLUMES=/not/the/host\n")
-        (directory / "myhost/.env").write_text(f"DOCKER_VOLUMES={self.root}\n")
-        self.assertEqual(config.docker_volumes("myhost", directory), self.root)
+        with patch.object(
+            config.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"DOCKER_VOLUMES": str(self.root)}), stderr=""),
+        ) as run:
+            self.assertEqual(config.docker_volumes("myhost", directory), self.root)
+        command = run.call_args.args[0]
+        self.assertIn("--defaults", command)
+        self.assertIn("DOCKER_VOLUMES", command)
+        self.assertIn(str(directory / "myhost/services.yaml"), command)
 
     def test_backup_root_is_explicit_independent_and_host_overridden(self) -> None:
         directory = self.root / "config"
         (directory / "myhost").mkdir(parents=True)
         self.export_root.mkdir()
-        (directory / ".env").write_text("DB_BACKUP_ROOT=/missing\n")
-        (directory / "myhost/.env").write_text(f"DB_BACKUP_ROOT={self.export_root}\n")
-        self.assertEqual(config.backup_root("myhost", self.root, directory), self.export_root)
+        with patch.object(
+            config.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"DB_BACKUP_ROOT": str(self.export_root)}), stderr=""),
+        ):
+            self.assertEqual(config.backup_root("myhost", self.root, directory), self.export_root)
         for value in (str(self.root), str(self.root / "config"), "${DOCKER_VOLUMES}/db-backups", "relative"):
-            (directory / "myhost/.env").write_text(f"DB_BACKUP_ROOT={value}\n")
-            with self.assertRaises(BackupError):
+            with (
+                patch.object(
+                    config.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"DB_BACKUP_ROOT": value}), stderr="")
+                ),
+                self.assertRaises(BackupError),
+            ):
                 config.backup_root("myhost", self.root, directory)
-        (directory / ".env").write_text("")
-        (directory / "myhost/.env").write_text("")
-        with self.assertRaises(BackupError):
+        with (
+            patch.object(config.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="", stderr="private")),
+            self.assertRaises(BackupError),
+        ):
             config.backup_root("myhost", self.root, directory)
+
+    def test_default_config_uses_profile(self) -> None:
+        with patch.object(
+            config.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"DOCKER_VOLUMES": str(self.root)}), stderr=""),
+        ) as run:
+            self.assertEqual(config.docker_volumes("myhost"), self.root)
+        self.assertIn("--profile", run.call_args.args[0])
+        self.assertNotIn("--config", run.call_args.args[0])
+
+    def test_homeassistant_selection_uses_effective_manifest_state(self) -> None:
+        manifest = self.root / "config/docker/test/services.yaml"
+        manifest.parent.mkdir(parents=True)
+        cases = [
+            ("services: []\n", False),
+            ("services:\n  - automation/homeassistant: {}\n", True),
+            ("services:\n  - automation/homeassistant:\n      state: UP\n", True),
+            ("services:\n  - automation/homeassistant:\n      state: restart\n", True),
+            ("services:\n  - automation/homeassistant:\n      state: down\n", False),
+            ("services:\n  - automation/homeassistant:\n      state: pull\n", False),
+        ]
+        with (
+            patch.object(config, "ROOT", self.root),
+            patch.object(config.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")) as run,
+        ):
+            for existing_export in (False, True):
+                if existing_export:
+                    (self.export_root / "automation-homeassistant").mkdir(parents=True)
+                for content, expected in cases:
+                    manifest.write_text(content)
+                    with self.subTest(content=content, existing_export=existing_export):
+                        self.assertEqual("automation/homeassistant" in config.configured_services("test", self.export_root), expected)
+            self.assertEqual(run.call_args.args[0][-2:], ["--profile", "test"])
+
+    def test_invalid_or_unreadable_manifest_fails_closed_without_private_details(self) -> None:
+        with (
+            patch.object(config, "ROOT", self.root),
+            patch.object(config.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, stdout="", stderr="private")),
+            self.assertRaises(BackupError) as failure,
+        ):
+            config.configured_services("test", self.export_root)
+        self.assertNotIn("private", str(failure.exception))
+        with (
+            patch.object(config, "ROOT", self.root),
+            patch.object(config.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")),
+            self.assertRaises(BackupError),
+        ):
+            config.configured_services("test", self.export_root)

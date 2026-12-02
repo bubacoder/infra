@@ -22,7 +22,7 @@ http:
 installation's full configuration, `.storage`, automations/secrets/custom
 components and recorder state, plus a standalone SQLite export under
 `${DB_BACKUP_ROOT}/automation-homeassistant/`. Provision an
-administrator token in the ignored `homeassistant/backup-token` file (mode
+administrator token in the ignored `secrets/homeassistant/backup-token` file (mode
 `0600`) before running the backup.
 See the [backup guide](../../../docs/backup.md) for scheduling, retention and snapshot selection.
 
@@ -45,7 +45,7 @@ import getpass
 import os
 from pathlib import Path
 
-path = Path("/home/buba/repos/infra/config/docker/localhost/homeassistant/backup-token")
+path = Path("/home/buba/repos/infra/config/docker/localhost/secrets/homeassistant/backup-token")
 token = getpass.getpass("Paste Home Assistant token (hidden): ").strip()
 if not token or any(character.isspace() for character in token):
     raise SystemExit("Token is empty or contains whitespace.")
@@ -56,8 +56,9 @@ print("Token saved privately.")
 PY
 ```
 
-Saving the file automatically includes Home Assistant in both existing cron
-jobs; no cron reinstall is needed. For token rotation, provision and validate
+The scheduled backup selects Home Assistant when `automation/homeassistant` is
+present in the services manifest with no entry-level state or with state `up`,
+`restart`, or `recreate`. Saving a token alone does not select it. For token rotation, provision and validate
 the replacement privately before revoking the old token in the same profile page.
 References: [token creation](https://developers.home-assistant.io/docs/auth_api/#long-lived-access-token),
 [native backup action](https://www.home-assistant.io/actions/backup.create/).
@@ -69,8 +70,8 @@ python3 scripts/backup/run.py automation/homeassistant
 python3 scripts/backup/run.py automation/homeassistant --verify-latest
 ```
 
-Once an export directory exists, missing credentials report failure instead of
-silently disabling the target. Only the exporter-created native duplicate is
+For a selected target, missing credentials report failure. Only the
+exporter-created native duplicate is
 removed after publication; pre-existing UI backups remain.
 
 ### Recovery

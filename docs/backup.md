@@ -5,11 +5,13 @@ files. Application-specific recovery steps live in the service READMEs below.
 
 ## Coverage and storage
 
-Set the host paths in `config/docker/<host>/.env`:
+Set the host paths in `config/docker/<host>/services.yaml` defaults:
 
-```dotenv
-DOCKER_VOLUMES=/mnt/docker-volumes
-DB_BACKUP_ROOT=/path/to/backup-disk/db-backups
+```yaml
+defaults:
+  environment:
+    DOCKER_VOLUMES: /mnt/docker-volumes
+    DB_BACKUP_ROOT: /path/to/backup-disk/db-backups
 ```
 
 The export root must exist outside Docker volumes. **It is recommended to store it
@@ -109,8 +111,10 @@ Export IDs are independent of Compose directory categories. In particular,
 definition is loaded from `docker/core/authentik/backup.yaml`.
 The backup CLI also accepts `core/authentik` and resolves it to that existing ID,
 so either spelling uses the same export history.
-Home Assistant is enabled by its administrator token or an existing export
-directory; missing credentials then report failure rather than silently dropping it.
+Home Assistant is selected when `automation/homeassistant` is present in the
+services manifest with no entry-level state or with state `up`, `restart`, or
+`recreate`. A token or existing export directory alone does not select it.
+For a selected target, missing credentials report failure.
 
 ### Coverage boundaries
 
