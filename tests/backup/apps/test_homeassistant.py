@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.backup import config, runner
+from scripts.backup import runner
 from scripts.backup.apps import homeassistant as backup_homeassistant
 from scripts.backup.common import BackupError
 
@@ -27,7 +27,7 @@ class HomeAssistantBackupTests(unittest.TestCase):
         self.target = {
             "engine": "homeassistant",
             "data": "homeassistant",
-            "token_file": "homeassistant/backup-token",
+            "token_file": "secrets/homeassistant/backup-token",
             "required_files": self.required,
         }
 
@@ -84,13 +84,11 @@ class HomeAssistantBackupTests(unittest.TestCase):
             backup_homeassistant.create_backup(self.root, token)
         request.assert_not_called()
 
-    def test_schedule_enables_native_target_only_when_provisioned_and_does_not_silently_drop_it(self) -> None:
-        with patch.object(config, "ROOT", self.root):
-            self.assertNotIn("automation/homeassistant", config.configured_services("test", self.export_root))
-            token = self.root / "config/docker/test/homeassistant/backup-token"
-            token.parent.mkdir(parents=True)
-            token.write_text("fixture")
-            self.assertIn("automation/homeassistant", config.configured_services("test", self.export_root))
-            (self.export_root / "automation-homeassistant").mkdir(parents=True)
-            token.unlink()
-            self.assertIn("automation/homeassistant", config.configured_services("test", self.export_root))
+    def test_missing_token_fails_before_api_call(self) -> None:
+        with (
+            patch.object(backup_homeassistant.urllib.request, "urlopen") as request,
+            self.assertRaisesRegex(BackupError, "administrator long-lived token"),
+            patch.object(backup_homeassistant, "ROOT", self.root),
+        ):
+            backup_homeassistant.export("automation/homeassistant", self.target, self.root, self.export_root, "test")
+        request.assert_not_called()

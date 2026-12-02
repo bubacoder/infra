@@ -14,18 +14,19 @@ recovery, Google federation, and backup procedure, read
 
 ## Host Secrets
 
-Create the ignored `config/docker/<host>/authentik/` directory and generate the
+Create the private `config/docker/<host>/secrets/authentik/` directory and generate the
 required secret files:
 
 ```bash
-mkdir -p config/docker/<host>/authentik
-openssl rand -out config/docker/<host>/authentik/postgresql-password -base64 36
-openssl rand -out config/docker/<host>/authentik/secret-key -hex 60
-chmod 600 config/docker/<host>/authentik/postgresql-password config/docker/<host>/authentik/secret-key
+mkdir -p config/docker/<host>/secrets/authentik
+chmod 700 config/docker/<host>/secrets/authentik
+openssl rand -out config/docker/<host>/secrets/authentik/postgresql-password -base64 36
+openssl rand -out config/docker/<host>/secrets/authentik/secret-key -hex 60
+chmod 600 config/docker/<host>/secrets/authentik/postgresql-password config/docker/<host>/secrets/authentik/secret-key
 ```
 
-Set `AUTHENTIK_SECRETS_PATH` in `config/docker/<host>/.env.authentik` to this
-directory. Do not commit the generated files.
+Set `AUTHENTIK_SECRETS_PATH` in the Authentik stack's `services.yaml` environment
+to this directory. Do not commit the generated files.
 
 ## Application SSO
 
@@ -53,8 +54,8 @@ for export commands, B2 coverage, retention and snapshot selection.
    stopped, restore required roles and the `authentik` database into a compatible
    dedicated PostgreSQL destination with the original ownership.
 2. Restore `${DOCKER_VOLUMES}/authentik/{data,certs,templates}`, tracked
-   blueprints/Compose configuration and original ignored `authentik/secret-key`
-   and `authentik/postgresql-password`. Preserve signing keys, OIDC settings and
+   blueprints/Compose configuration and original private `secrets/authentik/secret-key`
+   and `secrets/authentik/postgresql-password`. Preserve signing keys, OIDC settings and
    the issuer hostname; do not generate replacement setup secrets for a restore.
 3. Start PostgreSQL, then the matching Authentik server/worker images. Recover
    identity access before starting dependent SSO applications.

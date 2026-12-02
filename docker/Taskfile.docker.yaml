@@ -115,9 +115,6 @@ tasks:
 
   update-example-env:
     desc: Regenerate sanitized Docker services and schema examples
-    vars:
-      HOSTNAME:
-        sh: hostname --short
     cmds:
-      - python3 scripts/update-example-env.py "config/docker/{{.HOSTNAME}}/services.yaml" config-example/docker/myhost/services.yaml
+      - python3 scripts/update-example-env.py config/docker/localhost/services.yaml config-example/docker/myhost/services.yaml
       - cp config/docker/services-schema.yaml config-example/docker/services-schema.yaml

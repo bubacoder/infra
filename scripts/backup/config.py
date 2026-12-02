@@ -1,6 +1,7 @@
-"""Service-local definitions and ignored host configuration, without executing dotenv."""
+"""Service-local definitions and labctl-managed host configuration."""
 
-import re
+import json
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -128,17 +129,31 @@ def load_target(service: str, docker_dir: Path = ROOT / "docker") -> dict:
 def host_path(host: str, key: str, config_dir: Path) -> Path:
     if not SERVICE_PART.fullmatch(host):
         raise BackupError("Invalid host name")
-    values = {}
-    for path in (config_dir / ".env", config_dir / host / ".env"):
-        if not path.is_file():
-            continue
-        for line in path.read_text().splitlines():
-            match = re.fullmatch(rf"\s*{key}\s*=\s*(.*?)\s*", line)
-            if match:
-                values[key] = match.group(1).strip("\"'")
-    value = values.get(key, "")
+    if key not in {"DOCKER_VOLUMES", "DB_BACKUP_ROOT"}:
+        raise BackupError("Invalid backup host setting")
+    command = [
+        str(ROOT / "scripts/labctl"),
+        "config",
+        "env",
+        *(["--profile", host] if config_dir == ROOT / "config/docker" else ["--config", str(config_dir / host / "services.yaml")]),
+        "--defaults",
+        "--name",
+        key,
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603 - fixed executable and validated setting
+    except OSError as error:
+        raise BackupError(f"Cannot resolve {key} through labctl") from error
+    if result.returncode:
+        raise BackupError(f"Cannot resolve {key} through labctl")
+    try:
+        value = json.loads(result.stdout)[key]
+    except (ValueError, KeyError, TypeError) as error:
+        raise BackupError(f"Cannot resolve {key} through labctl") from error
+    if not isinstance(value, str):
+        raise BackupError(f"Cannot resolve {key} through labctl")
     if not value or not Path(value).is_absolute() or "$" in value:
-        raise BackupError(f"Set {key} to an absolute path in the host Docker .env")
+        raise BackupError(f"Set {key} to an absolute path in the host services manifest defaults")
     result = Path(value)
     if not result.is_dir():
         raise BackupError(f"{key} directory does not exist: {result}")
@@ -157,6 +172,29 @@ def backup_root(host: str, volumes: Path, config_dir: Path = ROOT / "config/dock
 
 
 def configured_services(host: str, export_root: Path) -> tuple[str, ...]:
-    if homeassistant.enabled(host, export_root, ROOT):
-        return (*BACKUP_SERVICES, "automation/homeassistant")
+    # Validate with labctl first so malformed or duplicate entries cannot silently
+    # turn a configured target into an omitted backup. Never display private input.
+    if not SERVICE_PART.fullmatch(host):
+        raise BackupError("Invalid host name")
+    manifest = ROOT / "config/docker" / host / "services.yaml"
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed executable and validated profile
+            [str(ROOT / "scripts/labctl"), "config", "validate", "--profile", host],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode:
+            raise BackupError("Cannot validate host services manifest through labctl")
+        document = yaml.safe_load(manifest.read_text())
+        services = document["services"]
+        for entry in services:
+            if "automation/homeassistant" in entry:
+                settings = entry["automation/homeassistant"] or {}
+                state = (settings.get("state") or "up").lower()
+                if state in {"up", "restart", "recreate"}:
+                    return (*BACKUP_SERVICES, "automation/homeassistant")
+                break
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError) as error:
+        raise BackupError("Cannot resolve host services manifest") from error
     return BACKUP_SERVICES

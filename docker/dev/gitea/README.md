@@ -31,17 +31,22 @@ Keep a local Gitea administrator for recovery.
 
 ### Setup
 
-Create the ignored secret file at
-`config/docker/<host>/gitea/authentik-client-secret` with mode `0600`. Set
-`GITEA_AUTHENTIK_CLIENT_ID`, `GITEA_AUTHENTIK_CLIENT_SECRET`, and
-`GITEA_AUTHENTIK_SIGNING_KEY` in the ignored host `.env` file. The signing key
-is an asymmetric Authentik certificate/key UUID.
+For hosts with `services.yaml`, declare `GITEA_AUTHENTIK_CLIENT_ID`,
+`GITEA_AUTHENTIK_CLIENT_SECRET`, and `GITEA_AUTHENTIK_SIGNING_KEY` in the
+effective `dev/gitea` settings. Keep credentials in owner-private files.
+The signing key is an asymmetric Authentik certificate/key UUID. The targeted
+Authentik onboarding helper and Gitea helper obtain the same effective
+settings through labctl; keep the original client-secret file for recovery.
+
+The Gitea CLI accepts its OIDC client secret as a command argument. The helper's
+`--apply` therefore exposes it to users able to inspect process arguments;
+restrict host access when using this existing integration.
 
 Create the Authentik resources, recreate Gitea, then configure its persisted
 authentication source:
 
 ```bash
-scripts/authentik-apps.py --application gitea --apply
+scripts/authentik-apps.py --host <host> --application gitea --apply
 scripts/labctl service recreate dev/gitea
 docker/dev/gitea/gitea-auth.py --host <host> --apply
 ```

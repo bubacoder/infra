@@ -8,37 +8,25 @@ tasks:
 
   collect:
     desc: Collect markdown and yaml files for the documentation site, copy them to docs/web/public/content
-    dotenv: ['config/docker/.env']
     cmds:
       - |
-        # build
-        SITE_DOMAIN=docs.${MYDOMAIN:-lab.internal}
-        TAG=local/${SITE_DOMAIN}:collect
-        docker build -f docs/web/Dockerfile -t "${TAG}" --target collect --progress=plain --no-cache .
-        # export
-        mkdir -p docs/web/public
-        docker run --rm -v ./docs/web/public:/public "${TAG}" cp -r /src/content /public
+        scripts/labctl config exec --profile localhost \
+          --stack tools/homelab-docs --name MYDOMAIN -- scripts/docs-site.sh collect
 
   # Add parameters to 'docker build' for debugging: --progress=plain --no-cache
   build:
     desc: Build documentation site nginx container
-    dotenv: ['config/docker/.env']
     cmds:
       - |
-        SITE_DOMAIN=docs.${MYDOMAIN:-lab.internal}
-        HUGO_BASEURL=https://${SITE_DOMAIN}
-        TAG=local/${SITE_DOMAIN}:latest
-        docker build -f docs/web/Dockerfile -t "${TAG}" --build-arg HUGO_BASEURL="${HUGO_BASEURL}" .
+        scripts/labctl config exec --profile localhost \
+          --stack tools/homelab-docs --name MYDOMAIN -- scripts/docs-site.sh build
 
   export:
     desc: Copy documentation site content from container to docs/web/public/site
-    dotenv: ['config/docker/.env']
     cmds:
       - |
-        SITE_DOMAIN=docs.${MYDOMAIN:-lab.internal}
-        TAG=local/${SITE_DOMAIN}:latest
-        mkdir -p docs/web/public
-        docker run --user $(id -u):$(id -g) --rm -v ./docs/web/public:/public "${TAG}" cp -r /site /public
+        scripts/labctl config exec --profile localhost \
+          --stack tools/homelab-docs --name MYDOMAIN -- scripts/docs-site.sh export
 
   deploy:
     desc: Build and deploy documentation site as an nginx container

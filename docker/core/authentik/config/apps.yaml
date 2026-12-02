@@ -1,9 +1,10 @@
 # Declarative, non-destructive Authentik application definitions. Values are
-# expanded from config/docker/<host>/.env files; secrets stay in ignored files.
+# resolved through labctl when a host services manifest is present; credentials
+# remain in private files.
 version: 1
 authentik:
   url: "${AUTHENTIK_URL}"
-  token_file: authentik/api-token
+  token_file: secrets/authentik/api-token
   outpost: authentik Embedded Outpost
 
 applications:
@@ -15,7 +16,7 @@ applications:
       type: oidc
       name: Provider for Grafana
       client_id: "${GRAFANA_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: grafana/authentik-client-secret
+      client_secret_file: secrets/grafana/authentik-client-secret
       redirect_uris:
         - "https://grafana.${MYDOMAIN}/login/generic_oauth"
       scope_mappings:
@@ -43,7 +44,7 @@ applications:
       type: oidc
       name: Provider for Gitea
       client_id: "${GITEA_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: gitea/authentik-client-secret
+      client_secret_variable: GITEA_AUTHENTIK_CLIENT_SECRET
       signing_key: "${GITEA_AUTHENTIK_SIGNING_KEY}"
       redirect_uris:
         - "https://gitea.${MYDOMAIN}/user/oauth2/authentik/callback"
@@ -56,7 +57,7 @@ applications:
       type: oidc
       name: Provider for Open WebUI
       client_id: "${OPEN_WEBUI_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: open-webui/authentik-client-secret
+      client_secret_variable: OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET
       signing_key: "${OPEN_WEBUI_AUTHENTIK_SIGNING_KEY}"
       redirect_uris:
         - "https://open-webui.${MYDOMAIN}/oauth/oidc/callback"
@@ -69,7 +70,7 @@ applications:
       type: oidc
       name: Provider for Immich
       client_id: "${IMMICH_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: immich/authentik-client-secret
+      client_secret_file: secrets/immich/authentik-client-secret
       signing_key: "${IMMICH_AUTHENTIK_SIGNING_KEY}"
       redirect_uris:
         - "https://immich.${MYDOMAIN}/auth/login"
@@ -84,7 +85,7 @@ applications:
       type: oidc
       name: Provider for Calibre-Web-Automated
       client_id: "${CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: calibre-web-automated/authentik-client-secret
+      client_secret_file: secrets/calibre-web-automated/authentik-client-secret
       redirect_uris:
         - "https://calibre-web-automated.${MYDOMAIN}/login/generic/authorized"
 
@@ -188,7 +189,7 @@ applications:
       type: oidc
       name: Provider for wg-easy
       client_id: "${WG_EASY_AUTHENTIK_CLIENT_ID}"
-      client_secret_file: wg-easy/authentik-client-secret
+      client_secret_variable: WG_EASY_AUTHENTIK_CLIENT_SECRET
       redirect_uris:
         - "https://vpn.${MYDOMAIN}/api/auth/oidc/callback"
         - "https://vpn.${MYDOMAIN}/api/auth/oidc/link"

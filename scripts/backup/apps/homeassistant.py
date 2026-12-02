@@ -127,16 +127,12 @@ def validate_target(service: str, target: dict, path: Path) -> None:
         or service != "automation/homeassistant"
         or target["container"] != "homeassistant"
         or target["data"] != "homeassistant"
-        or target["token_file"] != "homeassistant/backup-token"  # noqa: S105 - file path, not a token
+        or target["token_file"] != "secrets/homeassistant/backup-token"  # noqa: S105 - file path, not a token
         or not isinstance(target["required_files"], list)
         or not {"data/configuration.yaml", "data/.storage/auth", "data/home-assistant_v2.db"}.issubset(target["required_files"])
         or any(not isinstance(item, str) or not valid_relative_path(item, "data") for item in target["required_files"])
     ):
         raise BackupError(f"Invalid Home Assistant backup definition: {path}")
-
-
-def enabled(host: str, export_root: Path, root: Path = ROOT) -> bool:
-    return (root / "config/docker" / host / "homeassistant/backup-token").exists() or (export_root / "automation-homeassistant").exists()
 
 
 def export(service: str, target: dict, volumes: Path, export_root: Path, host: str = "localhost") -> Path:

@@ -9,19 +9,15 @@ tasks:
   # Clone command: `git clone --separate-git-dir`
   push-vault-repo:
     desc: Run improvement tasks on the Obsidian Vault git repository, commit and push changes
-    env:
-      STORAGE_OBSIDIAN:
-        sh: |
-          set -a
-          source config/docker/.env
-          source config/docker/localhost/.env
-          echo "$STORAGE_OBSIDIAN"
     silent: true
     cmds:
       - |
-        VAULT_PATH="${STORAGE_OBSIDIAN}/${OBSIDIAN_VAULT_NAME}/"
-        cd "${VAULT_PATH}" || { echo "Failed to cd to '${VAULT_PATH}'"; exit 1; }
-        task improve
+        scripts/labctl config exec --profile localhost \
+          --stack tools/obsidian --name STORAGE_OBSIDIAN -- sh -c '
+            VAULT_PATH="${STORAGE_OBSIDIAN}/${OBSIDIAN_VAULT_NAME}/"
+            cd "${VAULT_PATH}" || exit 1
+            task improve
+          '
 
   stop-obsidian:
     desc: Stop Obsidian service

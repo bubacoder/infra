@@ -59,7 +59,7 @@ The Grafana entry is the working example:
     type: oidc
     name: Provider for Grafana
     client_id: "${GRAFANA_AUTHENTIK_CLIENT_ID}"
-    client_secret_file: grafana/authentik-client-secret
+    client_secret_file: secrets/grafana/authentik-client-secret
     redirect_uris:
       - "https://grafana.${MYDOMAIN}/login/generic_oauth"
 ```
@@ -68,19 +68,27 @@ Onboarding sequence:
 
 1. Add the OIDC entry to `config/apps.yaml` using the exact callback URL from
    the application's official documentation.
-2. Put the non-secret client ID in ignored
-   `config/docker/<host>/.env.<application-slug>` configuration and the matching
-   client secret in the manifest's ignored host-relative secret file. The
-   helper automatically loads common and host service environment files for
-   every manifest slug. Restrict secret files to mode `0600` and parent
-   directories to `0700`.
+2. Put the client ID and any other required variables in the corresponding
+   stack's `services.yaml` settings and the client secret in its designated
+   private file. Add a labctl stack mapping for the application in the helper.
+   Restrict secret files to mode `0600` and parent directories to `0700`.
 3. Run the plan and review every proposed resource:
 
    ```bash
     scripts/authentik-apps.py --application <slug>
     ```
 
-    Use `--application <slug>` to avoid applying unrelated declared changes.
+    Use `--application <slug>` to avoid requiring or applying unrelated
+    application settings.
+
+    For targeted Gitea, wg-easy and Open WebUI operations, a host with
+    `services.yaml` supplies the Authentik and application variables through
+    labctl, including their declared `client_secret_variable`. Grafana, Calibre-Web-Automated
+    Immich, Guacamole and ForwardAuth applications also obtain their settings
+    through labctl; Grafana, Calibre and Immich retain their
+    `client_secret_file` inputs. An untargeted operation resolves each declared
+    application using its own stack and preflights the entire batch before
+    contacting Authentik. All applications must have a supported stack mapping.
 
 4. Back up Authentik, then apply only the reviewed create and update actions:
 

@@ -130,9 +130,10 @@ class RepositoryResolutionTests(unittest.TestCase):
             main_values = {entry.name: entry.value for entry in split_compose_env.environment_entries(host_dir / ".env")[0]}
             gpu_suffix = main_values.get("GPU_COMPOSE_SUFFIX")
             enabled: list[tuple[str, str]] = []
-            for category_config in service_config["services"]:
-                category, services = next(iter(category_config.items()))
-                enabled.extend((category, item["name"]) for item in services if item.get("state") == "up")
+            for entry in service_config["services"]:
+                stack, settings = next(iter(entry.items()))
+                if (settings or {}).get("state", "up") == "up":
+                    enabled.append(tuple(stack.rsplit("/", 1)))
 
             for category, service in enabled:
                 compose_file = repository / "docker" / category / service / f"{service}.yaml"
