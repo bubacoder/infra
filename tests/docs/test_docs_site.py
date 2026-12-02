@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-REPOSITORY = Path(__file__).resolve().parent.parent
+REPOSITORY = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("docs_link_processor", REPOSITORY / "docs/web/link_processor.py")
 link_processor = importlib.util.module_from_spec(SPEC)
 if SPEC.loader is None:

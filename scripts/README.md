@@ -12,7 +12,7 @@ finding normalization, policy, reporting and per-container history. Use
 `task docker:scan` and `task docker:scan-report`; see
 [Docker scanning operations](../docker/README.md#container-vulnerability-scanning-and-sboms)
 for installation, policy, artifact locations and coverage limits. Offline tests
-are in `tests/test_scan_container_images.py`.
+are in `tests/scripts/test_scan_container_images.py`.
 
 ## Third-party scripts
 

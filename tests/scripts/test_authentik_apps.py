@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts/authentik-apps.py"
+MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts/authentik-apps.py"
 SPEC = importlib.util.spec_from_file_location("authentik_apps", MODULE_PATH)
 authentik_apps = importlib.util.module_from_spec(SPEC)
 if SPEC.loader is None:

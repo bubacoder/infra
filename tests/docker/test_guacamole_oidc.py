@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-MODULE_PATH = Path(__file__).resolve().parents[1] / "docker/tools/guacamole/guacamole-oidc.py"
+MODULE_PATH = Path(__file__).resolve().parents[2] / "docker/tools/guacamole/guacamole-oidc.py"
 SPEC = importlib.util.spec_from_file_location("guacamole_oidc", MODULE_PATH)
 guacamole_oidc = importlib.util.module_from_spec(SPEC)
 if SPEC.loader is None:

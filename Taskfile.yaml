@@ -66,12 +66,13 @@ tasks:
     desc: Run labctl Go tests and Compose configuration rendering
     cmds:
       - go -C tools/labctl test ./cmd/labctl ./internal/labctl
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.test_split_compose_env
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.scripts.test_split_compose_env
 
   test:compose:
     desc: Run Docker Compose and service integration tests
     cmds:
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.test_split_compose_env tests.docker
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.scripts.test_split_compose_env
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests/docker --top-level-directory .
 
   test:backup:
     desc: Run backup tooling tests

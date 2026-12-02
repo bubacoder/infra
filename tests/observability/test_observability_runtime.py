@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.test_observability import CHART, HELM
+from tests.observability.test_observability import CHART, HELM
 
 
 @unittest.skipUnless(os.environ.get("RUN_OBSERVABILITY_RUNTIME_TESTS") == "1" and shutil.which("docker"), "opt-in Docker config checks")
