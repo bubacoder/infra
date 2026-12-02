@@ -19,7 +19,7 @@ import yaml
 from scripts.observability import smoke
 from scripts.observability.query import run_bounded
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @unittest.skipUnless(shutil.which("ansible-playbook"), "Ansible is required")

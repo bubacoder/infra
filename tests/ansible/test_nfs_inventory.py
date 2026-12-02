@@ -9,7 +9,7 @@ try:
 except ImportError:
     jinja2 = None
 
-FILE = Path(__file__).resolve().parents[1] / "ansible/roles/nfs_server/files/validate_inventory.py"
+FILE = Path(__file__).resolve().parents[2] / "ansible/roles/nfs_server/files/validate_inventory.py"
 SPEC = importlib.util.spec_from_file_location("nfs_inventory_validator", FILE)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)

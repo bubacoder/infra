@@ -54,7 +54,7 @@ helm lint kubernetes/observability --strict
 helm template observability kubernetes/observability \
   --namespace observability \
   --values config-example/kubernetes/observability.yaml
-python3 -m unittest tests.test_observability
+python3 -m unittest tests.observability.test_observability
 ```
 
 After authorization, supply the independently verified context and `kube-system`
@@ -226,7 +226,7 @@ For config checks with the exact images, pull the digests in chart values first:
 
 ```bash
 RUN_OBSERVABILITY_RUNTIME_TESTS=1 \
-  python3 -m unittest tests.test_observability_runtime
+  python3 -m unittest tests.observability.test_observability_runtime
 python3 scripts/observability/smoke.py --context k3s \
   --cluster-uid 11111111-1111-1111-1111-111111111111
 ```

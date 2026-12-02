@@ -17,7 +17,7 @@ import yaml
 
 from scripts.observability.query import query_path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "kubernetes/observability"
 HELM = shutil.which("helm")
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-MODULE_PATH = Path(__file__).parent.parent / "scripts/split-compose-env.py"
+MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts/split-compose-env.py"
 SPEC = importlib.util.spec_from_file_location("split_compose_env", MODULE_PATH)
 split_compose_env = importlib.util.module_from_spec(SPEC)
 if SPEC.loader is None:

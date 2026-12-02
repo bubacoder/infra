@@ -283,7 +283,7 @@ Reproduce after pulling the exact pinned image:
 
 ```bash
 RUN_APPLICATION_LOGGING_RUNTIME_TESTS=1 \
-  python3 -m unittest tests.test_application_logging_runtime
+  python3 -m unittest tests.observability.test_application_logging_runtime
 ```
 
 The test refuses an image mismatch with the tracked Compose definition. Its
@@ -294,7 +294,7 @@ ConfigMap contents with the pinned image:
 ```bash
 RUN_APPLICATION_LOGGING_RUNTIME_TESTS=1 \
 KONVERTER_BIN=/absolute/path/to/konverter/bin/konverter \
-  python3 -m unittest tests.test_application_logging_runtime
+  python3 -m unittest tests.observability.test_application_logging_runtime
 ```
 
 All three exact-image cases passed with the built converter. Conversion of the

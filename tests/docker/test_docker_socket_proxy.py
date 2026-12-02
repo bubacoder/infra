@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class DockerSocketProxyTest(unittest.TestCase):
@@ -35,11 +35,10 @@ class DockerSocketProxyTest(unittest.TestCase):
         for name in ["profiles/local-core.yaml", "myhost/services.yaml"]:
             with self.subTest(name=name):
                 data = yaml.safe_load((ROOT / "config-example/docker" / name).read_text())
-                core = next(item["core"] for item in data["services"] if "core" in item)
-                names = [item["name"] for item in core]
-                self.assertLess(names.index("docker-socket-proxy"), names.index("homepage"))
-                if "crowdsec" in names:
-                    self.assertLess(names.index("docker-socket-proxy"), names.index("crowdsec"))
+                names = [next(iter(item)) for item in data["services"]]
+                self.assertLess(names.index("core/docker-socket-proxy"), names.index("core/homepage"))
+                if "core/crowdsec" in names:
+                    self.assertLess(names.index("core/docker-socket-proxy"), names.index("core/crowdsec"))
 
 
 if __name__ == "__main__":

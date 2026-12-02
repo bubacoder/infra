@@ -521,7 +521,7 @@ no additional GitOps controller is required.
 
 The public implementation is under `kubernetes/observability/`,
 `ansible/roles/k3s_observability/`, `ansible/playbooks/observability.yaml`,
-`scripts/observability/` and `tests/test_observability*.py`. See the
+`scripts/observability/` and `tests/observability/test_observability*.py`. See the
 [role guide](../../ansible/roles/k3s_observability/README.md) for exact commands,
 budgets, security boundaries, recovery and known limitations.
 
