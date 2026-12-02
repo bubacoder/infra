@@ -1,3 +1,7 @@
+> Historical upstream research, not deployment instructions. For this lab's
+> current manifest and credential handling, see [Docker services](../../../docker/README.md)
+> and the [Immich README](../../../docker/media/photo/immich/README.md).
+
 ## Base information for Immich application
 
 Application name: Immich

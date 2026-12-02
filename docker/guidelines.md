@@ -213,12 +213,10 @@ Do not add a duplicate set of Kubernetes discovery labels to Compose.
 
 ## Environment Variables Management
 
-Environment variables are managed through `.env` files in a cascading priority:
-
-1. Common environment variables: `config/docker/.env`
-2. Host-specific variables: `config/docker/<hostname>/.env`
-3. Service-specific variables: `config/docker/.env.<service-name>`
-4. Host and service-specific variables: `config/docker/<hostname>/.env.<service-name>`
+Labctl loads shared `defaults` and per-stack settings from
+`config/docker/<hostname>/services.yaml`. Per-stack entries override defaults.
+Credentials use owner-private file references rather than literal YAML values.
+Labctl does not load dotenv files; Compose `env_file` directives are separate.
 
 Common environment variables include:
 
@@ -227,9 +225,8 @@ Common environment variables include:
 - `TIMEZONE`: Timezone setting
 - `MYDOMAIN`: Base domain for all services
 
-Host-specific files contain values such as `DOCKER_VOLUMES` and storage paths.
-Service credentials, API keys, and other application settings belong in the
-service-specific file, using the host-specific variant when they differ by host.
+Put host-wide values such as `DOCKER_VOLUMES` and storage paths in defaults;
+put application-specific settings and secret references on the stack entry.
 
 ## Volume Management
 
@@ -248,16 +245,8 @@ For data-heavy applications, like database servers, use named volumes instead of
 For host-wide deploy, update, pull and stop commands, see
 [Service operations](README.md#service-operations).
 
-Under the hood, `labctl` passes each existing file in the documented order to
-`docker compose`; later files override earlier values:
-
-```bash
-docker compose -f "$yaml_file" \
-  --env-file config/docker/.env \
-  --env-file config/docker/<hostname>/.env \
-  --env-file config/docker/.env.<service-name> \
-  --env-file config/docker/<hostname>/.env.<service-name> up --detach
-```
+Labctl resolves the manifest and passes values in the Compose child environment,
+with an explicit empty interpolation file to disable implicit `.env` loading.
 
 ### Service Registration
 
@@ -268,7 +257,7 @@ When adding or modifying a service:
 1. Create or edit its Compose file and README in the appropriate category directory.
 2. Register it in the intended host's `services.yaml`.
 3. Document required variables and put operator-supplied values in the appropriate
-   ignored `.env` files, following [environment-variable precedence](#environment-variables-management).
+   host manifest, following [environment-variable precedence](#environment-variables-management).
 4. After authorization, deploy that service with `scripts/labctl service up <category>/<service-name>`, or apply
    the full host configuration with `task docker:apply`.
 
@@ -297,9 +286,8 @@ Moving a service directory is a deployment change, not just a file operation:
    documentation, lint exclusions and Renovate rules.
 2. Update affected hosts' `config/docker/<host>/services.yaml` registrations and
    the tracked examples. Keep the existing enabled/disabled states.
-3. `labctl` derives the Compose filename and `.env.<service-name>` filenames
-   from the final directory component. If renaming that component, rename those
-   files too, including common and host-specific environment files when present.
+3. `labctl` derives the Compose filename from the final directory component.
+   If renaming that component, rename the base and override Compose files too.
 4. Preserve the top-level Compose `name:`, service keys, container names, external
    network names and persistent storage paths. They need not match the category
    or directory name. Backup export IDs are persistent identities too: Authentik
@@ -318,7 +306,7 @@ Moving a service directory is a deployment change, not just a file operation:
 
 Services that support hardware acceleration keep the GPU configuration in a **separate Docker Compose override file** — never in the base compose file, so hosts without a GPU run the base file unchanged.
 
-- The override file is named `docker/<category>/<service>/<service>-<suffix>.yaml` (e.g. `-amdgpu`). `labctl` merges it automatically when the host sets `GPU_COMPOSE_SUFFIX=<suffix>` in `config/docker/<hostname>/.env`.
+- The override file is named `docker/<category>/<service>/<service>-<suffix>.yaml` (e.g. `-amdgpu`). `labctl` merges it when `GPU_COMPOSE_SUFFIX` is set in the effective manifest environment.
 - Because it is a merge override, it repeats the same `name:` and service key as the base file and includes **only the fields that change**.
 
 ```yaml

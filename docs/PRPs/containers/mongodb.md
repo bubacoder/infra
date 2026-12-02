@@ -1,3 +1,7 @@
+> Historical research, not deployment instructions. For current lab
+> configuration and credentials, see [Docker services](../../../docker/README.md)
+> and the [MongoDB Compose file](../../../docker/database/mongodb/mongodb.yaml).
+
 ## Base information for MongoDB application
 
 Application name: MongoDB

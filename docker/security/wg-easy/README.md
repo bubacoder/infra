@@ -19,12 +19,15 @@ to LAN/VPN through `localaccess@file`.
 
 ### Setup
 
-Set `WG_EASY_AUTHENTIK_CLIENT_ID` and `WG_EASY_AUTHENTIK_CLIENT_SECRET` in
-ignored `config/docker/<host>/.env.wg-easy`, then create the Authentik
-application:
+Set `WG_EASY_AUTHENTIK_CLIENT_ID` under `environment` and reference an
+owner-private file for `WG_EASY_AUTHENTIK_CLIENT_SECRET` under `secrets` in the
+`security/wg-easy` services-manifest entry. Create the Authentik application,
+replacing `HOST` with the selected host profile (`localhost` for the local symlink):
+Run the recreate command on the intended Docker host and verify its hostname
+profile corresponds to `HOST`; the command uses the local Docker target.
 
 ```bash
-scripts/authentik-apps.py --application wg-easy --apply
+scripts/authentik-apps.py --host HOST --application wg-easy --apply
 scripts/labctl service recreate security/wg-easy
 ```
 
@@ -56,15 +59,16 @@ the imported peers remain intact, and WireGuard clients continue connecting.
 `backup.yaml` exports `wg-easy-v15/wg-easy.db` online each night under
 `${DB_BACKUP_ROOT}/security-wg-easy/`, preserving accounts, OIDC links,
 server/peer keys and interface settings without interrupting the VPN. B2 pairs
-it with `wg0.conf`; restore original `.env.wg-easy`/Authentik settings and keys.
+it with `wg0.conf`; restore the original services-manifest settings, private
+credential files, Authentik settings and keys.
 See the [backup guide](../../../docs/backup.md) for commands, retention and snapshot selection.
 
 ### Recovery
 
 1. Stop only the destination wg-easy. Restore the standalone `database.sqlite3`
    as `${DOCKER_VOLUMES}/wg-easy-v15/wg-easy.db`, removing stale destination WAL/SHM.
-2. Restore paired `wg0.conf`, original ignored `.env.wg-easy`/OIDC settings and
-   ownership, then start the matching v15 image. Restore Authentik access first
+2. Restore paired `wg0.conf`, original services-manifest OIDC settings, private
+   credential files and ownership, then start the matching v15 image. Restore Authentik access first
    when password authentication is disabled.
 3. The database is authoritative and interface configuration is regenerated;
    do not rerun initial setup or generate new server/peer keys. Preserve v14

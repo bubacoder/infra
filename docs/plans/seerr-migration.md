@@ -50,7 +50,8 @@ container changes.
 5. Rename only the intended host registration from `arr/jellyseerr` to
    `arr/seerr`, preserving its existing `down` state unless deployment is
    separately approved. Inspect any service-specific environment overrides
-   privately and carry over only settings still needed under `.env.seerr`.
+   privately and carry over only settings still needed in the `arr/seerr`
+   services-manifest entry, with credentials in referenced private files.
    Do not print secrets or invent credentials for this fresh installation.
 6. Update the backup log exclusion from `/jellyseerr/logs` to `/seerr/logs`.
    Keep the new config/database covered by the existing file-backup system;

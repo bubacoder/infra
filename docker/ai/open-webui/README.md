@@ -11,10 +11,10 @@ Compose file based on: [open-webui/docker-compose.yaml at main · open-webui/ope
 ## LiteLLM connection
 
 The OpenAI-compatible connection defaults to `https://litellm.<domain>/v1`.
-Set `LITELLM_MASTER_KEY` in the ignored
-`config/docker/<hostname>/.env.open-webui` to the same value used by LiteLLM,
-without a `Bearer ` prefix. Restrict the file permissions to `0600` and never
-commit the key. Open WebUI does not load `.env.litellm` automatically.
+Reference the same owner-private `LITELLM_MASTER_KEY` file used by LiteLLM under
+`secrets` for `ai/open-webui` in `config/docker/<hostname>/services.yaml`, or
+use a separate private file with the same value. Do not include a `Bearer `
+prefix or commit the key.
 Recreate `ai/open-webui` after changing its environment.
 
 Existing connections saved in Open WebUI take precedence over environment
@@ -52,15 +52,17 @@ Authentik by default while retaining password authentication for recovery; use
 
 ### Setup
 
-Create `config/docker/<host>/open-webui/authentik-client-secret` with mode
-`0600`. Set `OPEN_WEBUI_AUTHENTIK_CLIENT_ID`,
-`OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET` in ignored
-`config/docker/<host>/.env.open-webui`, and set
-`OPEN_WEBUI_AUTHENTIK_SIGNING_KEY` in the ignored host `.env`. The signing key
-is an asymmetric Authentik certificate/key UUID used for ID-token validation.
+Set `OPEN_WEBUI_AUTHENTIK_CLIENT_ID` and `OPEN_WEBUI_AUTHENTIK_SIGNING_KEY` in
+the effective `ai/open-webui` manifest environment. Reference
+`OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET` from an owner-private file under `secrets`.
+The signing key is an asymmetric Authentik certificate/key UUID used for
+ID-token validation. Replace `HOST` below with the selected host profile
+(`localhost` for the local symlink).
+Run the recreate command on the intended Docker host and verify its hostname
+profile corresponds to `HOST`; the command uses the local Docker target.
 
 ```bash
-scripts/authentik-apps.py --application open-webui --apply
+scripts/authentik-apps.py --host HOST --application open-webui --apply
 scripts/labctl service recreate ai/open-webui
 ```
 

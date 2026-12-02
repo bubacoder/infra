@@ -27,16 +27,20 @@ independent of browser SSO.
 Create the ignored client-secret file:
 
 ```text
-config/docker/<host>/grafana/authentik-client-secret
+config/docker/<host>/secrets/grafana/authentik-client-secret
 ```
 
 Set its mode to `0600`, then set `GRAFANA_AUTHENTIK_CLIENT_ID` and
-`GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH` in the ignored
-`config/docker/<host>/.env.grafana` file. Create the Authentik resources and
-recreate Grafana:
+`GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH` in the Grafana stack's
+`config/docker/<host>/services.yaml` environment. Use the absolute host path
+to the secret file for `GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH`; Compose mounts
+that file. Create the Authentik resources and recreate Grafana, replacing
+`HOST` with the selected host profile (`localhost` for the local symlink):
+Run the recreate command on the intended Docker host and verify its hostname
+profile corresponds to `HOST`; the command uses the local Docker target.
 
 ```bash
-scripts/authentik-apps.py --application grafana --apply
+scripts/authentik-apps.py --host HOST --application grafana --apply
 scripts/labctl service recreate monitoring/grafana
 ```
 

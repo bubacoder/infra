@@ -1,3 +1,7 @@
+> Historical research, not deployment instructions. For current lab
+> configuration and credentials, see [Docker services](../../../docker/README.md)
+> and the [runner README](../../../docker/dev/gitea-act-runner/README.md).
+
 ## Base information for Act Runner application
 
 Application name: Act Runner (Gitea Runner)

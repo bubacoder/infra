@@ -1,3 +1,7 @@
+> Historical upstream research, not deployment instructions. For this lab's
+> current manifest and credential handling, see [Docker services](../../../docker/README.md)
+> and the [Mattermost README](../../../docker/tools/mattermost/README.md).
+
 ## Base information for Mattermost application
 
 Application name: Mattermost
