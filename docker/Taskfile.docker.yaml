@@ -25,12 +25,11 @@ tasks:
     preconditions:
       - sh: test ! -e "config/docker/{{.HOSTNAME}}/services.yaml"
         msg: Host configuration already exists; edit it rather than reinitialize it.
+      - sh: test ! -e "config/docker/{{.HOSTNAME}}/secrets" && test ! -L "config/docker/{{.HOSTNAME}}/secrets"
+        msg: Existing secrets path requires review; it will not be overwritten.
     cmds:
       - mkdir -p "config/docker/{{.HOSTNAME}}"
-      - cp -n config-example/docker/minimal-common.env config/docker/.env
-      - cp -n config-example/docker/minimal-host.env "config/docker/{{.HOSTNAME}}/.env"
-      - cp -n config-example/docker/minimal-traefik.env "config/docker/{{.HOSTNAME}}/.env.traefik"
-      - chmod 600 "config/docker/{{.HOSTNAME}}/.env.traefik"
+      - mkdir -m 700 "config/docker/{{.HOSTNAME}}/secrets"
       - cp -n config-example/docker/profiles/local-core.yaml "config/docker/{{.HOSTNAME}}/services.yaml"
       - cp -n config-example/docker/services-schema.yaml config/docker/services-schema.yaml
 
@@ -115,27 +114,10 @@ tasks:
       - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once --cleanup --monitor-only
 
   update-example-env:
-    desc: Create/update Docker example environment configuration files
-    dotenv: ['config/docker/.env']
-    env:
-      CONFIG_DIR: "config/docker"
-      EXAMPLE_DIR: "config-example/docker"
-      SCRIPT: "scripts/update-example-env.py"
-    silent: true
+    desc: Regenerate sanitized Docker services and schema examples
+    vars:
+      HOSTNAME:
+        sh: hostname --short
     cmds:
-      # Process .env files
-      - |
-        SOURCE_HOSTDIR="${CONFIG_DIR}/${PRIMARY_NODE}"
-        TARGET_HOSTDIR="${EXAMPLE_DIR}/myhost"
-        mkdir -p "${TARGET_HOSTDIR}"
-        echo "Processing: ${CONFIG_DIR}/.env -> ${EXAMPLE_DIR}/.env"
-        python3 "$SCRIPT" "${CONFIG_DIR}/.env" "${EXAMPLE_DIR}/.env"
-        find "$SOURCE_HOSTDIR" -type f -name '.env*' | while read -r env_file; do
-            target_filename="${env_file//$SOURCE_HOSTDIR/$TARGET_HOSTDIR}"
-            mkdir -p "$(dirname "$target_filename")"
-            echo "Processing: $env_file -> $target_filename"
-            python3 "$SCRIPT" "$env_file" "$target_filename"
-        done
-      # Process services.yaml, services-schema.yaml
-      - sed "s/${PRIMARY_NODE}/myhost/g" config/docker/${PRIMARY_NODE}/services.yaml > config-example/docker/myhost/services.yaml
+      - python3 scripts/update-example-env.py "config/docker/{{.HOSTNAME}}/services.yaml" config-example/docker/myhost/services.yaml
       - cp config/docker/services-schema.yaml config-example/docker/services-schema.yaml

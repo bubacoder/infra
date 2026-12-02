@@ -984,7 +984,14 @@ class NativeBootstrapTests(unittest.TestCase):
                     "hosts": "localhost",
                     "gather_facts": False,
                     "vars": {
-                        "bootstrap": {"domain": "test.example.com", "docker_volumes": str(volumes), "services": services},
+                        "bootstrap": {
+                            "domain": "test.example.com",
+                            "docker_volumes": str(volumes),
+                            "services": services,
+                            "timezone": "UTC",
+                            "acme_email": "admin@example.invalid",
+                            "target": "proxmox",
+                        },
                         "bootstrap_containers": containers,
                         "bootstrap_managed_services": managed_services,
                         "bootstrap_services": [{"directory": service} for service in managed_services],
@@ -1014,8 +1021,97 @@ class NativeBootstrapTests(unittest.TestCase):
             ]
             (self.root / "ansible/playbooks/test-service-acceptance.yaml").write_text(yaml.safe_dump(play))
             self.run_play("test-service-acceptance.yaml")
-            expected = [{service.split("/")[0]: [{"name": service.split("/")[1], "state": "up"}]} for service in managed_services]
-            self.assertEqual(yaml.safe_load(profile.read_text())["services"], expected)
+            expected = [
+                {
+                    service: (
+                        {
+                            "state": "up",
+                            "environment": {"CROWDSEC_BOUNCER_API_KEY": ""},
+                            "secrets": {"CLOUDFLARE_DNS_API_TOKEN": {"file": "secrets/cloudflare-dns-api-token"}},
+                        }
+                        if service == "core/traefik"
+                        else {"state": "up"}
+                    )
+                }
+                for service in managed_services
+            ]
+            rendered = yaml.safe_load(profile.read_text())
+            self.assertEqual(rendered["services"], expected)
+            self.assertEqual(rendered["defaults"]["environment"]["MYDOMAIN"], "test.example.com")
+            if shutil.which("go"):
+                result = subprocess.run(  # noqa: S603
+                    [shutil.which("go"), "run", "./cmd/labctl", "config", "validate", "--config", str(profile)],
+                    cwd=ROOT / "tools/labctl",
+                    text=True,
+                    capture_output=True,
+                    timeout=60,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_labctl_bootstrap_secret_ownership_and_retry(self) -> None:
+        source = yaml.safe_load((ROOT / "ansible/playbooks/bootstrap/services.yaml").read_text())
+        names = {
+            "Inspect the labctl secrets directory without following links",
+            "Refuse an unsafe labctl secrets directory",
+            "Create the private labctl secrets directory",
+            "Inspect the managed credential and its ownership marker",
+            "Refuse to overwrite an unowned or unsafe credential",
+            "Render the labctl Cloudflare credential",
+            "Record ownership of the labctl Cloudflare credential",
+        }
+        selected = [task for task in source if task.get("name") in names]
+        self.assertEqual(len(selected), len(names))
+        host = self.root / "host-config"
+        host.mkdir()
+        play = [
+            {
+                "hosts": "localhost",
+                "gather_facts": False,
+                "vars": {"bootstrap_host_dir": str(host)},
+                "tasks": [
+                    {
+                        "ansible.builtin.set_fact": {
+                            "bootstrap_secrets": {"cloudflare_token": "synthetic-token"},
+                            "ansible_facts": {"user_uid": os.geteuid()},
+                        }
+                    },
+                    *selected,
+                ],
+            }
+        ]
+        credential_index = next(i for i, task in enumerate(selected) if task["name"] == "Render the labctl Cloudflare credential")
+        self.assertEqual(selected[credential_index - 1]["name"], "Record ownership of the labctl Cloudflare credential")
+        interrupted = [
+            {
+                **play[0],
+                "tasks": [
+                    play[0]["tasks"][0],
+                    *selected[:credential_index],
+                    {"ansible.builtin.fail": {"msg": "simulated interruption"}},
+                ],
+            }
+        ]
+        (self.root / "ansible/playbooks/test-labctl-interrupted.yaml").write_text(yaml.safe_dump(interrupted))
+        self.assertNotEqual(self.run_play("test-labctl-interrupted.yaml", check=False).returncode, 0)
+        secret = host / "secrets/cloudflare-dns-api-token"
+        marker = host / "secrets/.bootstrap-cloudflare-dns-api-token"
+        self.assertTrue(marker.is_file())
+        self.assertFalse(secret.exists())
+        (self.root / "ansible/playbooks/test-labctl-secret.yaml").write_text(yaml.safe_dump(play))
+        self.run_play("test-labctl-secret.yaml")
+        self.run_play("test-labctl-secret.yaml")
+        self.assertEqual(secret.read_text(), "synthetic-token")
+        self.assertEqual(secret.stat().st_mode & 0o777, 0o600)
+        play[0]["tasks"][0]["ansible.builtin.set_fact"]["bootstrap_secrets"]["cloudflare_token"] = "rotated-token"  # noqa: S105 -- synthetic fixture
+        (self.root / "ansible/playbooks/test-labctl-secret.yaml").write_text(yaml.safe_dump(play))
+        self.run_play("test-labctl-secret.yaml")
+        self.assertEqual(secret.read_text(), "rotated-token")
+        marker.unlink()
+        secret.write_text("existing-private-value")
+        result = self.run_play("test-labctl-secret.yaml", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(secret.read_text(), "existing-private-value")
 
     def fixture_git(self, repository: Path, *arguments: str) -> str:
         result = subprocess.run(  # noqa: S603

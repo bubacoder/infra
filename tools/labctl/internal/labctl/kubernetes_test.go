@@ -72,6 +72,8 @@ type fakeKubernetes struct {
 	failOwnership bool
 	applyReplicas []any
 	afterCreate   func(kubeObject)
+	afterPatch    func(kubeObject, string)
+	failSecretGet bool
 }
 
 func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation) error {
@@ -114,7 +116,13 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	dry := slices.Contains(args, "--dry-run=server")
 	if args[0] == "create" || args[0] == "apply" {
 		i := slices.Index(args, "-f")
-		data, err := os.ReadFile(args[i+1])
+		var data []byte
+		var err error
+		if args[i+1] == "-" {
+			data, err = io.ReadAll(in.Stdin)
+		} else {
+			data, err = os.ReadFile(args[i+1])
+		}
 		if err != nil {
 			return err
 		}
@@ -129,6 +137,10 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	}
 	switch args[0] {
 	case "get":
+		if f.failSecretGet && args[1] == "Secret" {
+			f.failSecretGet = false
+			return errors.New("injected Secret GET failure")
+		}
 		namespace := ""
 		if i := slices.Index(args, "--namespace"); i >= 0 {
 			namespace = args[i+1]
@@ -136,6 +148,20 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 		for _, object := range f.objects {
 			r := reference(object)
 			if strings.EqualFold(r.resource(), args[1]) && r.Name == args[2] && r.Namespace == namespace {
+				// kubectl hides managedFields unless explicitly requested, even
+				// with JSON output. Keep fake ownership checks faithful to it.
+				if !slices.Contains(args, "--show-managed-fields") {
+					data, err := json.Marshal(object)
+					if err != nil {
+						return err
+					}
+					var visible kubeObject
+					if err := json.Unmarshal(data, &visible); err != nil {
+						return err
+					}
+					delete(visible.metadata(), "managedFields")
+					return json.NewEncoder(in.Stdout).Encode(visible)
+				}
 				return json.NewEncoder(in.Stdout).Encode(object)
 			}
 		}
@@ -145,6 +171,15 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 		existing := f.objects[r.key()]
 		if args[0] == "create" && existing != nil {
 			return errors.New("already exists")
+		}
+		if existing != nil && r.workload() {
+			spec, _ := call.object["spec"].(map[string]any)
+			strategy, _ := spec["strategy"].(map[string]any)
+			oldSpec, _ := existing["spec"].(map[string]any)
+			oldStrategy, _ := oldSpec["strategy"].(map[string]any)
+			if text(strategy, "type") == "Recreate" && oldStrategy["rollingUpdate"] != nil {
+				return errors.New("rollingUpdate forbidden for Recreate")
+			}
 		}
 		if dry {
 			if f.failDryRun && r.Kind == "Deployment" {
@@ -202,6 +237,10 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 		}
 		return err
 	case "patch":
+		namespace := ""
+		if i := slices.Index(args, "--namespace"); i >= 0 {
+			namespace = args[i+1]
+		}
 		i := slices.Index(args, "-p")
 		var patch []map[string]any
 		if err := json.Unmarshal([]byte(args[i+1]), &patch); err != nil {
@@ -209,10 +248,12 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 		}
 		for _, object := range f.objects {
 			r := reference(object)
-			if r.resource() == args[1] && r.Name == args[2] {
-				if len(patch) != 3 || patch[0]["value"] != text(object.metadata(), "uid") ||
+			if r.resource() == args[1] && r.Name == args[2] && r.Namespace == namespace {
+				if len(patch) != 3 || patch[0]["op"] != "test" || patch[0]["path"] != "/metadata/uid" ||
+					patch[1]["op"] != "test" || patch[1]["path"] != "/metadata/resourceVersion" ||
+					patch[2]["op"] != "replace" || patch[0]["value"] != text(object.metadata(), "uid") ||
 					patch[1]["value"] != text(object.metadata(), "resourceVersion") ||
-					(patch[2]["path"] != "/spec/replicas" && patch[2]["path"] != "/metadata/managedFields") {
+					(patch[2]["path"] != "/spec/replicas" && patch[2]["path"] != "/spec/strategy" && patch[2]["path"] != "/metadata/managedFields") {
 					return errors.New("unguarded scale")
 				}
 				if dry {
@@ -223,11 +264,20 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 						return errors.New("ownership precondition failed")
 					}
 					object.metadata()["managedFields"] = patch[2]["value"]
+				} else if patch[2]["path"] == "/spec/strategy" {
+					object["spec"].(map[string]any)["strategy"] = patch[2]["value"]
 				} else {
 					object["spec"].(map[string]any)["replicas"] = patch[2]["value"]
 				}
 				f.version++
 				object.metadata()["resourceVersion"] = fmt.Sprint(f.version)
+				if slices.Contains(args, "-o=json") {
+					err := json.NewEncoder(in.Stdout).Encode(object)
+					if f.afterPatch != nil {
+						f.afterPatch(object, patch[2]["path"].(string))
+					}
+					return err
+				}
 				return nil
 			}
 		}
@@ -341,6 +391,112 @@ func TestKubernetesUpDownUp(t *testing.T) {
 			(!slices.Contains(call.args, "--server-side") || !slices.Contains(call.args, "--field-manager=labctl")) {
 			t.Fatal("update must avoid implicit kubectl migration")
 		}
+	}
+}
+
+func TestKubernetesRecreateTransition(t *testing.T) {
+	c, f, o := kubeFixture(t)
+	invokeKube(t, c, f, o, "up")
+	deployment := f.objects["apps/v1/Deployment/tools-demo/demo"]
+	deployment["spec"].(map[string]any)["strategy"] = map[string]any{
+		"type": "RollingUpdate", "rollingUpdate": map[string]any{"maxSurge": "25%", "maxUnavailable": "25%"},
+	}
+	f.generated = strings.Replace(generatedFixture, "  replicas: 1\n", "  replicas: 1\n  strategy:\n    type: Recreate\n", 1)
+	invokeKube(t, c, f, o, "up")
+	current := f.objects["apps/v1/Deployment/tools-demo/demo"]
+	strategy := current["spec"].(map[string]any)["strategy"].(map[string]any)
+	if text(strategy, "type") != "Recreate" || strategy["rollingUpdate"] != nil {
+		t.Fatal("strategy transition did not remove rollingUpdate")
+	}
+	dry, writes := 0, 0
+	for _, call := range f.calls {
+		if call.executable == "kubectl" && slices.Contains(call.args, "/spec/strategy") {
+			t.Fatal("JSON patch is a single argument, not an unguarded path")
+		}
+		for _, arg := range call.args {
+			if strings.Contains(arg, `"/spec/strategy"`) {
+				if !strings.Contains(arg, `"/metadata/uid"`) || !strings.Contains(arg, `"/metadata/resourceVersion"`) {
+					t.Fatal("strategy patch lacks UID/RV preconditions")
+				}
+				if slices.Contains(call.args, "--dry-run=server") {
+					dry++
+				} else {
+					writes++
+				}
+			}
+		}
+	}
+	if dry != 1 || writes != 1 {
+		t.Fatalf("strategy patch counts: dry=%d writes=%d", dry, writes)
+	}
+	invokeKube(t, c, f, o, "up")
+}
+
+func TestRecreateTransitionRejectsReplacementAfterPatch(t *testing.T) {
+	c, f, o := kubeFixture(t)
+	invokeKube(t, c, f, o, "up")
+	deployment := f.objects["apps/v1/Deployment/tools-demo/demo"]
+	deployment["spec"].(map[string]any)["strategy"] = map[string]any{
+		"type": "RollingUpdate", "rollingUpdate": map[string]any{"maxSurge": "25%"},
+	}
+	f.generated = strings.Replace(generatedFixture, "  replicas: 1\n", "  replicas: 1\n  strategy:\n    type: Recreate\n", 1)
+	f.afterPatch = func(object kubeObject, path string) {
+		if path == "/spec/strategy" {
+			object.metadata()["uid"] = "replacement"
+			object.metadata()["resourceVersion"] = "replacement-version"
+		}
+	}
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", o); err == nil {
+		t.Fatal("accepted replacement after strategy patch")
+	}
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	if err != nil || strings.Contains(string(receipt), "replacement") {
+		t.Fatal("replacement identity recorded in receipt")
+	}
+}
+
+func TestFakeRejectsUnguardedPatch(t *testing.T) {
+	_, f, _ := kubeFixture(t)
+	target := filepath.Join(t.TempDir(), ".target-test")
+	if err := os.WriteFile(target, []byte(`{"name":"pinned"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	object := kubeObject{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{
+		"name": "demo", "namespace": "tools-demo", "uid": "uid", "resourceVersion": "1",
+	}, "spec": map[string]any{"strategy": map[string]any{"type": "RollingUpdate"}}}
+	f.objects[reference(object).key()] = object
+	for _, invalid := range []string{
+		`[{"op":"replace","path":"/metadata/uid","value":"uid"},{"op":"test","path":"/metadata/resourceVersion","value":"1"},{"op":"replace","path":"/spec/strategy","value":{"type":"Recreate"}}]`,
+		`[{"op":"test","path":"/metadata/name","value":"uid"},{"op":"test","path":"/metadata/resourceVersion","value":"1"},{"op":"replace","path":"/spec/strategy","value":{"type":"Recreate"}}]`,
+	} {
+		args := []string{"--kubeconfig", target, "--context", "explicit-context", "--request-timeout=30s",
+			"patch", "Deployment.apps", "demo", "--namespace", "tools-demo", "-p", invalid}
+		if err := f.Run(context.Background(), "kubectl", Invocation{Args: args, Stdout: io.Discard}); err == nil {
+			t.Fatal("fake accepted unguarded patch")
+		}
+	}
+}
+
+func TestRecreateTransitionRejectsForeignStrategyOwner(t *testing.T) {
+	c, f, o := kubeFixture(t)
+	invokeKube(t, c, f, o, "up")
+	deployment := f.objects["apps/v1/Deployment/tools-demo/demo"]
+	deployment["spec"].(map[string]any)["strategy"] = map[string]any{
+		"type": "RollingUpdate", "rollingUpdate": map[string]any{"maxSurge": "25%"},
+	}
+	fields := deployment.metadata()["managedFields"].([]any)
+	deployment.metadata()["managedFields"] = append(fields, map[string]any{
+		"manager": "foreign-controller", "apiVersion": "apps/v1",
+		"fieldsV1": map[string]any{"f:spec": map[string]any{"f:strategy": map[string]any{}}},
+	})
+	f.generated = strings.Replace(generatedFixture, "  replicas: 1\n", "  replicas: 1\n  strategy:\n    type: Recreate\n", 1)
+	err := c.KubernetesService(context.Background(), f, "up", "tools/demo", o)
+	if err == nil || !strings.Contains(err.Error(), "foreign field owner") {
+		t.Fatalf("foreign strategy owner was not rejected: %v", err)
+	}
+	strategy := deployment["spec"].(map[string]any)["strategy"].(map[string]any)
+	if text(strategy, "type") != "RollingUpdate" {
+		t.Fatal("foreign-owned strategy was modified")
 	}
 }
 
@@ -480,13 +636,7 @@ func TestKubernetesExistingNamespaceRetainedAndStackLock(t *testing.T) {
 // This uses the real converter against public synthetic inputs, while every
 // cluster operation remains fake. No Docker daemon or Kubernetes API is used.
 func TestKubernetesRealKonverter(t *testing.T) {
-	binary := os.Getenv("KONVERTER_BIN")
-	if binary == "" {
-		t.Skip("set an absolute KONVERTER_BIN to exercise the real converter")
-	}
-	if !filepath.IsAbs(binary) {
-		t.Fatal("KONVERTER_BIN must be absolute")
-	}
+	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
 	compose := filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml")
 	writeFile(t, compose, "name: demo\nservices:\n  demo:\n    image: example.invalid/demo:1\n    restart: always\n")
@@ -556,9 +706,8 @@ func TestKubernetesExplicitMigrationPreservesReplicas(t *testing.T) {
 	c, f, o := kubeFixture(t)
 	f.generated = strings.ReplaceAll(f.generated, "replicas: 1", "replicas: 3")
 	invokeKube(t, c, f, o, "up")
-	d := f.objects["apps/v1/Deployment/tools-demo/demo"]
-	// Exercise receipts created by the previously released implementation too.
-	d.metadata()["managedFields"].([]any)[0].(map[string]any)["manager"] = "kubectl-client-side-apply"
+	// Initial labctl-create ownership can be migrated without treating
+	// generic kubectl manager names as proof of ownership.
 	f.generated = strings.ReplaceAll(f.generated, "replicas: 3", "replicas: 5")
 	invokeKube(t, c, f, o, "up")
 	if !slices.Equal(f.applyReplicas, []any{float64(3)}) {
@@ -698,13 +847,7 @@ func TestKubernetesRejectsStructurallyIncompleteReceipts(t *testing.T) {
 }
 
 func TestKubernetesTrackedApplications(t *testing.T) {
-	binary := os.Getenv("KONVERTER_BIN")
-	if binary == "" {
-		t.Skip("set an absolute KONVERTER_BIN to test tracked application stacks")
-	}
-	if !filepath.IsAbs(binary) {
-		t.Fatal("KONVERTER_BIN must be absolute")
-	}
+	binary := realKonverterBinary(t)
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate repository fixtures")
@@ -786,6 +929,18 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 			}
 		})
 	}
+}
+
+func realKonverterBinary(t *testing.T) string {
+	t.Helper()
+	binary := os.Getenv("KONVERTER_BIN")
+	if binary == "" {
+		t.Skip("set an absolute KONVERTER_BIN to exercise real conversion")
+	}
+	if !filepath.IsAbs(binary) {
+		t.Fatal("KONVERTER_BIN must be absolute")
+	}
+	return binary
 }
 
 type realConversion struct {

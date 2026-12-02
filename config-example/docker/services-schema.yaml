@@ -1,52 +1,74 @@
-# YAML Schema definition for the Docker service configuration file
-
+# YAML schema for labctl's ordered, flat Docker services list.
 $schema: http://json-schema.org/draft-07/schema#
 title: Docker Service Configuration
-description: Configuration schema for Docker services in a homelab environment
+description: Explicit stack paths in deployment order
 type: object
-
+required: [services]
+additionalProperties: false
 properties:
+  version:
+    type: integer
+    enum: [1]
+  defaults:
+    $ref: '#/definitions/settings'
   services:
     type: array
-    description: Categories of Docker services
     items:
       type: object
-      additionalProperties:
-        type: array
-        description: List of services in a specific category
-        items:
-          type: object
-          required:
-            - name
-            - state
+      minProperties: 1
+      maxProperties: 1
+      patternProperties:
+        '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$':
+          type: [object, "null"]
+          additionalProperties: false
           properties:
-            name:
-              type: string
-              description: Name of the Docker service
             state:
               type: string
-              description: Current state of the service
-              enum:
-                - up
-                - down
+              default: up
+              enum: [up, down, pull, restart, recreate, config, logs]
             note:
               type: string
-              description: Optional note about the service
-
+              description: Optional operator note; not passed to Docker
+            environment:
+              $ref: '#/definitions/environment'
+            secrets:
+              $ref: '#/definitions/secrets'
+      additionalProperties: false
+definitions:
+  settings:
+    type: object
+    additionalProperties: false
+    properties:
+      environment:
+        $ref: '#/definitions/environment'
+      secrets:
+        $ref: '#/definitions/secrets'
+  environment:
+    type: object
+    propertyNames:
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    additionalProperties:
+      type: string
+  secrets:
+    type: object
+    propertyNames:
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    additionalProperties:
+      type: object
+      required: [file]
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          minLength: 1
 examples:
   - services:
-      - core:
-          - name: docker-socket-proxy
-            state: up
-          - name: crowdsec
-            state: up
-          - name: traefik
-            state: up
-          - name: homepage
-            state: up
-      - media/video:
-          - name: jellyfin
-            state: up
-            note: Storage on NAS
-
-additionalProperties: false
+      - core/docker-socket-proxy:
+          state: up
+      - core/traefik:
+          state: up
+      - core/homepage:
+          state: up
+      - media/video/jellyfin:
+          state: up
+          note: Storage on NAS

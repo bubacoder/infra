@@ -1,60 +1,86 @@
-"""Tests for update-example-env.py."""
+"""Tests for manifest-only example regeneration."""
 
-import importlib.util
+# ruff: noqa: PT009, S603
+
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-MODULE_PATH = Path(__file__).parent.parent / "scripts/update-example-env.py"
-SPEC = importlib.util.spec_from_file_location("update_example_env", MODULE_PATH)
-update_example_env = importlib.util.module_from_spec(SPEC)
-if SPEC.loader is None:
-    raise RuntimeError("Cannot load update-example-env.py")
-SPEC.loader.exec_module(update_example_env)
+import yaml
+
+ROOT = Path(__file__).parent.parent
+SCRIPT = ROOT / "scripts/update-example-env.py"
 
 
 class UpdateExampleEnvironmentTests(unittest.TestCase):
-    def test_preserves_secret_path_values(self) -> None:
-        line = "GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH=/home/admin/secret"
-        if update_example_env.mask_line(line) != line:
-            self.fail("SECRET_PATH value was masked")
-
-    def test_preserves_secret_path_before_other_matching_rules(self) -> None:
-        line = "service_ip_secret_path=/home/admin/secret"
-        if update_example_env.mask_line(line) != line:
-            self.fail("SECRET_PATH did not take precedence")
-
-    def test_masks_sensitive_values(self) -> None:
-        for name in ("API_KEY", "USERNAME", "PASSWORD", "TOKEN", "AUTHENTIK_SECRET"):
-            with self.subTest(name=name):
-                if update_example_env.mask_line(f"{name}=value") != f'{name}="use-some-very-secure-value-here"':
-                    self.fail(f"{name} was not masked")
-
-    def test_generalizes_known_values(self) -> None:
-        expected = {
-            "TIMEZONE=Europe/Budapest": "TIMEZONE=Etc/UTC",
-            "MYDOMAIN=home.example": "MYDOMAIN=example.com",
-            "ADMIN_EMAIL=admin@example.com": "ADMIN_EMAIL=root@localhost",
-        }
-        for source, result in expected.items():
-            with self.subTest(source=source):
-                if update_example_env.mask_line(source) != result:
-                    self.fail(f"{source} was not generalized")
-
-    def test_preserves_comments_blank_lines_and_regular_values(self) -> None:
-        for line in ("", "# A comment", "COMPOSE_PROJECT_NAME=infra"):
-            with self.subTest(line=line):
-                if update_example_env.mask_line(line) != line:
-                    self.fail(f"{line!r} was changed")
-
-    def test_masks_an_environment_file(self) -> None:
+    def test_sanitized_manifest_output(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            source = Path(temporary) / ".env"
-            source.write_text("API_TOKEN=secret\nGRAFANA_AUTHENTIK_CLIENT_SECRET_PATH=/home/admin/secret\nMYDOMAIN=home.example\n")
+            source = Path(temporary) / "services.yaml"
+            output = Path(temporary) / "example" / "services.yaml"
+            source.write_text("""\
+# private-host
+version: 1
+defaults:
+  environment:
+    PUBLIC_NAME: private-domain
+    API_TOKEN: private-token
+  secrets:
+    DATABASE_PASSWORD:
+      file: /private/path
+services:
+  - core/example:
+      state: up
+      note: private-note
+      environment:
+        HOST: private-host
+      secrets:
+        TOKEN:
+          file: ./private-token
+  - core/other:
+""")
+            subprocess.run([sys.executable, str(SCRIPT), str(source), str(output)], check=True)
+            text = output.read_text()
+            self.assertNotIn("private", text)
+            self.assertEqual(
+                yaml.safe_load(text),
+                {
+                    "version": 1,
+                    "defaults": {
+                        "environment": {"PUBLIC_NAME": "example-value", "API_TOKEN": "example-value"},
+                        "secrets": {"DATABASE_PASSWORD": {"file": "./secrets/example-secret"}},
+                    },
+                    "services": [
+                        {
+                            "core/example": {
+                                "state": "up",
+                                "environment": {"HOST": "example-value"},
+                                "secrets": {"TOKEN": {"file": "./secrets/example-secret"}},
+                            }
+                        },
+                        {"core/other": None},
+                    ],
+                },
+            )
 
-            expected = 'API_TOKEN="use-some-very-secure-value-here"\nGRAFANA_AUTHENTIK_CLIENT_SECRET_PATH=/home/admin/secret\nMYDOMAIN=example.com\n'
-            if update_example_env.mask_sensitive_variables(source) != expected:
-                self.fail("Environment file was not masked as expected")
+    def test_invalid_state_does_not_overwrite_output(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "services.yaml"
+            output = Path(temporary) / "example.yaml"
+            source.write_text("services:\n  - core/example:\n      state: private-value\n")
+            output.write_text("existing\n")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(output)], capture_output=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(output.read_text(), "existing\n")
+
+    def test_task_uses_manifest_not_dotenv(self) -> None:
+        task = yaml.safe_load((ROOT / "docker/Taskfile.docker.yaml").read_text())["tasks"]["update-example-env"]
+        self.assertNotIn("dotenv", task)
+        commands = "\n".join(task["cmds"])
+        self.assertIn("services.yaml", commands)
+        self.assertIn("services-schema.yaml", commands)
+        self.assertNotIn(".env", commands)
 
 
 if __name__ == "__main__":

@@ -16,15 +16,95 @@ For additional services to host, check [awesome-selfhosted](https://github.com/a
 In the `config/docker` subfolder multiple Docker hosts can be defined.
 
 Configuration files:
-- Common settings: `config/docker/.env`
-- Common service settings: `config/docker/.env.<service-name>`
-- Host settings: `config/docker/<hostname>/.env`
-- Host service settings: `config/docker/<hostname>/.env.<service-name>`
-- Configure which services to start (`state: up`) or stop (`state: down`): `config/docker/<hostname>/services.yaml`
+- Host settings and desired service states: `config/docker/<hostname>/services.yaml`
+- Owner-private credential files referenced by that manifest.
 
-The configuration files are not committed to the repository. See [Configure Docker
-environment files](../docs/manual-setup.md#configure-environment-files) for their
-loading order and back them up separately.
+The ordered list uses full stack paths:
+
+```yaml
+services:
+  - core/traefik:
+      state: up
+  - core/homepage:
+      state: up
+  - media/video/jellyfin:
+      state: down
+```
+
+Docker services files can also provide shared and per-stack Compose interpolation
+variables and file-backed credentials:
+
+```yaml
+version: 1
+defaults:
+  environment:
+    TIMEZONE: Europe/Budapest
+  secrets: {}
+services:
+  - tools/searxng:
+      state: up
+      environment:
+        MY_SETTING: "example"
+      secrets:
+        SEARXNG_SECRET:
+          file: secrets/searxng-signing-key
+```
+
+Per-stack values override shared values, including across `environment` and
+`secrets`. A variable cannot appear in both sections of the same scope.
+Environment values must be quoted strings. Values may reference other
+non-secret variables declared in the merged manifest using `${OTHER}`. References
+are resolved after per-stack overrides; missing variables, cycles, references to
+secrets and other forms such as `${OTHER:-default}` fail. Shell and legacy dotenv
+variables cannot be referenced from these YAML values.
+Secrets are read from owner-private files, relative to the services file, and
+passed to Compose as environment variables, not Docker Secrets. Do not put
+credential values under `environment`; variable names are not classified
+automatically. Docker and privileged host users can inspect container environment
+values. Labctl filters exact declared secret values from Docker output, but
+cannot recognize transformed or encoded values.
+
+Labctl does not load legacy dotenv files and disables Compose's implicit project
+`.env` using an explicit empty environment file. Manifest values override
+inherited shell values. Compose service `env_file` directives and non-labctl
+consumers remain separate; preserve their inputs until individually migrated.
+Check the Docker manifest offline with
+`scripts/labctl config validate --profile localhost`.
+This checks its structure without reading credential files or running Docker.
+
+For helper programs that require particular stack settings, `labctl config
+exec --config FILE --stack CATEGORY/NAME --name VAR -- COMMAND` resolves only
+the requested manifest variables and passes them in the child environment.
+Repeat `--name` as needed. Unrequested secret files are not read. The child
+inherits the invoking environment, and selected manifest values override it.
+Use `--defaults` instead of `--stack` for host-wide helpers that should not
+inherit a stack's overrides.
+Only run a trusted command: it can inspect or print the values, and privileged
+host users can inspect process environments. This does not migrate existing
+helper programs or change their current inputs.
+
+Migrate an old category/`name` list with
+`scripts/labctl config migrate --config FILE`. This is offline and retains a
+private backup; it does not start or stop services.
+
+Keep host configuration and credential files private and back them up separately.
+
+For labctl config commands, `--profile NAME` selects
+`config/docker/NAME/services.yaml`; `--config FILE` remains available for
+custom paths and cannot be combined with `--profile`. The profile selects
+configuration, not a Docker host: operations still use the local Docker target.
+Explicit profile-based applies do not alter the `localhost` symlink.
+Kubernetes config apply and migrate select `config/kubernetes/NAME/services.yaml`
+with `--backend kubernetes`. Apply still requires an explicit context and state
+directory.
+
+To inspect non-secret manifest values as a JSON object, use
+`scripts/labctl config env --config FILE --defaults` or select a declared
+stack with `--stack CATEGORY/NAME`. Repeat `--name VAR` to select specific
+variables; without it, all environment values in that scope are returned.
+This command never opens secret files and rejects requests for secret-backed
+names. It cannot detect credentials mistakenly stored under `environment`, so
+review the manifest before sharing its output.
 
 ## Services
 
@@ -47,7 +127,7 @@ commands use `config/docker/<hostname>/services.yaml`:
 | `task docker:pull-all` | Pull images for all registered services, including disabled ones |
 | `task docker:stop` | Bring down registered services |
 | `task docker:apply-update` | Update services, prune old unused images and show restart events |
-| `task docker:update-example-env` | Regenerate example environment/configuration files from the local host configuration |
+| `task docker:update-example-env` | Regenerate sanitized services and schema examples from the local host configuration |
 
 Updating the container image tags is automated with [Renovate](https://docs.renovatebot.com/).
 Check mutable image tags with `task docker:check-updates`.
@@ -81,8 +161,10 @@ rather than applying every configured service. Rendered Compose configuration ma
 contain credentials; do not print or share it without redaction.
 See the [labctl guide](../docs/labctl-design.md) for its Compose contract and
 opt-in Konverter-backed Kubernetes `up`/`down` commands. Kubernetes `down` scales
-workloads to zero and retains resources/data; host-wide service lists remain
-Compose-only.
+workloads to zero and retains resources/data. Kubernetes also supports an
+explicit [services configuration](../docs/labctl-design.md#kubernetes-services-configuration)
+with shared defaults and per-stack conversion settings; Docker's host-wide
+services file and environment behavior remain unchanged.
 
 ## Tips
 

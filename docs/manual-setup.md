@@ -214,46 +214,9 @@ task docker:init-local-config
 task docker:check-host
 ```
 
-The initializer creates a minimal Traefik and Homepage profile, including the
-shared, host, and mode-`0600` Traefik environment files. It refuses to
-overwrite an existing host configuration.
-
-### Configure Environment Files
-
-Docker Compose variables use four scopes. `labctl` loads each existing file
-in this order, so later files override earlier values:
-
-| File | Purpose |
-| --- | --- |
-| `config/docker/.env` | Common variables for every host and service |
-| `config/docker/<hostname>/.env` | Host-specific variables |
-| `config/docker/.env.<service-name>` | Common service-specific variables |
-| `config/docker/<hostname>/.env.<service-name>` | Host- and service-specific variables |
-
-For a shared configuration repository, seed `config/docker` on the admin
-environment from the examples before committing it to the private repository:
-
-```bash
-mkdir -p config/docker
-cp -a config-example/docker/. config/docker/
-```
-
-Replace all example values before deployment. Keep credentials only in ignored
-`config` files or the password vault, never in tracked files or commands. Back
-up the private configuration repository and use `task backup-config` for an
-offline copy stored securely.
-
-Example layout:
-
-```text
-config/docker
-├── .env
-├── .env.<service-name>
-└── <hostname>
-    ├── .env
-    ├── .env.<service-name>
-    └── services.yaml
-```
+The initializer creates a minimal Traefik and Homepage `services.yaml` and a
+private `secrets/` directory. It does not create credentials or overwrite an
+existing services file or secrets directory.
 
 ### Configure Core Services
 
@@ -261,26 +224,13 @@ The minimal local profile selects Traefik and Homepage. Add other services to
 `config/docker/<hostname>/services.yaml` only after completing their
 configuration and secret requirements.
 
-For a host using `test.example.com`, set these shared values in
-`config/docker/.env`:
-
-```dotenv
-MYDOMAIN=test.example.com
-ADMIN_EMAIL=<Let's Encrypt registration email>
-```
-
-Set these host-specific values in `config/docker/<hostname>/.env`:
-
-```dotenv
-DOCKER_VOLUMES=/srv/docker-volumes
-CROWDSEC_ENABLED=false
-```
-
-Set `CLOUDFLARE_DNS_API_TOKEN` in the host-and-service file
-`config/docker/<hostname>/.env.traefik`. It needs `Zone:Read` and `DNS:Edit`
-permissions for the zone containing `MYDOMAIN`. Keep `CROWDSEC_ENABLED=false`
-for a minimal local deployment. Set it to `true` only after deploying CrowdSec
-and generating `CROWDSEC_BOUNCER_API_KEY` in the same file.
+Set `MYDOMAIN`, `ADMIN_EMAIL` and `DOCKER_VOLUMES` under
+`defaults.environment` in that file. Privately create the referenced
+`secrets/cloudflare-dns-api-token` file with mode `0600`; it needs `Zone:Read`
+and `DNS:Edit` permissions for the zone containing `MYDOMAIN`. Keep credentials
+out of commands and tracked files. Keep `CROWDSEC_ENABLED: "false"` for the
+minimal deployment. Review [Docker configuration](../docker/README.md#configuration)
+for file-backed credentials and per-stack settings.
 
 Traefik obtains one certificate for `MYDOMAIN` and `*.MYDOMAIN`, which it uses
 for all configured HTTPS routes.

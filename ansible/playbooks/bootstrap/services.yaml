@@ -27,6 +27,49 @@
     dest: "{{ bootstrap_host_dir }}/.env.traefik"
     mode: '0600'
   no_log: true
+- name: Inspect the labctl secrets directory without following links
+  ansible.builtin.stat:
+    path: "{{ bootstrap_host_dir }}/secrets"
+    follow: false
+  register: bootstrap_labctl_secrets_directory
+- name: Refuse an unsafe labctl secrets directory
+  ansible.builtin.assert:
+    that:
+      - not bootstrap_labctl_secrets_directory.stat.exists or bootstrap_labctl_secrets_directory.stat.isdir
+    fail_msg: Preserve and investigate the existing labctl secrets path before continuing.
+- name: Create the private labctl secrets directory
+  ansible.builtin.file:
+    path: "{{ bootstrap_host_dir }}/secrets"
+    state: directory
+    mode: '0700'
+- name: Inspect the managed credential and its ownership marker
+  ansible.builtin.stat:
+    path: "{{ bootstrap_host_dir }}/secrets/{{ item }}"
+    follow: false
+  loop:
+    - cloudflare-dns-api-token
+    - .bootstrap-cloudflare-dns-api-token
+  register: bootstrap_labctl_secret_paths
+- name: Refuse to overwrite an unowned or unsafe credential
+  ansible.builtin.assert:
+    that:
+      - not bootstrap_labctl_secret_paths.results[0].stat.exists or (bootstrap_labctl_secret_paths.results[1].stat.exists and bootstrap_labctl_secret_paths.results[1].stat.isreg)
+      - not bootstrap_labctl_secret_paths.results[0].stat.exists or bootstrap_labctl_secret_paths.results[0].stat.isreg
+      - not bootstrap_labctl_secret_paths.results[1].stat.exists or bootstrap_labctl_secret_paths.results[1].stat.isreg
+      - not bootstrap_labctl_secret_paths.results[0].stat.exists or bootstrap_labctl_secret_paths.results[0].stat.uid == ansible_facts.user_uid
+      - not bootstrap_labctl_secret_paths.results[1].stat.exists or bootstrap_labctl_secret_paths.results[1].stat.uid == ansible_facts.user_uid
+    fail_msg: Preserve and investigate the existing labctl credential before continuing.
+- name: Record ownership of the labctl Cloudflare credential
+  ansible.builtin.copy:
+    content: "Managed by bootstrap\n"
+    dest: "{{ bootstrap_host_dir }}/secrets/.bootstrap-cloudflare-dns-api-token"
+    mode: '0600'
+- name: Render the labctl Cloudflare credential
+  ansible.builtin.copy:
+    content: "{{ hostvars.localhost.bootstrap_secrets.cloudflare_token }}"
+    dest: "{{ bootstrap_host_dir }}/secrets/cloudflare-dns-api-token"
+    mode: '0600'
+  no_log: true
 - name: Keep the service-management profile aligned with selected applications
   ansible.builtin.template:
     src: "{{ hostvars.localhost.bootstrap_root }}/ansible/templates/bootstrap/services.yaml.j2"
