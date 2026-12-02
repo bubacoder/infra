@@ -137,7 +137,7 @@ tests before linting and build steps.
 Terraform and Dockerfiles, plus secrets and infrastructure security. The exact
 hooks are defined in [`.pre-commit-config.yaml`](.pre-commit-config.yaml).
 
-Docker configuration, image updates and example `.env` generation are documented
+Docker configuration, image updates and example manifest generation are documented
 in [Docker services](docker/README.md). For operational utilities, see
 [Usage](docs/usage.md).
 

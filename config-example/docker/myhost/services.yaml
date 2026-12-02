@@ -1,5 +1,11 @@
 # Docker service configuration for myhost
 # yaml-language-server: $schema=../services-schema.yaml
+# For an AMD GPU override, configure host-specific numeric group IDs:
+# defaults:
+#   environment:
+#     GPU_COMPOSE_SUFFIX: "amdgpu"
+#     GPU_RENDER_GID: "REPLACE_WITH_RENDER_GID"
+#     GPU_VIDEO_GID: "REPLACE_WITH_VIDEO_GID"
 services:
   - core/docker-socket-proxy:
       state: up

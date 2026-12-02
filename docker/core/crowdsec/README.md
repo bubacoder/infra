@@ -52,9 +52,9 @@ the administrative source IP.
 ## Bouncer credential maintenance
 
 Use separate parent credentials for Traefik (`colony-traefik`) and the host
-firewall (`colony-firewall`). Traefik's key is stored privately in the host's
-Traefik environment file; keep the controller copy under ignored
-`config/docker/colony/traefik/crowdsec-bouncer-api-key` with mode `0600`.
+firewall (`colony-firewall`). Configure Traefik's key as a file-backed
+`CROWDSEC_BOUNCER_API_KEY` secret in its host services manifest. Keep the
+referenced file private, with mode `0600`, and include it in private backups.
 
 CrowdSec automatically creates `parent@IP` identities when a shared key is used
 from another address. These are not independent keys. In CrowdSec 1.8.1,

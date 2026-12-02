@@ -25,13 +25,15 @@ non-browser clients do not use browser OIDC.
 
 ## Setup
 
-Create `config/docker/<host>/calibre-web-automated/authentik-client-secret`
-with mode `0600`, set `CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID` in ignored
-`config/docker/<host>/.env.calibre-web-automated`, then create the Authentik
-application:
+Create `config/docker/<host>/secrets/calibre-web-automated/authentik-client-secret`
+with mode `0600`. Set `CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID` under
+`environment` for `media/ebook/calibre-web-automated` in the host's
+`config/docker/<host>/services.yaml`. The Authentik application definition reads
+the secret file directly. Then create the Authentik application, replacing
+`HOST` with the selected host profile (`localhost` for the local symlink):
 
 ```bash
-scripts/authentik-apps.py --application calibre-web-automated --apply
+scripts/authentik-apps.py --host HOST --application calibre-web-automated --apply
 ```
 
 In the CWA administrative UI, configure generic OAuth/OIDC with issuer

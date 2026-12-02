@@ -30,18 +30,21 @@ password login for recovery.
 
 ### Host Configuration
 
-Create `config/docker/<host>/immich/authentik-client-secret` with mode `0600`.
-Set these values in ignored `config/docker/<host>/.env.immich`:
+Create `config/docker/<host>/secrets/immich/authentik-client-secret` with mode `0600`.
+Set these non-secret values in the `environment` section of the
+`media/photo/immich` stack in `config/docker/<host>/services.yaml`:
 
-```dotenv
-IMMICH_AUTHENTIK_CLIENT_ID=immich
-IMMICH_AUTHENTIK_SIGNING_KEY=<asymmetric Authentik signing-key UUID>
+```yaml
+IMMICH_AUTHENTIK_CLIENT_ID: "immich"
+IMMICH_AUTHENTIK_SIGNING_KEY: "<asymmetric Authentik signing-key UUID>"
 ```
 
-Create the Authentik application:
+The Authentik application definition reads the secret file directly. Create the
+application, replacing `HOST` with the selected host profile (`localhost` for
+the local symlink):
 
 ```bash
-scripts/authentik-apps.py --application immich --apply
+scripts/authentik-apps.py --host HOST --application immich --apply
 ```
 
 ### Immich Settings

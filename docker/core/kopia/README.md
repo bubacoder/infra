@@ -53,10 +53,11 @@ Authentik ForwardAuth restricts browser access to the `admins` group. Kopia's
 repository password remains separate from browser authentication. The isolated
 `backup-kopia` network and Traefik are the only intended UI path.
 
-For explicit SSO onboarding, separate from ordinary container operations:
+For explicit SSO onboarding, separate from ordinary container operations,
+replace `HOST` with the selected host profile (`localhost` for the local symlink):
 
 ```bash
-scripts/authentik-apps.py --application kopia-b2 --apply
+scripts/authentik-apps.py --host HOST --application kopia-b2 --apply
 ```
 
 Keep the router middleware as `localaccess-authentik@file`, Traefik connected to

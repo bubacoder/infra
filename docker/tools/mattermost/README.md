@@ -63,17 +63,22 @@ GRANT ALL PRIVILEGES ON DATABASE mattermost TO mattermost;
 
 ### Environment Configuration
 
-Add the following variables to your
-`config/docker/<hostname>/.env.mattermost` file:
+Configure the `tools/mattermost` entry in
+`config/docker/<hostname>/services.yaml`:
 
-```bash
-### Mattermost configuration
-MATTERMOST_POSTGRES_USER="mattermost"
-MATTERMOST_POSTGRES_PASSWORD="your-secure-password-here"
-MATTERMOST_POSTGRES_DB="mattermost"
+```yaml
+environment:
+  MATTERMOST_POSTGRES_USER: "mattermost"
+  MATTERMOST_POSTGRES_DB: "mattermost"
+secrets:
+  MATTERMOST_POSTGRES_PASSWORD:
+    file: secrets/mattermost/postgres-password
 ```
 
-**Important**: Use the same password you set when creating the PostgreSQL user.
+Create the referenced file with mode `0600` and store the same password used
+for the PostgreSQL user. Because Compose inserts it directly into a connection
+URL, use a password consisting only of URL-unreserved characters
+(`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`). Never commit the credential.
 
 ### Deployment
 
@@ -178,7 +183,7 @@ Mattermost exposes metrics at `/metrics` endpoint. Add to your Prometheus config
 
 - Ensure PostgreSQL service is running: `docker ps | grep postgresql`
 - Check if database exists: `docker exec -it postgresql psql -U postgres -l`
-- Verify environment variables in `.env` file
+- Verify the stack's manifest settings and referenced private password file.
 
 #### Permission Denied Errors
 

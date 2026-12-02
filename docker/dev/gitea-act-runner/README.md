@@ -5,7 +5,9 @@ and Docker-in-Docker (DinD) for full isolation.
 
 Registration:
 1. Navigate to Gitea Admin → Actions → Runners → Create Runner
-2. Copy the registration token and set GITEA_RUNNER_REGISTRATION_TOKEN in the host .env file
+2. Save the registration token in an owner-private file and reference it as
+   `GITEA_RUNNER_REGISTRATION_TOKEN` under `secrets` for `dev/gitea-act-runner`
+   in `config/docker/<host>/services.yaml`.
 3. The runner auto-registers on first start using this token; the resulting .runner file
    persists in the /data volume and is used for all subsequent connections
 4. To re-register (e.g. after token rotation), stop the container, delete the
@@ -21,7 +23,7 @@ TODO: Join Traefik to the dev-act-runner network in docker/core/traefik/traefik.
 ## Deployment identity
 
 Manage this stack as `dev/gitea-act-runner`, using `gitea-act-runner.yaml` and
-`.env.gitea-act-runner` configuration files. Its Compose project is
+the host services manifest. Its Compose project is
 `gitea-act-runner`; its service and container remain `act-runner`. Retain
 `${DOCKER_VOLUMES}/act-runner` and the `dev-act-runner` network to preserve its
 registration and job environment.
