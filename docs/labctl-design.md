@@ -11,6 +11,28 @@ resulting, explicitly owned Kubernetes resources.
 This document defines the boundary between the two tools and their lifecycle
 and ownership contracts.
 
+## Live application deployments
+
+Use labctl as the normal entry point for supported live application deployments:
+`config apply` with a services manifest for Compose or Kubernetes, or the explicit
+single-stack operations described below. Offline Konverter conversion and read-only
+`kubectl` diagnostics remain available; they are not substitutes for labctl's
+Kubernetes ownership checks. Receipt-based ownership checks apply to the
+Kubernetes backend; Compose operations do not perform a labctl ownership check.
+
+Direct deployment is reserved for explicitly scoped, authorized PoCs whose
+requirements labctl does not yet support. Record the unsupported requirement
+and preserve their inputs, target identity and recovery evidence. Do not bypass
+ownership checks or fall back to direct apply when a supported labctl operation
+fails. Platform provisioning continues through its existing Terraform/Ansible
+workflows; this rule does not make labctl a cluster installer.
+
+Registration or conversion does not migrate data or adopt existing workloads.
+Moving a manual deployment into labctl requires a reviewed ownership-safe
+replacement, never an invented receipt or relabelling. Preserve the receipt
+directory across runs; a new empty directory is not a substitute for existing
+ownership state.
+
 ## Existing Compose contract
 
 A stack identifier has the form `category/name` or

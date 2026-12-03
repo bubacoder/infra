@@ -13,6 +13,9 @@ Docker Compose. Shared documentation is the source of truth for humans and agent
   original state; never discard recovery data or bypass a safety check to proceed.
 - Prefer existing tools and repository patterns; keep changes focused. Inspect
   task definitions before running build, cleanup or operational commands.
+- Use labctl for supported live application deployments. Direct deployment is
+  only for explicitly scoped PoCs unsupported by labctl; follow the
+  [deployment policy](docs/labctl-design.md#live-application-deployments).
 - Run relevant offline tests and pre-commit checks; report what was not verified.
 - Keep workflow details in the guides below, not here. Document the current
   solution, not session history or implementation-status notes.
@@ -27,6 +30,7 @@ Docker Compose. Shared documentation is the source of truth for humans and agent
 | Installation and teardown | [AWS](docs/bootstrap-aws.md), [Proxmox](docs/setup.md), [manual installation](docs/manual-setup.md) |
 | Bootstrap DNS and ownership | [Bootstrap DNS](docs/bootstrap-dns.md) |
 | Docker service operations and configuration | [Docker services](docker/README.md) |
+| Kubernetes application operations and ownership | [Labctl](docs/labctl-design.md) |
 | Adding services, Compose patterns and environment precedence | [Docker guidelines](docker/guidelines.md) |
 | Host configuration and inventories | [Ansible](ansible/README.md) |
 | VM provisioning | [Proxmox](vm/proxmox/README.md), [Ubuntu VM methods](vm/proxmox/ubuntu.md) |
