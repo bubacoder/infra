@@ -1,7 +1,7 @@
 name: adminer
 services:
   adminer:
-    image: adminer:6.3.0-standalone@sha256:3a07decd833c2375ea749aa8018250c1db4859a78bd55354f797bfb591733233
+    image: adminer:6.3.1-standalone@sha256:7fee0b5a0992f5641b47d4dc788468dbf044fd0487a57500b349f135dbd65886
     container_name: adminer
     restart: unless-stopped
     environment:

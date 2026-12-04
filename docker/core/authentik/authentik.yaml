@@ -1,7 +1,7 @@
 name: authentik
 services:
   postgresql:
-    image: postgres:16.15-alpine3.24@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: authentik-postgresql
     expose:
       - "5432"
@@ -27,7 +27,7 @@ services:
       traefik.enable: false
 
   server:
-    image: authentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: authentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: authentik-server
     restart: unless-stopped
     command: server
@@ -67,7 +67,7 @@ services:
       homepage.description: "Identity provider and SSO platform"
 
   worker:
-    image: authentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: authentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: authentik-worker
     restart: unless-stopped
     command: worker

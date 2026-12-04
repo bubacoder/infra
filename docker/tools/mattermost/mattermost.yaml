@@ -1,7 +1,7 @@
 name: mattermost
 services:
   mattermost:
-    image: mattermost/mattermost-team-edition:11.11.4@sha256:80314a833cfc8113bc0be508113cf7a8d91ad1a394a7a74866ac728b29d84762
+    image: mattermost/mattermost-team-edition:11.11.5@sha256:d12e6429a818e0ba4b5350364ab998a2d9786217a2d5808914c32aedbe79790a
     container_name: mattermost
     restart: unless-stopped
     security_opt:
