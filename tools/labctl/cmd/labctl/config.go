@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/labctl"
 )
@@ -12,6 +13,8 @@ import (
 func runConfig(ctx context.Context, controller *labctl.Controller, args []string, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "plan":
+			return runConfigPlan(ctx, controller, args[1:], stderr)
 		case "apply":
 			return runConfigApply(ctx, controller, args[1:], stderr)
 		case "migrate":
@@ -26,7 +29,7 @@ func runConfig(ctx context.Context, controller *labctl.Controller, args []string
 			return runConfigCompareSecret(controller.Root, args[1:], controller.Out, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "Error: expected config apply, config migrate, config validate, config exec, config env or config compare-secret")
+	fmt.Fprintln(stderr, "Error: expected config apply, config plan, config migrate, config validate, config exec, config env or config compare-secret")
 	return 2
 }
 
@@ -35,19 +38,31 @@ func runConfigValidate(controller *labctl.Controller, args []string, stderr io.W
 	flags.SetOutput(stderr)
 	var selector configSelector
 	selector.register(flags, true)
+	var requested string
+	flags.StringVar(&requested, "backend", "", "optional manifest backend assertion")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 2
 	}
-	filename, err := selector.resolve(controller.Root, "compose")
-	if err != nil {
+	if _, err := selector.resolve(controller.Root, requested); err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 2
 	}
-	if err := labctl.ValidateDockerConfig(filename); err != nil {
+	filename, backend, err := selector.resolveBackend(controller.Root, requested)
+	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1
 	}
-	fmt.Fprintln(controller.Out, "Docker services configuration is valid; Secret files not read")
+	validate := labctl.ValidateDockerConfig
+	label := "Docker"
+	if backend == "kubernetes" {
+		validate = labctl.ValidateKubernetesConfig
+		label = "Kubernetes"
+	}
+	if err := validate(filename); err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	fmt.Fprintf(controller.Out, "%s services configuration is valid; Secret files not read\n", label)
 	return 0
 }
 
@@ -57,15 +72,11 @@ func runConfigMigrate(controller *labctl.Controller, args []string, stderr io.Wr
 	var selector configSelector
 	selector.register(flags, true)
 	var backend string
-	flags.StringVar(&backend, "backend", "compose", "manifest backend: compose or kubernetes")
+	flags.StringVar(&backend, "backend", "", "optional manifest backend assertion")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 2
 	}
-	if backend != "compose" && backend != "kubernetes" {
-		fmt.Fprintln(stderr, "Error: --backend must be compose or kubernetes")
-		return 2
-	}
-	filename, err := selector.resolve(controller.Root, backend)
+	filename, _, err := selector.resolveBackend(controller.Root, backend)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 2
@@ -108,30 +119,47 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 		fmt.Fprintln(stderr, "Error:", err)
 		return 2
 	}
+	requested := ""
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "backend" {
+			requested = backend
+		}
+	})
 	if backend != "compose" && backend != "kubernetes" {
 		fmt.Fprintln(stderr, "Error: --backend must be compose or kubernetes")
 		return 2
 	}
-	invalid := false
-	flags.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "backend", "config", "c", "profile", "mode", "m":
-			return
+	if requested != "" || (selector.file == "" && selector.profile == "") {
+		if !validConfigApplyFlags(flags, backend, stderr) {
+			return 2
 		}
-		composeFlag := f.Name == "pull-before-start" || f.Name == "quiet"
-		targetFlag := f.Name == "kubeconfig" || f.Name == "context" ||
-			f.Name == "state-dir" || f.Name == "konverter"
-		if (backend == "compose" && !composeFlag) || (backend == "kubernetes" && !targetFlag) {
-			fmt.Fprintf(stderr, "Error: --%s is not supported for %s config apply; Kubernetes conversion settings belong in the services file\n", f.Name, backend)
-			invalid = true
+		if backend == "kubernetes" {
+			if selector.file == "" && selector.profile == "" {
+				fmt.Fprintln(stderr, "Error: Kubernetes config apply requires explicit --config or --profile")
+				return 1
+			}
+			if kubernetes.Context == "" || kubernetes.Kubeconfig == "" || kubernetes.StateDir == "" {
+				fmt.Fprintln(stderr, "Error: Kubernetes requires explicit --context, --kubeconfig and --state-dir")
+				return 1
+			}
 		}
-	})
-	if invalid {
+	}
+	if _, err := selector.resolve(controller.Root, requested); err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
 		return 2
 	}
-	config, err := selector.resolve(controller.Root, backend)
+	// No selector retains the local Docker-host manifest, but its declared
+	// backend is still authoritative. Target settings are never inferred.
+	if selector.file == "" && selector.profile == "" {
+		selector.file = filepath.Join(controller.DockerConfig, controller.Hostname, "services.yaml")
+	}
+	config, selected, err := selector.resolveBackend(controller.Root, requested)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	backend = selected
+	if !validConfigApplyFlags(flags, backend, stderr) {
 		return 2
 	}
 	if backend == "kubernetes" {
@@ -147,4 +175,22 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 		return 1
 	}
 	return 0
+}
+
+func validConfigApplyFlags(flags *flag.FlagSet, backend string, stderr io.Writer) bool {
+	invalid := false
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "backend", "config", "c", "profile", "mode", "m":
+			return
+		}
+		composeFlag := f.Name == "pull-before-start" || f.Name == "quiet"
+		targetFlag := f.Name == "kubeconfig" || f.Name == "context" ||
+			f.Name == "state-dir" || f.Name == "konverter"
+		if (backend == "compose" && !composeFlag) || (backend == "kubernetes" && !targetFlag) {
+			fmt.Fprintf(stderr, "Error: --%s is not supported for %s config apply; Kubernetes conversion settings belong in the services file\n", f.Name, backend)
+			invalid = true
+		}
+	})
+	return !invalid
 }

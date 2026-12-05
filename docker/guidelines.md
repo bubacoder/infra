@@ -277,6 +277,21 @@ scripts/labctl service restart ai/ollama
 scripts/labctl service pull media/video/jellyfin
 ```
 
+For an explicitly selected manifest, use `--profile NAME` or `--config FILE`:
+
+```bash
+scripts/labctl service restart tools/cyberchef --profile colony
+scripts/labctl service status tools/cyberchef --profile colony
+scripts/labctl config plan --profile colony --stack tools/cyberchef --mode restart
+```
+
+Only the selected registered stack's private inputs are resolved. Profile-based
+operations never apply other stacks or update the `localhost` link. The manifest
+selects Compose or Kubernetes; Kubernetes still requires explicit target and
+durable receipt-state arguments. `status` is read-only and is not a manifest
+`state` value. Offline `plan` is a review aid, not a deployment or live readiness
+check. See the [labctl routine operations guide](../docs/labctl-design.md#routine-single-stack-operations).
+
 ### Relocating Services
 
 Moving a service directory is a deployment change, not just a file operation:

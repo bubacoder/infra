@@ -46,8 +46,14 @@ Use the owning role's documented workflow.
 
 Application Compose stacks can separately use
 [labctl's Konverter-backed Kubernetes backend](../docs/labctl-design.md#kubernetes-backend)
-for explicit single-stack `up`/`down` operations. This does not manage or adopt
+for explicit single-stack `up`/`down` operations or ordered services manifests
+declaring `backend: kubernetes`. Manifest-based operations do not require a
+backend flag; target and ownership-state arguments remain explicit.
+This does not manage or adopt
 the Ansible-owned platform services above.
+The [routine operations guide](../docs/labctl-design.md#routine-single-stack-operations)
+also covers profile-aware single-stack commands, receipt-verified read-only status,
+and offline previews with opt-in conversion of generated resource identities.
 
 ## Related locations
 

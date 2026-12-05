@@ -66,7 +66,175 @@ The supported Compose operations are `pull`, `up`, `down`, `restart`,
 interpolating variables or resolving service environment files. The output
 can still contain values written directly in Compose files; treat it as sensitive.
 
-## Phase one: Go Compose implementation
+## Implementation and backend selection
+
+Services manifests can declare their backend at the top level:
+
+```yaml
+version: 1
+backend: compose # or kubernetes
+services:
+  - tools/cyberchef:
+      state: up
+```
+
+`config apply`, `config plan`, `config validate`, `config migrate` and
+profile/config-selected `service` commands read this field.
+Use `--config FILE` for an exact file. With `--profile NAME`, labctl searches
+`config/docker/NAME/services.yaml` and `config/kubernetes/NAME/services.yaml`.
+If both exist, it refuses the ambiguous selection: use an exact file or an
+explicit `--backend` to select the profile directory. A supplied `--backend`
+must agree with the file; it never overrides a declared backend.
+
+Legacy files without `backend` retain Compose behavior unless the operator
+explicitly selects `--backend kubernetes`. Directory names alone do not select
+the execution backend. New manifests should always declare it.
+Without a selector, `config apply` continues to use the local Docker-host
+manifest. Backend selection does not select or authorize a live target:
+Kubernetes still requires explicit target and durable state arguments.
+
+### Capability matrix
+
+| Capability | Compose | Kubernetes |
+| --- | --- | --- |
+| Configuration | `config/docker/<profile>/services.yaml` | `config/kubernetes/<profile>/services.yaml` |
+| Manifest operations | Ordered apply; operation override and optional pull-before-start | Ordered apply; `up`/`down` override only |
+| Single-stack operations | `pull`, `up`, `down`, `restart`, `recreate`, `config`, `logs` | `up`, `down`; manifest selects backend, or use explicit `--backend kubernetes` without a manifest |
+| Manifest `config validate` | Structure and non-secret variable references | Structure and bounded settings only |
+| Validation side effects | No credential reads or Docker calls | No input-file/credential reads, conversion, receipts or cluster calls |
+| `config env`, `exec`, `compare-secret` | Supported; Docker configuration only | Not supported |
+| `down` | Compose teardown | Scale verified Deployments to zero; retain other resources |
+| Ownership | Existing Compose contract; no labctl receipts | Durable receipts, target identity, resource UIDs and owner markers |
+| Readiness | No general application acceptance guarantee | Desired-state submission only; no rollout wait |
+| `service status` | Allowlisted container state/health observations; no labctl ownership | Verify receipt identities/ownership and observe Deployment replica counters |
+| `config plan` | Offline sources, selected operations and GPU override files | Offline settings/target metadata; opt-in conversion lists generated identity candidates |
+| Data migration/adoption | Not provided by registration | Not provided; no adoption or pruning |
+
+`config validate` does not prove that conversion, credentials, images, storage,
+networking or the application will work. Live acceptance is a separate gate.
+### Routine single-stack operations
+
+Select one registered stack without applying the rest of the profile:
+
+```sh
+scripts/labctl service restart tools/cyberchef --profile colony
+scripts/labctl service up tools/cyberchef --profile k3s \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s --konverter /absolute/path/to/konverter
+```
+
+`--config FILE` is an alternative to `--profile NAME`. The manifest selects the
+backend using the same rules as config commands. The requested operation overrides
+that entry's configured state for this invocation; it does not edit the manifest.
+An unregistered stack fails before Docker or cluster calls. Defaults and per-stack
+settings are merged as for manifest apply, but unrelated credential files and
+conversion inputs are not opened. These commands do not update the `localhost`
+symlink. Invalid manifest structure still fails even in an unrelated entry.
+
+For configured Kubernetes commands, conversion settings come only from the
+manifest. Extra `--converter-config`, `--env` and other conversion-policy flags
+are rejected, rather than silently mixing two sources. Target, state, binary and
+optional positive timeout arguments remain explicit. `down` needs neither a
+converter nor up-input files, but still requires the original durable receipts.
+Without a selector, the existing direct single-stack interface remains available;
+Kubernetes then needs its explicit backend and conversion flags.
+
+### Read-only status
+
+```sh
+scripts/labctl service status tools/cyberchef --profile colony
+scripts/labctl service status tools/cyberchef --profile k3s \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s --timeout 1m
+```
+
+Status makes bounded read-only CLI/API calls, never conversion, apply, scale,
+restart or adoption calls. Its JSON separates:
+
+- `configuredState`: the selected manifest's intent, not the last submitted action.
+- `submittedIntent: not-recorded`: existing receipts record identities, not an
+  operation history. Status does not invent a successful prior submission.
+- `ownership`: Compose is `not-tracked`; Kubernetes is `verified` only when every
+  recorded resource still matches its UID and ownership contract. Retained
+  namespaces are verified by UID, not claimed as labctl-owned.
+- Observed container state and health, or Deployment spec/current/updated/ready/
+  available replica counts and observed generation.
+- `applicationHealth: not-verified`: even a `rollout-ready` Deployment or healthy
+  container is not a protocol, routing, storage or application acceptance test.
+
+Kubernetes status requires an existing private state directory and receipt. It
+uses the same exclusive stack lock and private pinned-target snapshot, removing
+only those transient files on normal return. Receipts, catalog records, live
+resources and configured state are unchanged. Existing locks are never removed
+to proceed. Missing resources, unrecorded UIDs, foreign ownership, wrong cluster
+or unreadable objects return a failing exit status without adoption. Status may
+need read permission for every recorded kind, including Secrets; object contents
+and raw CLI diagnostics are not printed.
+
+Replica observations are `unknown` when controller/generation information is
+absent, `progressing` while stale or incomplete, `paused` when paused,
+`scaled-to-zero` for an observed zero-count spec, or `rollout-ready` when observed
+current-generation counts agree. Zero counters do not prove all terminating Pods
+are gone, particularly when termination counters are unavailable. Status is a
+point-in-time snapshot, not an atomic audit or persistent stopped-state check.
+
+Compose status invokes `compose ps --all --format json`, retaining only container
+name, original service, lifecycle state, reported health and exit code. It accepts
+JSON arrays and JSON Lines; command strings and raw diagnostics are withheld.
+An absent health report is labelled `not-reported`, not healthy. No containers is reported
+with `containerCount: 0`. Declared credential files are not opened: interpolation
+gets placeholders, and secret-dependent project identities fail rather than
+querying a guessed project. Explicit Compose `env_file` behavior remains separate
+and the trusted Docker CLI may read those inputs. The Docker target continues to
+follow the established invoking CLI environment, not the profile's name.
+
+Status exits zero when inspection/verification succeeded, even for an unhealthy
+container or an incomplete rollout. It is not a deployment health gate.
+
+### Offline deployment preview
+
+```sh
+scripts/labctl config plan --profile colony \
+  --stack tools/cyberchef --mode restart
+scripts/labctl config plan --profile k3s --stack tools/cyberchef \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s
+```
+
+The JSON preview lists stacks in manifest order, configured and requested
+operations, source files, selected target metadata and explicit conversion
+policies. Unset policies are marked as delegated to converter configuration/
+defaults, not guessed. It lists managed credential variable names and declared
+key retirements, never credential values, reference paths, environment values or
+rendered manifests. The Docker target is explicitly unresolved offline.
+`--stack` requires registration; `--mode` previews an operation override without
+editing the file. With neither, the complete configured sequence is shown.
+
+By default no Docker, Konverter or Kubernetes command runs, no credential files
+are opened and no receipts, target snapshots or state directories are created.
+Kubernetes target arguments are required for an unambiguous preview but their
+paths are not opened and the cluster is not contacted.
+
+To evaluate generated Kubernetes identity candidates for `up` entries, add
+`--convert --konverter /absolute/path/to/konverter`. Only the trusted converter
+runs, with the same bounded conversion inputs and explicit Secret references;
+labctl still does not read credential contents. Private conversion output is
+removed on return and raw converter output/errors are withheld. The report lists
+API version, kind, namespace and name only, including proposed managed Secrets.
+Down entries are never converted. Without conversion, `resourcesEvaluated` is
+false rather than implying an empty resource set.
+
+A preview is **not** an executable saved plan, live ownership/preflight check,
+exact mutation diff or authorization to deploy. It does not reconcile receipts,
+validate credential files, check retirement consumers or prove readiness.
+Existing owned Secrets may be retained beyond the generated candidate list.
+Compose source service keys are not resolved container/network/volume identities.
+Apply re-reads inputs and performs its existing safety checks; changing inputs
+after a preview does not bypass those checks.
+Reports still contain metadata such as paths, context names, resource names and
+UIDs. Keep them private. This is not a general credential scrubber: credentials
+mistakenly embedded in metadata or non-secret identity inputs cannot be reliably
+classified or redacted.
 
 The isolated Go module is `tools/labctl`, with `scripts/labctl` as the
 repository-root launcher. The launcher builds the binary when it is missing or
@@ -128,10 +296,126 @@ Responsibilities are intentionally separate:
 No Kubernetes context, namespace, environment file, converter configuration,
 or security setting may be inferred from the shell environment.
 
+### Kubernetes services configuration
+
+Start from the placeholder
+[services example](../config-example/kubernetes/k3s/services.yaml) and
+[structural schema](../config-example/kubernetes/services-schema.yaml).
+The example is not a ready-to-deploy profile: its converter configurations
+must be created and reviewed separately.
+
+```yaml
+version: 1
+backend: kubernetes
+defaults:
+  converterConfig: converter/platform.yaml
+  environment:
+    MYDOMAIN: "lab.invalid"
+services:
+  - tools/cyberchef:
+      state: up
+      converterConfig: converter/cyberchef.yaml
+```
+
+For a manifest at `config/kubernetes/k3s/services.yaml`:
+
+```sh
+scripts/labctl config validate --profile k3s
+scripts/labctl config apply --profile k3s \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/labctl/k3s \
+  --konverter /absolute/path/to/konverter
+```
+
+No backend flag is needed when the file declares `backend: kubernetes`.
+Target, state-directory and binary paths remain command arguments, not manifest
+settings. `--konverter` is needed when any selected operation is `up`.
+`--mode down` overrides all registered entries to stop; it is not uninstall.
+
+The manifest requires `version: 1` and a nonempty ordered list of unique stack
+paths. Each entry supports `state` (`up` by default, or `down`), an optional
+operator-only `note`, and the same settings available under `defaults`:
+
+| Setting | Merge and meaning |
+| --- | --- |
+| `converterConfig` | One path per scope; default config first, then stack config |
+| `clusterEnvPath`, `envOverlayPath`, `applicationLogging` | Nonempty per-stack value overrides the default path |
+| `loggingPolicy` | Explicit `reject` or `cluster`; no automatic relaxation |
+| `dependencyPolicy` | Explicit `reject` or `app-retry`; no automatic relaxation |
+| `environment` | String-valued interpolation inputs, merged by key; per-stack wins |
+| `secrets` | Private file references, merged by key; see managed secrets below |
+| `retireSecretKeys` | Map of original Compose service keys to key lists; per-service stack list replaces its default |
+
+Relative paths in these settings and secret references resolve beside the
+services manifest; relative paths *inside* converter configs keep Konverter's
+declaring-file rules. Kubernetes environment values are explicit converter inputs;
+Docker manifest `${OTHER}` expansion is not applied here. Keep credentials out
+of `environment` and `--env`.
+
+Conversion settings belong in the services file, not additional apply flags.
+The complete list and required up-inputs are checked before cluster operations.
+Stacks run in file order and stop on the first failure, reporting completed,
+failed and unstarted entries. Conversion and API writes are not a cross-stack
+transaction. Omitted stacks are neither stopped nor pruned. Preserve receipts
+after partial failure and investigate before retrying.
+
+### Managed secrets
+
+Kubernetes manifest `secrets` uses the same `{file: path}` input shape as Docker,
+but values are not passed to Konverter as interpolation inputs. Each declared
+variable must match an environment key on exactly one original Compose service.
+Ambiguous or unmatched consumers fail. Labctl supplies explicit converter
+references to a namespaced `<compose-service>-credentials` Secret and creates
+the Secret itself; arbitrary converter-generated Secrets remain forbidden.
+
+Use owner-private, current-user-owned regular credential files (`0400` or `0600`)
+without symlinked path components. Secret content is never included in receipts,
+catalog records or converter arguments. This is not a guarantee that an
+application or a privileged cluster user cannot expose it.
+
+Secrets participate in UID/ownership checks and are established before
+Deployments. Changed managed values update revision annotations used for workload
+rollouts; unchanged inputs retain their revision. `down` retains Secrets.
+Removing a declaration does not delete its existing Secret or keys.
+Explicit retirement uses original Compose service keys:
+
+```yaml
+retireSecretKeys:
+  server: [OLD_TOKEN]
+```
+
+Retirement requires reviewed consumer checks, including retained/historical
+workloads and PV references, and a completed Deployment rollout. Even retirement
+of the final key retains the owned Secret and receipt. Consumer checks are not
+atomic with concurrent controllers; coordinate changes. Existing foreign Secrets
+or UID-less creation records are not adopted to recover a failed operation.
+
+### Homepage catalog
+
+In addition to route-based Homepage discovery, labctl understands bounded
+Konverter-generated workload catalog descriptors. After successful application,
+it verifies the live descriptor and receipt UID before atomically publishing a
+private record under `<state-dir>/catalog/`. Records contain reviewed card and
+workload identity metadata, not arbitrary Homepage widgets or credentials.
+
+Generated catalog consumers are bound to a source digest and cluster identity.
+Labctl verifies the source records against receipts, current workload UIDs,
+ownership and live descriptors before mutation; changed or foreign sources fail
+closed. Producers and consumers must use the same durable target state directory.
+Publishing a catalog does not grant discovery RBAC, prove application readiness,
+or adopt workloads. Catalog files are ownership-related state, not hand-edited
+configuration; preserve them alongside receipts.
+
+The existing [Homepage acceptance](homepage-kubernetes-acceptance.md) documents
+synthetic route discovery, RBAC and asset checks. It is not evidence that every
+catalog consumer, widget or production migration has passed live acceptance.
+
 ### Commands
 
-Kubernetes is opt-in on `service up`, `service down`, and `config apply`.
-Kubernetes `config apply` uses an explicitly selected services manifest and target.
+Kubernetes is opt-in on `service up`, `service down`, `service status`, and
+`config apply`. A selected manifest declares the backend; direct commands
+without a manifest require `--backend kubernetes`.
+Kubernetes manifest operations use an explicitly selected services file and target.
 
 ```sh
 scripts/labctl service up tools/cyberchef \
@@ -155,7 +439,7 @@ with the selected cluster. Stack paths are anchored to the repository; explicit
 flag paths are relative to the caller's working directory, as for Compose's
 explicit config path.
 
-Both Kubernetes operations accept an optional positive `--timeout` duration
+Single-stack Kubernetes operations accept an optional positive `--timeout` duration
 such as `--timeout 5m`. The deadline covers the entire operation and cancels
 its subprocess when reached, allowing labctl to remove its lock and private
 target snapshot. A timeout does not roll back changes already sent to the
@@ -202,6 +486,7 @@ equivalent:
 | --- | --- | --- |
 | `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported |
 | `down` | Scale verified Deployments to zero | Supported; no conversion required |
+| `status` | Verify receipt and report observed Deployment state | Read-only; no conversion required |
 | `restart`, `recreate`, `config`, `logs`, `pull` | No implicit equivalent | Not supported |
 
 `down` retains Services, routes, configuration, network policies, namespaces,

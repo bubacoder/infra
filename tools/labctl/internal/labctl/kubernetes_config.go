@@ -38,6 +38,7 @@ type secretReference struct {
 }
 
 type kubernetesServicesConfig struct {
+	Backend  string                               `yaml:"backend"`
 	Version  int                                  `yaml:"version"`
 	Defaults kubernetesSettings                   `yaml:"defaults"`
 	Services []map[string]kubernetesServiceConfig `yaml:"services"`
@@ -228,6 +229,10 @@ func conversionInputsSpecified(o KubernetesOptions) bool {
 // invoking any converter or cluster command. Conversion/API errors remain
 // per-stack operations, not a cross-stack transaction.
 func (c *Controller) loadKubernetesConfig(filename, mode string, target KubernetesOptions) ([]kubernetesConfigEntry, error) {
+	return c.loadKubernetesConfigSelection(filename, mode, target, "")
+}
+
+func (c *Controller) loadKubernetesConfigSelection(filename, mode string, target KubernetesOptions, selectedStack string) ([]kubernetesConfigEntry, error) {
 	if filename == "" {
 		return nil, errors.New("Kubernetes config apply requires explicit --config")
 	}
@@ -244,21 +249,8 @@ func (c *Controller) loadKubernetesConfig(filename, mode string, target Kubernet
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filename)
+	config, err := loadKubernetesManifest(filename)
 	if err != nil {
-		return nil, fmt.Errorf("load Kubernetes services configuration: %w", err)
-	}
-	var config kubernetesServicesConfig
-	if err := decodeServicesYAML(data, &config); err != nil {
-		return nil, err
-	}
-	if config.Version != 1 || len(config.Services) == 0 {
-		return nil, errors.New("Kubernetes services configuration requires version: 1 and a nonempty services list")
-	}
-	if err := config.Defaults.validate(); err != nil {
-		return nil, fmt.Errorf("defaults: %w", err)
-	}
-	if err := validateStackEntries(config.Services); err != nil {
 		return nil, err
 	}
 	var entries []kubernetesConfigEntry
@@ -268,41 +260,17 @@ func (c *Controller) loadKubernetesConfig(filename, mode string, target Kubernet
 			if operation == "" {
 				operation = "up"
 			}
-			if operation != "up" && operation != "down" {
-				return nil, fmt.Errorf("%s: Kubernetes supports only up and down", stack)
-			}
-			if err := service.Settings.validate(); err != nil {
-				return nil, fmt.Errorf("%s: %w", stack, err)
+			// Validate the full structure, but never open unrelated inputs.
+			if selectedStack != "" && stack != selectedStack {
+				continue
 			}
 			if mode != "" {
 				operation = mode
 			}
 			options := resolveKubernetesSettings(filepath.Dir(filename), config.Defaults, service.Settings, target)
 			if operation == "up" {
-				expand := func(path string) (string, error) {
-					if path != "~" && !strings.HasPrefix(path, "~/") {
-						return path, nil
-					}
-					home, err := os.UserHomeDir()
-					if err != nil {
-						return "", fmt.Errorf("resolve conversion input home: %w", err)
-					}
-					if path == "~" {
-						return home, nil
-					}
-					return filepath.Join(home, strings.TrimPrefix(path, "~/")), nil
-				}
-				for i, path := range options.ConverterConfigs {
-					options.ConverterConfigs[i], err = expand(path)
-					if err != nil {
-						return nil, err
-					}
-				}
-				for _, path := range []*string{&options.ClusterEnvPath, &options.EnvOverlayPath, &options.ApplicationLogging} {
-					*path, err = expand(*path)
-					if err != nil {
-						return nil, err
-					}
+				if err := expandKubernetesInputPaths(&options); err != nil {
+					return nil, err
 				}
 				if options.Konverter == "" {
 					return nil, errors.New("Kubernetes up requires --konverter")
@@ -332,7 +300,83 @@ func (c *Controller) loadKubernetesConfig(filename, mode string, target Kubernet
 			entries = append(entries, kubernetesConfigEntry{stack: stack, operation: operation, options: options})
 		}
 	}
+	if selectedStack != "" && len(entries) == 0 {
+		return nil, errors.New("stack is not registered in selected services configuration")
+	}
 	return entries, nil
+}
+
+func expandKubernetesInputPaths(options *KubernetesOptions) error {
+	expand := func(path string) (string, error) {
+		if path != "~" && !strings.HasPrefix(path, "~/") {
+			return path, nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", errors.New("cannot resolve conversion input home")
+		}
+		if path == "~" {
+			return home, nil
+		}
+		return filepath.Join(home, strings.TrimPrefix(path, "~/")), nil
+	}
+	for i, path := range options.ConverterConfigs {
+		value, err := expand(path)
+		if err != nil {
+			return err
+		}
+		options.ConverterConfigs[i] = value
+	}
+	for _, path := range []*string{&options.ClusterEnvPath, &options.EnvOverlayPath, &options.ApplicationLogging} {
+		value, err := expand(*path)
+		if err != nil {
+			return err
+		}
+		*path = value
+	}
+	return nil
+}
+
+// ValidateKubernetesConfig checks structure only: no conversion inputs, secret
+// files, receipts or cluster are accessed.
+func ValidateKubernetesConfig(filename string) error {
+	_, err := loadKubernetesManifest(filename)
+	return err
+}
+
+func loadKubernetesManifest(filename string) (kubernetesServicesConfig, error) {
+	var config kubernetesServicesConfig
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return config, errors.New("cannot read Kubernetes services configuration")
+	}
+	if err := decodeServicesYAML(data, &config); err != nil {
+		return config, err
+	}
+	if err := validateConfigBackend(config.Backend, "kubernetes"); err != nil {
+		return config, err
+	}
+	if config.Version != 1 || len(config.Services) == 0 {
+		return config, errors.New("Kubernetes services configuration requires version: 1 and a nonempty services list")
+	}
+	if err := validateStackEntries(config.Services); err != nil {
+		return config, err
+	}
+	if err := config.Defaults.validate(); err != nil {
+		return config, err
+	}
+	for _, entry := range config.Services {
+		for stack, service := range entry {
+			state := strings.ToLower(service.State)
+			if state != "" && state != "up" && state != "down" {
+				return config, fmt.Errorf("%s: Kubernetes supports only up and down", stack)
+			}
+			if err := service.Settings.validate(); err != nil {
+				return config, err
+			}
+		}
+	}
+	return config, nil
 }
 
 func (c *Controller) validateKubernetesConfigInputs(stack string, options KubernetesOptions) error {

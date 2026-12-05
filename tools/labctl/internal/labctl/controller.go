@@ -14,6 +14,30 @@ func (c *Controller) Service(
 	operation, stack string,
 	options DockerOptions,
 ) error {
+	return c.dockerServiceConfig(ctx, operation, stack, "", false, options)
+}
+
+// ServiceConfig requires a registered stack and resolves only its private inputs.
+// It never applies other entries or changes the localhost link.
+func (c *Controller) ServiceConfig(ctx context.Context, commands Commands, backend, filename, operation, stack string, docker DockerOptions, kubernetes KubernetesOptions) error {
+	if _, _, err := splitStack(stack); err != nil {
+		return err
+	}
+	if backend == "kubernetes" {
+		entries, err := c.loadKubernetesConfigSelection(filename, operation, kubernetes, stack)
+		if err != nil {
+			return err
+		}
+		entry := entries[0]
+		return c.KubernetesService(ctx, commands, operation, stack, entry.options)
+	}
+	if backend != "compose" {
+		return errors.New("unknown services backend")
+	}
+	return c.dockerServiceConfig(ctx, operation, stack, filename, true, docker)
+}
+
+func (c *Controller) dockerServiceConfig(ctx context.Context, operation, stack, filename string, registered bool, options DockerOptions) error {
 	if !ValidOperation(operation) {
 		return fmt.Errorf("unknown operation %q", operation)
 	}
@@ -21,19 +45,32 @@ func (c *Controller) Service(
 	if err != nil {
 		return err
 	}
-	dir := c.hostConfigDir()
-	config, err := loadServicesConfig(filepath.Join(dir, "services.yaml"))
+	if filename == "" {
+		filename = filepath.Join(c.hostConfigDir(), "services.yaml")
+	}
+	dir := filepath.Dir(filename)
+	config, err := loadServicesConfig(filename)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%w; create the manifest using config-example/docker/myhost/services.yaml as a template", err)
 		}
 		return err
 	}
+	if registered {
+		if err := validateDockerConfig(config); err != nil {
+			return err
+		}
+	}
 	var settings dockerSettings
+	found := false
 	for _, entry := range config.Services {
 		if selected, ok := entry[stack]; ok {
 			settings = selected.Settings
+			found = true
 		}
+	}
+	if registered && !found {
+		return errors.New("stack is not registered in selected services configuration")
 	}
 	env, err := resolveDockerSettings(dir, config.Defaults, settings)
 	if err != nil {

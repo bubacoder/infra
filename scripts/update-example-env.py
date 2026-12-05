@@ -45,8 +45,10 @@ def example_services(content: str) -> str:
         source = yaml.safe_load(content)
     except yaml.YAMLError:
         raise ValueError("Invalid services YAML") from None
-    if not isinstance(source, dict) or not set(source) <= {"version", "defaults", "services"}:
+    if not isinstance(source, dict) or not set(source) <= {"version", "backend", "defaults", "services"}:
         raise ValueError("Unsupported services configuration")
+    if "backend" in source and source["backend"] != "compose":
+        raise ValueError("Docker example requires compose backend")
 
     def settings(value: object, *, stack: bool) -> dict:
         if value is None:
@@ -81,6 +83,8 @@ def example_services(content: str) -> str:
         return result
 
     result: dict = {}
+    if "backend" in source:
+        result["backend"] = "compose"
     if "version" in source:
         if type(source["version"]) is not int or source["version"] != 1:
             raise ValueError("Unsupported services version")

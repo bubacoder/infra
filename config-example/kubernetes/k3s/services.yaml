@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../services-schema.yaml
+# Placeholders only: create and review the referenced converter configs.
+version: 1
+backend: kubernetes
+defaults:
+  converterConfig: converter/platform.yaml
+  environment:
+    MYDOMAIN: "lab.invalid"
+    TIMEZONE: "Europe/Budapest"
+services:
+  - tools/cyberchef:
+      state: up
+      converterConfig: converter/cyberchef.yaml
+# Optional stack settings, only when reviewed:
+# applicationLogging: /absolute/path/to/docker/automation/mosquitto/logging.yaml
+# loggingPolicy: cluster
+# dependencyPolicy: app-retry
+# secrets:
+#   TOKEN:
+#     file: secrets/token
+# retireSecretKeys:
+#   original-compose-service: [TOKEN]

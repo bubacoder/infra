@@ -36,6 +36,7 @@ variables and file-backed credentials:
 
 ```yaml
 version: 1
+backend: compose
 defaults:
   environment:
     TIMEZONE: Europe/Budapest
@@ -89,14 +90,20 @@ private backup; it does not start or stop services.
 
 Keep host configuration and credential files private and back them up separately.
 
-For labctl config commands, `--profile NAME` selects
-`config/docker/NAME/services.yaml`; `--config FILE` remains available for
-custom paths and cannot be combined with `--profile`. The profile selects
+For `config apply`, `plan`, `validate`, `migrate` and profile-selected `service`
+commands, declare `backend: compose` or
+`backend: kubernetes` in the services file. `--profile NAME` selects the unique
+matching file under `config/docker/NAME/` or `config/kubernetes/NAME/`.
+If both exist, use `--config FILE` or disambiguate with `--backend`; an explicit
+backend cannot contradict the file. Legacy files without a backend default to
+Compose unless an explicit backend is supplied. Docker-only helpers (`config env`,
+`exec`, `compare-secret`) continue to select Docker profiles only.
+`--config FILE` remains available for custom paths and cannot be combined with
+`--profile`. The profile selects
 configuration, not a Docker host: operations still use the local Docker target.
 Explicit profile-based applies do not alter the `localhost` symlink.
-Kubernetes config apply and migrate select `config/kubernetes/NAME/services.yaml`
-with `--backend kubernetes`. Apply still requires an explicit context and state
-directory.
+Kubernetes apply no longer needs `--backend kubernetes` when declared in the file.
+It still requires explicit kubeconfig, context and durable state-directory flags.
 
 To inspect non-secret manifest values as a JSON object, use
 `scripts/labctl config env --config FILE --defaults` or select a declared
@@ -159,6 +166,12 @@ For a security emergency, explicitly review any exception to the waiting period.
 For a single service, use [`labctl`](guidelines.md#managing-individual-services-labctl)
 rather than applying every configured service. Rendered Compose configuration may
 contain credentials; do not print or share it without redaction.
+Use `service <operation> <stack> --profile NAME` (or `--config FILE`) to resolve
+only that registered stack's settings without applying other entries. `service
+status` reports read-only runtime observations; `config plan --profile NAME
+--stack <stack>` previews configuration offline without rendering credentials.
+See [routine operations](../docs/labctl-design.md#routine-single-stack-operations)
+for target requirements, preview limits and the distinction between state and health.
 See the [labctl guide](../docs/labctl-design.md) for its Compose contract and
 opt-in Konverter-backed Kubernetes `up`/`down` commands. Kubernetes `down` scales
 workloads to zero and retains resources/data. Kubernetes also supports an

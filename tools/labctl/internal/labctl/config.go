@@ -13,6 +13,7 @@ import (
 )
 
 type servicesConfig struct {
+	Backend  string                     `yaml:"backend"`
 	Version  int                        `yaml:"version"`
 	Defaults dockerSettings             `yaml:"defaults"`
 	Services []map[string]serviceConfig `yaml:"services"`
@@ -73,6 +74,9 @@ func loadServicesConfig(filename string) (servicesConfig, error) {
 	if err := decodeServicesYAML(content, &config); err != nil {
 		return servicesConfig{}, err
 	}
+	if err := validateConfigBackend(config.Backend, "compose"); err != nil {
+		return servicesConfig{}, err
+	}
 	if err := validateStackEntries(config.Services); err != nil {
 		return servicesConfig{}, err
 	}
@@ -105,6 +109,10 @@ func ValidateDockerConfig(filename string) error {
 	if err != nil {
 		return err
 	}
+	return validateDockerConfig(config)
+}
+
+func validateDockerConfig(config servicesConfig) error {
 	for _, entry := range config.Services {
 		for stack, service := range entry {
 			if service.State != "" && !ValidOperation(strings.ToLower(service.State)) {

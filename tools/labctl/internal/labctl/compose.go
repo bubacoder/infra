@@ -16,29 +16,12 @@ func (c *Controller) service(
 	options DockerOptions,
 	env map[string]string,
 ) error {
-	composeFile := filepath.Join(c.DockerStacks, category, service, service+".yaml")
-	if _, err := os.Stat(composeFile); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("Compose file not found: %s", composeFile)
-	} else if err != nil {
+	composeFiles, err := c.composeInputs(category, service, env, options.secretValues)
+	if err != nil {
 		return err
 	}
-
-	composeFiles := []string{composeFile}
-	suffix := env["GPU_COMPOSE_SUFFIX"]
-	if suffix != "" {
-		if containsDockerSecret(suffix, options.secretValues) {
-			return errors.New("GPU compose suffix must not contain a declared secret")
-		}
-		if filepath.Base(suffix) != suffix || suffix == "." || suffix == ".." {
-			return errors.New("invalid GPU compose suffix")
-		}
-		override := filepath.Join(filepath.Dir(composeFile), service+"-"+suffix+".yaml")
-		if _, err := os.Stat(override); err == nil {
-			fmt.Fprintf(c.Out, "  GPU override: %s\n", filepath.Base(override))
-			composeFiles = append(composeFiles, override)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if len(composeFiles) > 1 {
+		fmt.Fprintf(c.Out, "  GPU override: %s\n", filepath.Base(composeFiles[1]))
 	}
 
 	// Explicitly disable Compose's implicit project .env; application env_file
@@ -86,6 +69,33 @@ func (c *Controller) service(
 	default:
 		return fmt.Errorf("unknown operation %q", operation)
 	}
+}
+
+func (c *Controller) composeInputs(category, service string, env map[string]string, secrets []string) ([]string, error) {
+	composeFile := filepath.Join(c.DockerStacks, category, service, service+".yaml")
+	if _, err := os.Stat(composeFile); errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("Compose file not found: %s", composeFile)
+	} else if err != nil {
+		return nil, err
+	}
+
+	composeFiles := []string{composeFile}
+	suffix := env["GPU_COMPOSE_SUFFIX"]
+	if suffix != "" {
+		if containsDockerSecret(suffix, secrets) {
+			return nil, errors.New("GPU compose suffix must not contain a declared secret")
+		}
+		if filepath.Base(suffix) != suffix || suffix == "." || suffix == ".." {
+			return nil, errors.New("invalid GPU compose suffix")
+		}
+		override := filepath.Join(filepath.Dir(composeFile), service+"-"+suffix+".yaml")
+		if _, err := os.Stat(override); err == nil {
+			composeFiles = append(composeFiles, override)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return composeFiles, nil
 }
 
 func (c *Controller) pull(
