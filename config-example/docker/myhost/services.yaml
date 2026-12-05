@@ -6,6 +6,7 @@
 #     GPU_COMPOSE_SUFFIX: "amdgpu"
 #     GPU_RENDER_GID: "REPLACE_WITH_RENDER_GID"
 #     GPU_VIDEO_GID: "REPLACE_WITH_VIDEO_GID"
+backend: compose
 services:
   - core/docker-socket-proxy:
       state: up

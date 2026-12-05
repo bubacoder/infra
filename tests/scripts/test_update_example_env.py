@@ -22,6 +22,7 @@ class UpdateExampleEnvironmentTests(unittest.TestCase):
             source.write_text("""\
 # private-host
 version: 1
+backend: compose
 defaults:
   environment:
     PUBLIC_NAME: private-domain
@@ -47,6 +48,7 @@ services:
             self.assertEqual(
                 yaml.safe_load(text),
                 {
+                    "backend": "compose",
                     "version": 1,
                     "defaults": {
                         "environment": {"PUBLIC_NAME": "example-value", "API_TOKEN": "example-value", "TIMEZONE": "Etc/UTC"},
@@ -81,6 +83,8 @@ services:
             "services:\n  - core/example:\n      unexpected: private-value\n",
             "services:\n  - core/example:\n      secrets:\n        TOKEN:\n          file: /private/path\n          unexpected: private-value\n",
             "version: true\nservices: []\n",
+            "backend: kubernetes\nservices: []\n",
+            "backend: private-value\nservices: []\n",
             "services: [\n",
         ]
         with tempfile.TemporaryDirectory() as temporary:

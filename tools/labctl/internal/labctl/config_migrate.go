@@ -113,7 +113,10 @@ func flattenServicesYAML(data []byte) ([]byte, bool, error) {
 	}
 	// Validate the destination format, including duplicate stacks and settings.
 	var dockerConfig servicesConfig
-	if err := decodeServicesYAML(out.Bytes(), &dockerConfig); err == nil {
+	if err := decodeServicesYAML(out.Bytes(), &dockerConfig); err == nil && dockerConfig.Backend != "kubernetes" {
+		if err := validateConfigBackend(dockerConfig.Backend, ""); err != nil {
+			return nil, false, err
+		}
 		if dockerConfig.Version != 0 && dockerConfig.Version != 1 {
 			return nil, false, errors.New("unsupported Docker services version")
 		}
@@ -143,6 +146,9 @@ func flattenServicesYAML(data []byte) ([]byte, bool, error) {
 	} else {
 		var config kubernetesServicesConfig
 		if err := decodeServicesYAML(out.Bytes(), &config); err != nil {
+			return nil, false, err
+		}
+		if err := validateConfigBackend(config.Backend, "kubernetes"); err != nil {
 			return nil, false, err
 		}
 		if config.Version != 1 {

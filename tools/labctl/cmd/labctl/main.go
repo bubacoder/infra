@@ -53,16 +53,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func usage(writer io.Writer) {
 	fmt.Fprintln(writer, `Usage:
   labctl config apply [--config FILE|--profile NAME] [--mode OPERATION] [--pull-before-start]
+  labctl config plan (--config FILE|--profile NAME) [--stack CATEGORY/NAME] [--mode OPERATION] [--convert] [target options]
   labctl config migrate (--config FILE|--profile NAME) [--backend compose|kubernetes]
-  labctl config validate (--config FILE|--profile NAME)
+  labctl config validate (--config FILE|--profile NAME) [--backend compose|kubernetes]
   labctl config exec (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) --name VAR [--name VAR ...] -- COMMAND [ARG ...]
   labctl config env (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--name VAR ...]
   labctl config compare-secret (--config FILE|--profile NAME) --stack CATEGORY/NAME --name VAR --file FILE
-  labctl config apply --backend kubernetes (--config FILE|--profile NAME) --kubeconfig FILE --context NAME --state-dir DIR [--konverter BIN] [--mode up|down]
+  labctl config apply (--config FILE|--profile NAME) --kubeconfig FILE --context NAME --state-dir DIR [--konverter BIN] [--mode up|down]
   labctl service OPERATION CATEGORY/NAME [options]
+  labctl service OPERATION CATEGORY/NAME (--config FILE|--profile NAME) [target options]
+  labctl service status CATEGORY/NAME [--config FILE|--profile NAME] [target options]
   labctl service up CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR --konverter BIN [--converter-config FILE ...] [--timeout DURATION]
   labctl service down CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--timeout DURATION]
 
+Config commands read backend: compose|kubernetes from the services file.
+Legacy files default to Compose unless --backend is explicitly selected.
 Compose operations: pull, up, down, restart, recreate, config, logs
-Kubernetes operations: up, down (scale to zero; retain resources and data)`)
+Kubernetes operations: up, down (scale to zero; retain resources and data)
+Status is read-only and reports observations, not application acceptance.
+Config plan is offline; --convert invokes a trusted Konverter but never kubectl.`)
 }

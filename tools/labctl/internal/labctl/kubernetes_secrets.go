@@ -99,28 +99,8 @@ func (b *kubernetesBackend) addManagedSecrets(objects []kubeObject) ([]kubeObjec
 	}
 	// Ensure the intended managed keys are actually consumed, and never silently
 	// create an unrelated Secret because of a typo in the stack profile.
-	used := map[string]map[string]bool{}
-	for _, object := range objects {
-		for _, ref := range workloadSecretRefs(object) {
-			keys, owned := b.options.SecretFiles[ref[0]]
-			if !owned {
-				continue
-			}
-			if _, ok := keys[ref[1]]; !ok {
-				return nil, errors.New("workload references an undeclared managed Secret key")
-			}
-			if used[ref[0]] == nil {
-				used[ref[0]] = map[string]bool{}
-			}
-			used[ref[0]][ref[1]] = true
-		}
-	}
-	for name, keys := range b.options.SecretFiles {
-		for key := range keys {
-			if !used[name][key] {
-				return nil, errors.New("managed Secret key is not referenced by a workload")
-			}
-		}
+	if err := validateManagedSecretConsumers(objects, b.options.SecretFiles); err != nil {
+		return nil, err
 	}
 	// Namespace must exist first; Secrets must precede Deployments.
 	out := make([]kubeObject, 0, len(objects)+len(secretObjects))
@@ -132,6 +112,34 @@ func (b *kubernetesBackend) addManagedSecrets(objects []kubeObject) ([]kubeObjec
 		out = append(out, object)
 	}
 	return out, nil
+}
+
+// Consumer checks need names and keys only, never Secret values.
+func validateManagedSecretConsumers(objects []kubeObject, secretFiles map[string]map[string]string) error {
+	used := map[string]map[string]bool{}
+	for _, object := range objects {
+		for _, ref := range workloadSecretRefs(object) {
+			keys, owned := secretFiles[ref[0]]
+			if !owned {
+				continue
+			}
+			if _, ok := keys[ref[1]]; !ok {
+				return errors.New("workload references an undeclared managed Secret key")
+			}
+			if used[ref[0]] == nil {
+				used[ref[0]] = map[string]bool{}
+			}
+			used[ref[0]][ref[1]] = true
+		}
+	}
+	for name, keys := range secretFiles {
+		for key := range keys {
+			if !used[name][key] {
+				return errors.New("managed Secret key is not referenced by a workload")
+			}
+		}
+	}
+	return nil
 }
 
 // Retirement is destructive at the key level. Inspect all built-in Pod

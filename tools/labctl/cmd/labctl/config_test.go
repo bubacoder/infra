@@ -15,7 +15,7 @@ func TestConfigDispatchErrors(t *testing.T) {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			code := run(context.Background(), args, &stdout, &stderr)
-			if code != 2 || stdout.Len() != 0 || stderr.String() != "Error: expected config apply, config migrate, config validate, config exec, config env or config compare-secret\n" {
+			if code != 2 || stdout.Len() != 0 || stderr.String() != "Error: expected config apply, config plan, config migrate, config validate, config exec, config env or config compare-secret\n" {
 				t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 			}
 		})
