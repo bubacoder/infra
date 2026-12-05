@@ -17,7 +17,7 @@ func catalogConsumerFixture(digest, cluster string) string {
 }
 
 func TestCatalogConsumerSourceChecks(t *testing.T) {
-	for _, failure := range []string{"none", "missing", "missing-receipt", "record-alias", "receipt-alias", "uninstalling", "uid", "owner", "descriptor", "expressions", "digest", "cluster"} {
+	for _, failure := range []string{"none", "missing", "missing-receipt", "record-alias", "receipt-alias", "uninstalling", "empty-uninstalling", "uid", "owner", "descriptor", "expressions", "digest", "cluster"} {
 		t.Run(failure, func(t *testing.T) {
 			c, f, o := kubeFixture(t)
 			f.generated = catalogFixture()
@@ -29,7 +29,7 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 			if failure == "missing-receipt" {
 				os.Remove(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 			}
-			if failure == "uninstalling" {
+			if failure == "uninstalling" || failure == "empty-uninstalling" {
 				path := filepath.Join(o.StateDir, "receipts", "tools", "demo.json")
 				data, err := os.ReadFile(path)
 				if err != nil {
@@ -47,6 +47,17 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 				if err := os.WriteFile(path, data, 0600); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if failure == "empty-uninstalling" {
+				record.Entries = []catalogEntry{}
+				data, err := json.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(catalogPath(o), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				digest = publishedCatalogDigest(map[string]catalogRecord{})
 			}
 			if failure == "record-alias" || failure == "receipt-alias" {
 				path := catalogPath(o)
@@ -91,7 +102,7 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 			f.generated = catalogConsumerFixture(digest, cluster)
 			before := len(f.objects)
 			err := c.KubernetesService(context.Background(), f, "up", "core/homepage", o)
-			if failure == "none" {
+			if failure == "none" || failure == "empty-uninstalling" {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -131,6 +142,13 @@ func TestCatalogConsumerReadablePathValidation(t *testing.T) {
 			switch mode {
 			case "mismatch":
 				err = os.Rename(catalog, filepath.Join(filepath.Dir(catalog), "different.json"))
+				if err == nil {
+					var receiptData []byte
+					receiptData, err = os.ReadFile(receipt)
+					if err == nil {
+						err = os.WriteFile(filepath.Join(filepath.Dir(receipt), "different.json"), receiptData, 0600)
+					}
+				}
 			case "invalid-component":
 				err = os.Rename(filepath.Dir(catalog), filepath.Join(o.StateDir, "catalog", "invalid!"))
 			case "catalog-symlink":

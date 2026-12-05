@@ -9,12 +9,12 @@ import (
 )
 
 // This is a point-in-time check, not a lock against other cluster writers.
-func (b *kubernetesBackend) checkPVCConsumers(ctx context.Context, afterWorkloads bool) error {
+func (b *kubernetesBackend) checkPVCConsumers(ctx context.Context, afterWorkloads bool, pending map[string]kubeObject) error {
 	claims := map[string]bool{}
 	namespace := ""
 	deployments := map[string]resourceRecord{}
 	for _, r := range b.receipt.Resources {
-		if r.Kind == "PersistentVolumeClaim" {
+		if r.Kind == "PersistentVolumeClaim" && (pending == nil || pending[r.key()] != nil) {
 			claims[r.Name] = true
 			namespace = r.Namespace
 		}
@@ -83,7 +83,7 @@ func (b *kubernetesBackend) checkPVCConsumers(ctx context.Context, afterWorkload
 		}
 	}
 	for _, object := range list.Items {
-		uses, err := pvcReferences(object["spec"], claims)
+		uses, err := pvcReferences(object, claims)
 		if err != nil {
 			return err
 		}
@@ -114,49 +114,62 @@ func (b *kubernetesBackend) checkPVCConsumers(ctx context.Context, afterWorkload
 	return nil
 }
 
-func pvcReferences(value any, claims map[string]bool) (bool, error) {
-	found := false
-	switch x := value.(type) {
-	case map[string]any:
-		for key, child := range x {
-			switch key {
-			case "persistentVolumeClaim":
-				ref, ok := child.(map[string]any)
-				if !ok || text(ref, "claimName") == "" {
-					return false, errors.New("invalid PVC volume reference")
-				}
-				if claims[text(ref, "claimName")] {
-					found = true
-				}
-			case "ephemeral", "volumeClaimTemplates":
-				// Generated claim names require controller-specific reasoning.
-				if list, ok := child.([]any); child != nil && (!ok || len(list) != 0) {
-					return false, errors.New("cannot safely assess generated PVC consumer")
-				}
-			case "volumes":
-				volumes, ok := child.([]any)
-				if !ok {
-					return false, errors.New("invalid Pod volumes")
-				}
-				for _, volume := range volumes {
-					if _, ok := volume.(map[string]any); !ok {
-						return false, errors.New("invalid Pod volume")
-					}
-				}
+func pvcReferences(object kubeObject, claims map[string]bool) (bool, error) {
+	spec, ok := object["spec"].(map[string]any)
+	if !ok {
+		return false, errors.New("invalid PVC consumer spec")
+	}
+	if text(object, "kind") == "StatefulSet" {
+		if value, exists := spec["volumeClaimTemplates"]; exists {
+			templates, ok := value.([]any)
+			if !ok || len(templates) > 0 {
+				return false, errors.New("cannot safely assess generated PVC consumer")
 			}
-			nested, err := pvcReferences(child, claims)
-			if err != nil {
-				return false, err
-			}
-			found = found || nested
 		}
-	case []any:
-		for _, child := range x {
-			nested, err := pvcReferences(child, claims)
-			if err != nil {
-				return false, err
+	}
+	if text(object, "kind") == "CronJob" {
+		job, ok := spec["jobTemplate"].(map[string]any)
+		if !ok {
+			return false, errors.New("invalid CronJob template")
+		}
+		spec, ok = job["spec"].(map[string]any)
+		if !ok {
+			return false, errors.New("invalid CronJob spec")
+		}
+	}
+	if text(object, "kind") != "Pod" {
+		template, ok := spec["template"].(map[string]any)
+		if !ok {
+			return false, errors.New("invalid PVC consumer template")
+		}
+		spec, ok = template["spec"].(map[string]any)
+		if !ok {
+			return false, errors.New("invalid PVC consumer Pod spec")
+		}
+	}
+	raw, exists := spec["volumes"]
+	if !exists {
+		return false, nil
+	}
+	volumes, ok := raw.([]any)
+	if !ok {
+		return false, errors.New("invalid Pod volumes")
+	}
+	found := false
+	for _, rawVolume := range volumes {
+		volume, ok := rawVolume.(map[string]any)
+		if !ok {
+			return false, errors.New("invalid Pod volume")
+		}
+		if volume["ephemeral"] != nil {
+			return false, errors.New("cannot safely assess generated PVC consumer")
+		}
+		if value, exists := volume["persistentVolumeClaim"]; exists {
+			ref, ok := value.(map[string]any)
+			if !ok || text(ref, "claimName") == "" {
+				return false, errors.New("invalid PVC volume reference")
 			}
-			found = found || nested
+			found = found || claims[text(ref, "claimName")]
 		}
 	}
 	return found, nil

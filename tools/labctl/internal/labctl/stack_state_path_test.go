@@ -81,3 +81,25 @@ func TestReadableStackStatePathRejectsSymlinksAndNonDirectories(t *testing.T) {
 		t.Error("accepted file ancestor")
 	}
 }
+
+func TestReadableStackStatePathAllowsSymlinkAboveStateRoot(t *testing.T) {
+	dir := t.TempDir()
+	actual := filepath.Join(dir, "actual")
+	if err := os.MkdirAll(filepath.Join(actual, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "alias")
+	if err := os.Symlink(actual, alias); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(alias, "state", "receipts")
+	if _, err := readableStackStatePath(root, "tools/demo"); err != nil {
+		t.Fatalf("ancestor symlink rejected: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(actual, "state"), filepath.Join(dir, "state-link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readableStackStatePath(filepath.Join(dir, "state-link", "receipts"), "tools/demo"); err == nil {
+		t.Fatal("state root symlink accepted")
+	}
+}

@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func TestReinstallRejectsMissingRetainedStorage(t *testing.T) {
+	pvc := resourceRecord{APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: "demo", Name: "data", UID: "uid"}
+	retained := map[string]resourceRecord{pvc.key(): pvc}
+	if err := validateRetainedResources(nil, retained); err == nil {
+		t.Fatal("omitted retained PVC accepted")
+	}
+	object := kubeObject{"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+		"metadata": map[string]any{"namespace": "demo", "name": "data"}}
+	if err := validateRetainedResources([]kubeObject{object}, retained); err != nil {
+		t.Fatalf("included retained PVC rejected: %v", err)
+	}
+}
+
 func archiveFixture(t *testing.T) (*kubernetesBackend, *uninstallCommands, string) {
 	t.Helper()
 	dir := t.TempDir()

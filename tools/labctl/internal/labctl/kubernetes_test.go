@@ -74,6 +74,7 @@ type fakeKubernetes struct {
 	afterCreate   func(kubeObject)
 	afterPatch    func(kubeObject, string)
 	failSecretGet bool
+	failKindGet   string
 }
 
 func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation) error {
@@ -137,6 +138,10 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	}
 	switch args[0] {
 	case "get":
+		if f.failKindGet != "" && strings.EqualFold(args[1], f.failKindGet) {
+			f.failKindGet = ""
+			return errors.New("injected post-create GET failure")
+		}
 		if f.failSecretGet && args[1] == "Secret" {
 			f.failSecretGet = false
 			return errors.New("injected Secret GET failure")
@@ -284,6 +289,22 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 		return errors.New("workload missing")
 	}
 	return fmt.Errorf("unexpected kubectl command: %v", args)
+}
+
+func TestCreateUIDSurvivesFollowupGetFailure(t *testing.T) {
+	c, f, options := kubeFixture(t)
+	f.afterCreate = func(object kubeObject) {
+		if reference(object).Kind == "Service" {
+			f.afterCreate = nil
+			f.failKindGet = "Service"
+		}
+	}
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", options); err == nil {
+		t.Fatal("expected post-create GET failure")
+	}
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", options); err != nil {
+		t.Fatalf("retry failed after confirmed create: %v", err)
+	}
 }
 
 func kubeFixture(t *testing.T) (*Controller, *fakeKubernetes, KubernetesOptions) {

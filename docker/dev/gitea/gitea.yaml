@@ -44,7 +44,7 @@ services:
       homepage.name: Gitea
       homepage.icon: gitea.png
       homepage.href: https://gitea.${MYDOMAIN}/
-      homepage.description: "${GITEA_HOMEPAGE_DESCRIPTION:-[SSO] Self-hosted Git service}"
+      homepage.description: "Self-hosted Git service"
       konverter.rollout.strategy: recreate
 
 networks:

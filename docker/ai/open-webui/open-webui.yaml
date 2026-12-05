@@ -34,7 +34,7 @@ services:
 
       # OpenAI-compatible gateway (LiteLLM)
       ENABLE_OPENAI_API: "true"
-      OPENAI_API_BASE_URL: "${OPEN_WEBUI_LITELM_BASE_URL:-https://litellm.${MYDOMAIN}/v1}"
+      OPENAI_API_BASE_URL: "${OPEN_WEBUI_LITELLM_BASE_URL:-https://litellm.${MYDOMAIN}/v1}"
       OPENAI_API_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in the service environment file}
 
       # Web search using SearXNG

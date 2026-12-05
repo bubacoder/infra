@@ -40,8 +40,21 @@ func readableStackStatePath(root, stack string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(absolute, filepath.FromSlash(stack)+".json")
+	// Ancestors above the state directory may be symlinks, but neither the
+	// state directory itself nor anything inside it may be one.
+	stateRoot := filepath.Dir(absolute)
+	if info, err := os.Lstat(stateRoot); err != nil {
+		return "", err
+	} else if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return "", errors.New("state directory must be real")
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(stateRoot))
+	if err != nil {
+		return "", err
+	}
+	checkPath := filepath.Join(parent, filepath.Base(stateRoot), filepath.Base(absolute), filepath.FromSlash(stack)+".json")
 	current := string(filepath.Separator)
-	parts := strings.Split(strings.TrimPrefix(path, current), current)
+	parts := strings.Split(strings.TrimPrefix(checkPath, current), current)
 	missing := false
 	for i, part := range parts {
 		current = filepath.Join(current, part)

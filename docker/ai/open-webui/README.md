@@ -46,6 +46,11 @@ verify the effective endpoint before migration. The Docker host alias is retaine
 
 ## Authentik
 
+The Kubernetes profile intentionally omits the OIDC client settings. To use
+local password login, configure its login-form and OAuth flags explicitly in
+the Kubernetes services profile.
+Docker Compose retains the Authentik setup below.
+
 Open WebUI uses native OIDC for Authentik's `users` group. It redirects to
 Authentik by default while retaining password authentication for recovery; use
 `?form=1` on the login page to access the local form.

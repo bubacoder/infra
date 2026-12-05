@@ -20,6 +20,21 @@ type uninstallCommands struct {
 	consumerErr bool
 }
 
+func TestUninstallRejectsOverlongHistoryNameBeforeMutation(t *testing.T) {
+	dir := t.TempDir()
+	stack := strings.Repeat("a", 54) + "/" + strings.Repeat("b", 54)
+	f := &uninstallCommands{}
+	b := &kubernetesBackend{controller: &Controller{Out: io.Discard, Err: io.Discard}, commands: f,
+		options: KubernetesOptions{StateDir: dir},
+		receipt: stackReceipt{Version: 1, Stack: stack, Cluster: "cluster", Owner: "owner"}}
+	if err := b.uninstall(context.Background(), true, false); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Fatalf("overlong archive name accepted: %v", err)
+	}
+	if b.receipt.Uninstall != nil || len(f.paths) != 0 {
+		t.Fatal("uninstall mutated state before archive name validation")
+	}
+}
+
 func (f *uninstallCommands) Run(_ context.Context, _ string, in Invocation) error {
 	args := in.Args[5:]
 	switch args[0] {
@@ -130,20 +145,54 @@ func TestPVCConsumerOwnershipAndPostDelete(t *testing.T) {
 	f := &uninstallCommands{consumers: []kubeObject{rs, pod}}
 	b := &kubernetesBackend{controller: &Controller{Err: io.Discard}, commands: f,
 		receipt: stackReceipt{Stack: "tools/demo", Owner: "owner", Resources: []resourceRecord{deploy, pvc}}}
-	if err := b.checkPVCConsumers(context.Background(), false); err != nil {
+	if err := b.checkPVCConsumers(context.Background(), false, nil); err != nil {
 		t.Fatalf("owned chain rejected: %v", err)
 	}
-	if err := b.checkPVCConsumers(context.Background(), true); err == nil {
+	if err := b.checkPVCConsumers(context.Background(), true, nil); err == nil {
 		t.Fatal("remaining Pod accepted after workload deletion")
 	}
 	pod.metadata()["ownerReferences"] = owner("ReplicaSet", "rs", "foreign")
-	if err := b.checkPVCConsumers(context.Background(), false); err == nil {
+	if err := b.checkPVCConsumers(context.Background(), false, nil); err == nil {
 		t.Fatal("foreign owner accepted")
 	}
 	pod.metadata()["ownerReferences"] = owner("ReplicaSet", "rs", "rsuid")
 	pod["spec"] = map[string]any{}
-	if err := b.checkPVCConsumers(context.Background(), true); err == nil {
+	if err := b.checkPVCConsumers(context.Background(), true, nil); err == nil {
 		t.Fatal("dependent Pod without PVC reference accepted")
+	}
+}
+
+func TestPVCReferencesOnlyPodVolumeFields(t *testing.T) {
+	object := kubeObject{"kind": "Deployment", "spec": map[string]any{
+		"template": map[string]any{"spec": map[string]any{
+			"nodeSelector": map[string]any{"volumes": "enabled"},
+		}},
+	}}
+	if found, err := pvcReferences(object, map[string]bool{"data": true}); err != nil || found {
+		t.Fatalf("unrelated field treated as volume: found=%v err=%v", found, err)
+	}
+	podSpec := object["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+	podSpec["volumes"] = "invalid"
+	if _, err := pvcReferences(object, map[string]bool{"data": true}); err == nil {
+		t.Fatal("malformed pod volumes accepted")
+	}
+}
+
+func TestPVCConsumerScanExcludesAbsentClaims(t *testing.T) {
+	old := resourceRecord{APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: "demo", Name: "old", UID: "old-uid"}
+	pending := resourceRecord{APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: "demo", Name: "pending", UID: "pending-uid"}
+	pod := kubeObject{"apiVersion": "v1", "kind": "Pod", "metadata": map[string]any{"name": "other", "namespace": "demo", "uid": "pod"},
+		"spec": map[string]any{"volumes": []any{map[string]any{"persistentVolumeClaim": map[string]any{"claimName": "old"}}}}}
+	f := &uninstallCommands{consumers: []kubeObject{pod}}
+	b := &kubernetesBackend{controller: &Controller{Err: io.Discard}, commands: f,
+		receipt: stackReceipt{Resources: []resourceRecord{old, pending}}}
+	live := map[string]kubeObject{pending.key(): {}}
+	if err := b.checkPVCConsumers(context.Background(), false, live); err != nil {
+		t.Fatalf("already absent claim blocked retry: %v", err)
+	}
+	pod["spec"].(map[string]any)["volumes"] = []any{map[string]any{"persistentVolumeClaim": map[string]any{"claimName": "pending"}}}
+	if err := b.checkPVCConsumers(context.Background(), false, live); err == nil {
+		t.Fatal("foreign consumer of pending claim accepted")
 	}
 }
 
@@ -225,7 +274,7 @@ func TestUninstallRejectsUnjournaledAbsenceAndWithdrawsEmptyCatalog(t *testing.T
 	if _, err := os.Stat(b.catalogPath()); !os.IsNotExist(err) {
 		t.Fatal("empty catalog was not withdrawn")
 	}
-	names, _ := filepath.Glob(filepath.Join(dir, "catalog", "tools", ".withdrawn-*"))
+	names, _ := filepath.Glob(filepath.Join(dir, "catalog-history", "withdrawn-*"))
 	if len(names) != 1 {
 		t.Fatalf("catalog recovery evidence missing: %v", names)
 	}
@@ -317,7 +366,11 @@ func TestUninstallRejectsForeignAndUnsafeCatalog(t *testing.T) {
 	if err := os.WriteFile(b.catalogPath(), []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.uninstall(context.Background(), true, true); err == nil || b.receipt.Uninstalling {
-		t.Fatal("unsafe catalog was not rejected")
+	f.objects[r.key()] = kubeObject{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{
+		"name": "secret", "namespace": "demo", "uid": "expected", "resourceVersion": "1",
+		"annotations": map[string]any{stackAnnotation: "tools/demo"},
+	}}
+	if err := b.uninstall(context.Background(), true, true); err == nil || !strings.Contains(err.Error(), "catalog") || b.receipt.Uninstalling || len(f.bodies) != 0 {
+		t.Fatalf("unsafe catalog was not rejected before deletion: %v", err)
 	}
 }

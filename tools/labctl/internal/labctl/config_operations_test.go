@@ -230,6 +230,13 @@ func TestPlanDiagnosticFilteringIsBoundedAndFailClosed(t *testing.T) {
 	if n, err := diagnostic.Write([]byte(input)); err != nil || n != len(input) || diagnostic.Len() != 64*1024 {
 		t.Fatal("converter diagnostics were not capped")
 	}
+	var copied cappedDiagnostic
+	if _, err := io.Copy(&copied, io.LimitReader(strings.NewReader(input), int64(len(input)))); err != nil || copied.Len() != 64*1024 {
+		t.Fatal("copied converter diagnostics were not capped")
+	}
+	if _, err := io.WriteString(&copied, input); err != nil || copied.Len() != 64*1024 {
+		t.Fatal("string converter diagnostics were not capped")
+	}
 	for _, text := range []string{
 		"Error: openat synthetic-private.yaml: no such file or directory",
 		"Error: openat kubernetes.yaml: no such file or directory synthetic-private-value",

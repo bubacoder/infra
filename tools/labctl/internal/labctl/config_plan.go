@@ -203,16 +203,19 @@ func (c *Controller) planConversion(ctx context.Context, commands Commands, comp
 // Do not retain unbounded output from an external process or forward arbitrary
 // diagnostics: environment values and credentials may appear in those messages.
 type cappedDiagnostic struct {
-	bytes.Buffer
+	buffer bytes.Buffer
 }
+
+func (d *cappedDiagnostic) Len() int       { return d.buffer.Len() }
+func (d *cappedDiagnostic) String() string { return d.buffer.String() }
 
 func (d *cappedDiagnostic) Write(p []byte) (int, error) {
 	const maxBytes = 64 * 1024
 	if remaining := maxBytes - d.Len(); remaining > 0 {
 		if remaining < len(p) {
-			_, _ = d.Buffer.Write(p[:remaining])
+			_, _ = d.buffer.Write(p[:remaining])
 		} else {
-			_, _ = d.Buffer.Write(p)
+			_, _ = d.buffer.Write(p)
 		}
 	}
 	return len(p), nil

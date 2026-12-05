@@ -5,8 +5,26 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
+
+func TestSaveRejectsOversizedReceiptWithoutReplacingState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "receipt.json")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := &kubernetesBackend{options: KubernetesOptions{StateDir: dir}, stateFile: path,
+		receipt: stackReceipt{Stack: strings.Repeat("x", catalogRecordLimit)}}
+	if err := b.save(); err == nil {
+		t.Fatal("oversized receipt accepted")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "original" {
+		t.Fatal("oversized save changed existing recovery data")
+	}
+}
 
 func TestSyncStateAncestorsRetryPreservesRecoveryData(t *testing.T) {
 	root := t.TempDir()

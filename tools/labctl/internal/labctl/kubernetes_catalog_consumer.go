@@ -188,7 +188,7 @@ func (b *kubernetesBackend) verifyCatalogSources(ctx context.Context, objects []
 				strings.Join(append(append([]string{}, path...), strings.TrimSuffix(name, ".json")), "/") != record.Stack ||
 				receipt.Version != 1 || !validReceiptResources(receipt.Resources) || receipt.Stack != record.Stack ||
 				receipt.Owner != record.Owner || receipt.Cluster != record.Cluster ||
-				receipt.Uninstalling || receipt.Uninstall != nil {
+				(len(record.Entries) > 0 && (receipt.Uninstalling || receipt.Uninstall != nil)) {
 				return errors.New("catalog source is not bound to this cluster's receipt")
 			}
 			if _, exists := records[canonical]; exists {

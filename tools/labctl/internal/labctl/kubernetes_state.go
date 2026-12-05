@@ -199,6 +199,9 @@ func (b *kubernetesBackend) save() error {
 	if err != nil {
 		return err
 	}
+	if len(data)+1 > catalogRecordLimit {
+		return errors.New("receipt exceeds 1 MiB; preserve existing recovery state")
+	}
 	f, err := os.CreateTemp(filepath.Dir(b.stateFile), ".receipt-*")
 	if err != nil {
 		return err

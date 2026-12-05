@@ -52,6 +52,9 @@ func (c *Controller) KubernetesUninstall(ctx context.Context, commands Commands,
 }
 
 func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData bool) error {
+	if len([]byte(b.receipt.Stack)) > 108 {
+		return errors.New("stack name is too long for a safe uninstall archive")
+	}
 	if !validUninstallJournal(b.receipt) {
 		return errors.New("invalid uninstall journal; preserve receipt")
 	}
@@ -103,12 +106,19 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 		fmt.Fprintf(b.controller.Out, "Delete %s\n", r.key())
 	}
 	if deleteData {
-		if err := b.checkPVCConsumers(ctx, false); err != nil {
+		if err := b.checkPVCConsumers(ctx, false, live); err != nil {
 			return err
 		}
 	}
 	if !confirm {
 		return nil
+	}
+	// A previous save may have renamed the receipt but failed to sync its
+	// directory. Make loaded intent durable before issuing any deletion.
+	if b.receipt.Uninstall != nil {
+		if err := syncDirectory(filepath.Dir(b.stateFile)); err != nil {
+			return err
+		}
 	}
 	if b.receipt.Uninstall == nil {
 		selected := map[string]bool{}
@@ -139,7 +149,7 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 				continue
 			}
 			if r.Kind == "PersistentVolumeClaim" {
-				if err := b.checkPVCConsumers(ctx, true); err != nil {
+				if err := b.checkPVCConsumers(ctx, true, live); err != nil {
 					return err
 				}
 			}
@@ -151,6 +161,9 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 			}
 			if err := b.deleteOwned(ctx, r, object); err != nil {
 				return fmt.Errorf("uninstall incomplete; preserve receipt and retry: %w", err)
+			}
+			if r.Kind == "PersistentVolumeClaim" {
+				delete(live, r.key())
 			}
 		}
 		if workloads {
@@ -170,7 +183,7 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 				}
 			}
 			if deleteData {
-				if err := b.checkPVCConsumers(ctx, true); err != nil {
+				if err := b.checkPVCConsumers(ctx, true, live); err != nil {
 					return err
 				}
 			}
@@ -304,14 +317,33 @@ func (b *kubernetesBackend) withdrawEmptyCatalog(expected os.FileInfo) error {
 		if current != nil {
 			return errors.New("catalog appeared during uninstall; preserve receipt")
 		}
-		return nil
+		if err := syncDirectory(filepath.Dir(b.catalogPath())); err != nil {
+			return err
+		}
+		history := filepath.Join(b.options.StateDir, "catalog-history")
+		if _, err := os.Lstat(history); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if _, err := privateStatePath(b.options.StateDir, filepath.Join(history, "record"), false); err != nil {
+			return err
+		}
+		return syncDirectory(history)
 	}
 	if current == nil || !os.SameFile(expected, current) {
 		return errors.New("catalog changed during uninstall; preserve receipt")
 	}
 	// Rename atomically into a unique private recovery file, then verify the
 	// moved inode. Never unlink it: even a raced replacement remains evidence.
-	f, err := os.CreateTemp(filepath.Dir(b.catalogPath()), ".withdrawn-*")
+	history := filepath.Join(b.options.StateDir, "catalog-history")
+	if _, err := privateStatePath(b.options.StateDir, filepath.Join(history, "record"), true); err != nil {
+		return err
+	}
+	if err := syncDirectory(b.options.StateDir); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(history, "withdrawn-*")
 	if err != nil {
 		return err
 	}
@@ -327,9 +359,13 @@ func (b *kubernetesBackend) withdrawEmptyCatalog(expected os.FileInfo) error {
 		// Restore without overwriting a concurrently created publication.
 		_ = os.Link(dest, b.catalogPath())
 		_ = syncDirectory(filepath.Dir(dest))
+		_ = syncDirectory(filepath.Dir(b.catalogPath()))
 		return errors.New("catalog changed during withdrawal; preserve recovery files")
 	}
-	return syncDirectory(filepath.Dir(dest))
+	if err := syncDirectory(filepath.Dir(dest)); err != nil {
+		return err
+	}
+	return syncDirectory(filepath.Dir(b.catalogPath()))
 }
 
 func (b *kubernetesBackend) deleteOwned(ctx context.Context, r resourceRecord, object kubeObject) error {

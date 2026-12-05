@@ -126,8 +126,7 @@ Select one registered stack without applying the rest of the profile:
 ```sh
 scripts/labctl service restart tools/cyberchef --profile colony
 scripts/labctl service up tools/cyberchef --profile k3s \
-  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/profiles/k3s/state --konverter /absolute/path/to/konverter
+  --konverter /absolute/path/to/konverter
 ```
 
 `--config FILE` is an alternative to `--profile NAME`. The manifest selects the
@@ -341,8 +340,6 @@ For a manifest at `config/profiles/k3s/services.yaml`:
 ```sh
 scripts/labctl config validate --profile k3s
 scripts/labctl config apply --profile k3s \
-  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/profiles/k3s/state \
   --konverter /absolute/path/to/konverter
 ```
 
@@ -618,8 +615,9 @@ Pod termination. They do not wait for rollouts or prove storage/network health.
 `--state-dir` is created with mode `0700`; existing directories must also be
 private and not symlinks. Use one durable directory per target, such as the
 profile's `config/profiles/k3s/state`, under ignored `config/`, not a temporary
-directory. Pass the same explicit directory to every operation; a profile does
-not select it automatically. Receipt files are `0600` and atomically
+directory. A configured `kubernetes.stateDir` selects it for profile operations;
+otherwise pass the same directory explicitly. A supplied flag must match the
+configured directory. Receipt files are `0600` and atomically
 replaced. They contain stack identity, the `kube-system` namespace UID as cluster
 identity, a random owner token and exact resource identities/UIDs; they do not
 contain manifests, environment values, credentials or configuration contents.
@@ -652,8 +650,8 @@ Do not delete receipts to retry or to target a different cluster.
 Receipts use `receipts/<stack>.json` and catalog records use
 `catalog/<stack>.json`; nested stack categories become directories. Completed
 uninstall records remain in `history/`; withdrawn empty catalog records are
-preserved as hidden recovery files in `catalog/`. Back up the entire private
-state directory, including history and recovery files. Use current labctl and
+preserved in `catalog-history/`. Back up the entire private state directory,
+including history and recovery files. Use current labctl and
 Konverter binaries; the state format has no compatibility fallback.
 
 Secret key retirement retains the owned Secret and its receipt, including when

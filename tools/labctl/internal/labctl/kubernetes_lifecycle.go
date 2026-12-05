@@ -64,6 +64,11 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			return errors.New("generated resource set changed; pruning/adoption is unsupported")
 		}
 	} else {
+		if b.reinstall {
+			if err := validateRetainedResources(objects, b.retained); err != nil {
+				return err
+			}
+		}
 		for _, object := range objects {
 			b.receipt.Resources = append(b.receipt.Resources, reference(object))
 		}
@@ -221,7 +226,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			if err := b.writeObject(ctx, dir, object, current != nil, false); err != nil {
 				return err
 			}
-			if r.Kind == "Secret" && current == nil {
+			if current == nil {
 				if err := b.saveResourceUID(r, text(object.metadata(), "uid")); err != nil {
 					return err
 				}
@@ -261,6 +266,19 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 		return fmt.Errorf("desired state applied but catalog publication failed; retain receipt and retry: %w", err)
 	}
 	fmt.Fprintf(b.controller.Out, "Started %s (desired state applied; readiness not awaited)\n", b.receipt.Stack)
+	return nil
+}
+
+func validateRetainedResources(objects []kubeObject, retained map[string]resourceRecord) error {
+	generated := map[string]bool{}
+	for _, object := range objects {
+		generated[reference(object).key()] = true
+	}
+	for key, resource := range retained {
+		if resource.Kind != "Namespace" && !generated[key] {
+			return fmt.Errorf("%s retained resource absent from generated output; refusing to discard ownership", key)
+		}
+	}
 	return nil
 }
 
