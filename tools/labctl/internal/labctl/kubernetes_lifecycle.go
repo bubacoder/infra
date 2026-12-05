@@ -78,8 +78,23 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 		// A UID-less receipt only proves an intention to create, not that an
 		// existing object came from our create. A collision and a crash after a
 		// successful create are indistinguishable; neither permits adoption.
+		if b.reinstall {
+			prior, retained := b.retained[r.key()]
+			if retained {
+				if object == nil || prior.UID == "" {
+					return fmt.Errorf("%s retained identity unavailable; refusing replacement", r.key())
+				}
+				r.UID = prior.UID
+				b.receipt.Resources[i].UID = prior.UID
+			} else if object != nil {
+				return fmt.Errorf("%s exists without retained receipt identity; refusing adoption", r.key())
+			}
+		}
 		if r.Kind == "Secret" && r.UID == "" && object != nil {
 			return errors.New("Secret exists without a recorded UID; retain receipt and review identity")
+		}
+		if !b.fresh && r.Kind != "Namespace" && r.UID == "" && object != nil {
+			return fmt.Errorf("%s exists without a recorded UID; retain receipt and review identity", r.key())
 		}
 		if err := b.verify(r, object); err != nil {
 			return err

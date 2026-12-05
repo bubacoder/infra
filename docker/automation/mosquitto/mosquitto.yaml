@@ -22,6 +22,7 @@ services:
       traefik.http.routers.mosquitto.middlewares: localaccess@file
       traefik.http.services.mosquitto.loadbalancer.server.port: 9001
       homepage.group: Automation
+      konverter.rollout.strategy: recreate
       homepage.name: Eclipse Mosquitto
       homepage.icon: mosquitto.png
       homepage.href: https://mosquitto.${MYDOMAIN}/

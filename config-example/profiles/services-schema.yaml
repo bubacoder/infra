@@ -1,12 +1,142 @@
 $schema: http://json-schema.org/draft-07/schema#
 title: Labctl Service Profile
-description: Select the backend-specific profile schema.
+description: Ordered Compose or Kubernetes service configuration.
 oneOf:
-  - $ref: ../../config-example/profiles/compose-services-schema.yaml
-  - allOf:
-      - $ref: ../../config-example/profiles/kubernetes-services-schema.yaml
-      - type: object
-        required: [backend]
+  - $ref: '#/definitions/compose'
+  - $ref: '#/definitions/kubernetes'
+definitions:
+  compose:
+    type: object
+    required: [services]
+    additionalProperties: false
+    properties:
+      backend:
+        enum: [compose]
+      version:
+        enum: [1]
+      defaults:
+        $ref: '#/definitions/composeDefaults'
+      services:
+        type: array
+        items:
+          type: object
+          minProperties: 1
+          maxProperties: 1
+          patternProperties:
+            '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$':
+              $ref: '#/definitions/composeService'
+          additionalProperties: false
+  composeDefaults:
+    type: object
+    additionalProperties: false
+    properties:
+      environment:
+        $ref: '#/definitions/environment'
+      secrets:
+        $ref: '#/definitions/secrets'
+  composeService:
+    type: [object, "null"]
+    additionalProperties: false
+    properties:
+      state:
+        type: string
+        default: up
+        enum: [up, down, pull, restart, recreate, config, logs]
+      note:
+        type: string
+      environment:
+        $ref: '#/definitions/environment'
+      secrets:
+        $ref: '#/definitions/secrets'
+  kubernetes:
+    type: object
+    required: [version, backend, services]
+    additionalProperties: false
+    properties:
+      version:
+        const: 1
+      backend:
+        const: kubernetes
+      kubernetes:
+        type: object
+        required: [kubeconfig, context, stateDir]
+        additionalProperties: false
         properties:
-          backend:
-            const: kubernetes
+          kubeconfig:
+            type: string
+            minLength: 1
+          context:
+            type: string
+            minLength: 1
+          stateDir:
+            type: string
+            minLength: 1
+      defaults:
+        allOf:
+          - $ref: '#/definitions/kubernetesSettings'
+          - not:
+              anyOf:
+                - required: [state]
+                - required: [note]
+      services:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          minProperties: 1
+          maxProperties: 1
+          patternProperties:
+            '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+$':
+              $ref: '#/definitions/kubernetesSettings'
+          additionalProperties: false
+  kubernetesSettings:
+    type: object
+    additionalProperties: false
+    properties:
+      state:
+        enum: [up, down]
+      note:
+        type: string
+      converterConfig:
+        type: string
+      clusterEnvPath:
+        type: string
+      envOverlayPath:
+        type: string
+      applicationLogging:
+        type: string
+      loggingPolicy:
+        enum: [reject, cluster]
+      dependencyPolicy:
+        enum: [reject, app-retry]
+      environment:
+        $ref: '#/definitions/environment'
+      secrets:
+        $ref: '#/definitions/secrets'
+      retireSecretKeys:
+        type: object
+        additionalProperties:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            pattern: '^[-._a-zA-Z0-9]+$'
+  environment:
+    type: object
+    propertyNames:
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    additionalProperties:
+      type: string
+  secrets:
+    type: object
+    propertyNames:
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    additionalProperties:
+      type: object
+      required: [file]
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          minLength: 1

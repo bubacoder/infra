@@ -23,7 +23,7 @@ func runService(
 		return 2
 	}
 	operation, name := args[0], args[1]
-	if !labctl.ValidOperation(operation) && operation != "status" {
+	if !labctl.ValidOperation(operation) && operation != "status" && operation != "uninstall" {
 		fmt.Fprintf(stderr, "Error: unknown operation %q\n", operation)
 		return 2
 	}
@@ -33,8 +33,11 @@ func runService(
 	var backend string
 	var timeout time.Duration
 	var kubernetes labctl.KubernetesOptions
+	var confirmUninstall, deleteData bool
 	var selector configSelector
 	registerKubernetesFlags(flags, &backend, &kubernetes)
+	flags.BoolVar(&confirmUninstall, "confirm-uninstall", false, "confirm deletion of verified Kubernetes resources")
+	flags.BoolVar(&deleteData, "delete-data", false, "include owned persistent volume claims")
 	selector.register(flags, true)
 	flags.DurationVar(&timeout, "timeout", 0, "Kubernetes operation or Compose status timeout (for example 5m)")
 	flags.BoolVar(&options.PullBeforeStart, "pull-before-start", false,
@@ -82,11 +85,19 @@ func runService(
 		if f.Name == "timeout" {
 			timeoutProvided = true
 		}
+		if (f.Name == "confirm-uninstall" || f.Name == "delete-data") && operation != "uninstall" {
+			fmt.Fprintf(stderr, "Error: --%s is not supported for this operation\n", f.Name)
+			invalid = true
+			return
+		}
 		if f.Name == "backend" || f.Name == "config" || f.Name == "c" || f.Name == "profile" {
 			return
 		}
 		targetFlag := f.Name == "kubeconfig" || f.Name == "context" || f.Name == "state-dir" || f.Name == "timeout"
-		if (operation == "status" && !targetFlag) ||
+		if operation == "uninstall" && backend == "kubernetes" && (f.Name == "confirm-uninstall" || f.Name == "delete-data") {
+			return
+		}
+		if ((operation == "status" || operation == "uninstall") && !targetFlag) ||
 			(configured && backend == "kubernetes" && !targetFlag && f.Name != "konverter") {
 			fmt.Fprintf(stderr, "Error: --%s is not supported; configured conversion settings belong in the services file\n", f.Name)
 			invalid = true
@@ -101,6 +112,10 @@ func runService(
 		}
 	})
 	if invalid {
+		return 2
+	}
+	if operation == "uninstall" && backend != "kubernetes" {
+		fmt.Fprintln(stderr, "Error: uninstall is supported only for Kubernetes")
 		return 2
 	}
 	if timeoutProvided && timeout <= 0 {
@@ -123,6 +138,10 @@ func runService(
 		}
 		var err error
 		switch {
+		case operation == "uninstall" && configured:
+			err = controller.UninstallConfig(ctx, commandRunner{}, filename, name, kubernetes, confirmUninstall, deleteData)
+		case operation == "uninstall":
+			err = controller.KubernetesUninstall(ctx, commandRunner{}, name, kubernetes, confirmUninstall, deleteData)
 		case operation == "status" && configured:
 			err = controller.StatusConfig(ctx, commandRunner{}, filename, backend, name, kubernetes)
 		case operation == "status":

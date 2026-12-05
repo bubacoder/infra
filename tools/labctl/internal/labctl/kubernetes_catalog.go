@@ -3,7 +3,6 @@ package labctl
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,7 +206,7 @@ func catalogDescriptors(objects []kubeObject) ([]catalogEntry, error) {
 }
 
 func (b *kubernetesBackend) catalogPath() string {
-	return filepath.Join(b.options.StateDir, "catalog", hex.EncodeToString([]byte(b.receipt.Stack))+".json")
+	return filepath.Join(b.options.StateDir, "catalog", filepath.FromSlash(b.receipt.Stack)+".json")
 }
 
 // Refuse foreign or unsafe publication state before cluster writes, and recheck
@@ -215,6 +214,9 @@ func (b *kubernetesBackend) catalogPath() string {
 func (b *kubernetesBackend) checkCatalogDestination() (os.FileInfo, error) {
 	path := b.catalogPath()
 	directory := filepath.Dir(path)
+	if _, err := privateStatePath(b.options.StateDir, path, true); err != nil {
+		return nil, err
+	}
 	if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
 		return nil, err
 	}

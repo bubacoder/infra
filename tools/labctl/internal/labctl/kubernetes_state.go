@@ -12,11 +12,20 @@ import (
 )
 
 type stackReceipt struct {
-	Version   int              `json:"version"`
-	Stack     string           `json:"stack"`
-	Cluster   string           `json:"clusterUID"`
-	Owner     string           `json:"owner"`
-	Resources []resourceRecord `json:"resources"`
+	Version      int               `json:"version"`
+	Stack        string            `json:"stack"`
+	Cluster      string            `json:"clusterUID"`
+	Owner        string            `json:"owner"`
+	Resources    []resourceRecord  `json:"resources"`
+	Uninstalling bool              `json:"uninstalling,omitempty"`
+	Uninstall    *uninstallJournal `json:"uninstall,omitempty"`
+}
+
+type uninstallJournal struct {
+	DeleteData bool            `json:"deleteData"`
+	Selected   map[string]bool `json:"selected"`
+	Completed  bool            `json:"completed,omitempty"`
+	ArchiveID  string          `json:"archiveID,omitempty"`
 }
 
 // lockStack establishes private recovery state before any target or cluster read.
@@ -37,8 +46,11 @@ func (b *kubernetesBackend) lockStack(stack string) (string, error) {
 	}
 	// Encoding the stack avoids path traversal and separator collisions.
 	key := hex.EncodeToString([]byte(stack))
-	b.stateFile = filepath.Join(b.options.StateDir, key+".json")
-	lock := b.stateFile + ".lock"
+	lock := filepath.Join(b.options.StateDir, key+".json.lock")
+	b.stateFile, err = readableStackStatePath(filepath.Join(b.options.StateDir, "receipts"), stack)
+	if err != nil {
+		return "", err
+	}
 	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return "", fmt.Errorf("cannot lock stack state (retain and investigate any existing lock): %w", err)
@@ -129,11 +141,12 @@ func syncDirectory(path string) error {
 }
 
 func (b *kubernetesBackend) loadReceipt(operation, stack, cluster string) error {
-	data, err := os.ReadFile(b.stateFile)
+	data, err := readPrivateStateFile(b.options.StateDir, b.stateFile)
 	if err == nil {
-		if json.Unmarshal(data, &b.receipt) != nil || b.receipt.Version != 1 ||
+		if strictCatalogJSON(data, &b.receipt) != nil || b.receipt.Version != 1 ||
 			b.receipt.Stack != stack || b.receipt.Cluster != cluster ||
-			b.receipt.Owner == "" || !validReceiptResources(b.receipt.Resources) {
+			b.receipt.Owner == "" || !validReceiptResources(b.receipt.Resources) ||
+			!validUninstallJournal(b.receipt) {
 			return errors.New("invalid stack receipt or target cluster mismatch; preserve recovery state")
 		}
 	} else if errors.Is(err, os.ErrNotExist) && operation == "up" {
@@ -179,6 +192,9 @@ func validReceiptResources(resources []resourceRecord) bool {
 }
 
 func (b *kubernetesBackend) save() error {
+	if _, err := privateStatePath(b.options.StateDir, b.stateFile, true); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(b.receipt, "", "  ")
 	if err != nil {
 		return err

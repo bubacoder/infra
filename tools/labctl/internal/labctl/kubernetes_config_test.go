@@ -361,7 +361,7 @@ services:
   - tools/second:
       converterConfig: second.yaml
 `)
-	real := &realConversion{fake: commands.fake, binary: binary}
+	real := &realConversion{fake: commands, binary: binary}
 	for _, mode := range []string{"", "down", "up"} {
 		if err := c.ApplyKubernetesConfig(context.Background(), real, config, mode, o); err != nil {
 			t.Fatal(err)

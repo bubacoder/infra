@@ -31,6 +31,7 @@ services:
       homepage.icon: chatgpt.png
       homepage.href: https://qdrant.${MYDOMAIN}/dashboard/
       homepage.description: "Open-Source Vector Database"
+      konverter.rollout.strategy: recreate
 
 networks:
   proxy:

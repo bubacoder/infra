@@ -65,6 +65,7 @@ func (c *Controller) StatusConfig(ctx context.Context, commands Commands, filena
 	}
 	entry := entries[0]
 	if backend == "kubernetes" {
+		target.Kubeconfig, target.Context, target.StateDir = entry.kubernetes.Kubeconfig, entry.kubernetes.Context, entry.kubernetes.StateDir
 		status, err := c.kubernetesStatus(ctx, commands, stack, entry.state, target)
 		if outputErr := writeJSON(c.Out, status); outputErr != nil {
 			return outputErr

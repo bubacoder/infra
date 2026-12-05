@@ -54,7 +54,7 @@ func TestKubernetesAccessLifecycle(t *testing.T) {
 	c, f, o := kubeFixture(t)
 	f.generated = accessManifest()
 	invokeKube(t, c, f, o, "up")
-	paths, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
+	paths, _ := filepath.Glob(filepath.Join(o.StateDir, "receipts", "tools", "*.json"))
 	data, _ := os.ReadFile(paths[0])
 	var receipt stackReceipt
 	if json.Unmarshal(data, &receipt) != nil || !validReceiptResources(receipt.Resources) {

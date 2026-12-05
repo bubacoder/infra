@@ -65,7 +65,7 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 		}
 	}
 	var out, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "apply", "--backend", "kubernetes", "--profile", "k3s"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "requires explicit --context") {
+	if code := run(context.Background(), []string{"config", "apply", "--backend", "kubernetes", "--profile", "k3s"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "cannot read services configuration") {
 		t.Fatalf("Kubernetes safety: %d %s", code, stderr.String())
 	}
 }
