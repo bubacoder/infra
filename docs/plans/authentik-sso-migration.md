@@ -51,7 +51,7 @@ break callbacks and non-browser clients.
 `docker/core/authentik/config/apps.yaml` is the tracked, declarative source
 of Authentik application definitions. It contains non-secret provider settings,
 redirect URIs, and group bindings. Host-specific client secrets and API tokens
-remain in ignored `config/docker/<host>/` files.
+remain in ignored `config/profiles/<host>/` files.
 
 Use `scripts/authentik-apps.py` to preview Authentik resources and add `--apply`
 to create missing resources. The helper defaults to the local `localhost` host

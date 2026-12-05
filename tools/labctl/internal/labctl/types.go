@@ -45,7 +45,7 @@ type Controller struct {
 	Out          io.Writer
 	Err          io.Writer
 	DockerStacks string
-	DockerConfig string
+	ProfilesDir  string
 }
 
 func New(root, hostname string, docker Docker, out, errOut io.Writer) *Controller {
@@ -56,7 +56,7 @@ func New(root, hostname string, docker Docker, out, errOut io.Writer) *Controlle
 		Out:          out,
 		Err:          errOut,
 		DockerStacks: filepath.Join(root, "docker"),
-		DockerConfig: filepath.Join(root, "config", "docker"),
+		ProfilesDir:  filepath.Join(root, "config", "profiles"),
 	}
 }
 

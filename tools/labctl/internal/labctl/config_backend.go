@@ -47,6 +47,9 @@ func ConfigBackend(filename, requested string) (string, error) {
 	declared := ""
 	root := doc.Content[0]
 	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Tag == "!!merge" {
+			return "", errors.New("root YAML merge keys are not supported in services configuration")
+		}
 		if root.Content[i].Value == "backend" {
 			node := root.Content[i+1]
 			if node.Kind != yaml.ScalarNode || node.Tag != "!!str" || node.Value == "" {

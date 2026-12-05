@@ -11,7 +11,7 @@ import (
 
 func TestDockerManifestEnvironmentAndSecrets(t *testing.T) {
 	root := t.TempDir()
-	host := filepath.Join(root, "config", "docker", "host")
+	host := filepath.Join(root, "config", "profiles", "host")
 	writeFile(t, filepath.Join(root, "docker", "tools", "demo", "demo.yaml"), "services:\n  demo:\n    image: example.invalid/demo\n")
 	if err := os.MkdirAll(filepath.Join(host, "secrets"), 0700); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestDockerEnvironmentReferencesFailClosed(t *testing.T) {
 
 func TestDockerBatchSecretPreflight(t *testing.T) {
 	root := t.TempDir()
-	host := filepath.Join(root, "config", "docker", "host")
+	host := filepath.Join(root, "config", "profiles", "host")
 	writeFile(t, filepath.Join(host, "services.yaml"), `services:
   - tools/first: {}
   - tools/second:

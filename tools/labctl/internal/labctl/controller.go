@@ -52,12 +52,12 @@ func (c *Controller) dockerServiceConfig(ctx context.Context, operation, stack, 
 	config, err := loadServicesConfig(filename)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%w; create the manifest using config-example/docker/myhost/services.yaml as a template", err)
+			return fmt.Errorf("%w; create the manifest using config-example/profiles/myhost/services.yaml as a template", err)
 		}
 		return err
 	}
 	if registered {
-		if err := validateDockerConfig(config); err != nil {
+		if err := validateDockerStates(config); err != nil {
 			return err
 		}
 	}
@@ -131,8 +131,10 @@ func (c *Controller) ApplyConfig(
 		}
 	}
 	fmt.Fprintln(c.Out, "Init...")
-	if !options.SkipLocalhostLink {
-		c.createLocalhostLink(filepath.Dir(hostConfigDir))
+	if !options.SkipLocalhostLink && configFile == filepath.Join(c.hostConfigDir(), "services.yaml") {
+		if err := c.createLocalhostLink(c.ProfilesDir); err != nil {
+			return err
+		}
 	}
 	for _, plan := range plans {
 		categoryPath, serviceName, _ := splitStack(plan.stack)

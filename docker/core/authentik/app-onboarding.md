@@ -38,12 +38,13 @@ application-local users, or test application behavior. Existing Authentik
 resources are otherwise authoritative; review drift manually.
 
 The dedicated API token and OIDC client secrets stay under ignored
-`config/docker/<host>/` paths. Never put them in the manifest, command line,
+`config/profiles/<host>/` paths. Never put them in the manifest, command line,
 Compose labels, logs, or chat.
 
-The helper defaults to `config/docker/localhost`, which is a symlink to the
-local Docker host configuration. Pass `--host <name>` only when operating on a
-different configured host.
+The helper defaults to `config/profiles/localhost`, when that alias exists.
+Explicit `--config` or `--profile` applies do not create it. Pass
+`--host <profile>` when the alias is absent or another profile is intended,
+including for a profile on the local host.
 
 ## Native OIDC/OAuth2
 

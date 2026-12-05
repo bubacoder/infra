@@ -1,0 +1,12 @@
+$schema: http://json-schema.org/draft-07/schema#
+title: Labctl Service Profile
+description: Select the backend-specific profile schema.
+oneOf:
+  - $ref: ../../config-example/profiles/compose-services-schema.yaml
+  - allOf:
+      - $ref: ../../config-example/profiles/kubernetes-services-schema.yaml
+      - type: object
+        required: [backend]
+        properties:
+          backend:
+            const: kubernetes

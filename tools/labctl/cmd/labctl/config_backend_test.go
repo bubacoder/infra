@@ -12,21 +12,17 @@ import (
 func TestManifestBackendSelection(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LABCTL_ROOT", root)
-	for _, backend := range []string{"docker", "kubernetes"} {
-		dir := filepath.Join(root, "config", backend, "sample")
+	for _, backend := range []string{"compose", "kubernetes"} {
+		dir := filepath.Join(root, "config", "profiles", backend)
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		name := "compose"
-		if backend == "kubernetes" {
-			name = backend
-		}
-		manifest := "version: 1\nbackend: " + name + "\nservices:\n  - tools/demo: {}\n"
+		manifest := "version: 1\nbackend: " + backend + "\nservices:\n  - tools/demo: {}\n"
 		if err := os.WriteFile(filepath.Join(dir, "services.yaml"), []byte(manifest), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	kube := filepath.Join(root, "config", "kubernetes", "sample", "services.yaml")
+	kube := filepath.Join(root, "config", "profiles", "kubernetes", "services.yaml")
 	for _, test := range []struct {
 		args []string
 		code int
@@ -36,8 +32,9 @@ func TestManifestBackendSelection(t *testing.T) {
 		{[]string{"config", "apply", "--config", kube}, 1, "requires explicit --context"},
 		{[]string{"config", "apply", "--config", kube, "--backend", "compose"}, 1, "conflicts"},
 		{[]string{"config", "apply", "--config", kube, "--pull-before-start"}, 2, "not supported"},
-		{[]string{"config", "validate", "--profile", "sample"}, 1, "both backends"},
-		{[]string{"config", "validate", "--profile", "sample", "--backend", "kubernetes"}, 0, "Kubernetes services configuration is valid"},
+		{[]string{"config", "validate", "--profile", "compose"}, 0, "Docker services configuration is valid"},
+		{[]string{"config", "validate", "--profile", "kubernetes"}, 0, "Kubernetes services configuration is valid"},
+		{[]string{"config", "validate", "--profile", "kubernetes", "--backend", "compose"}, 1, "conflicts"},
 		{[]string{"config", "migrate", "--config", kube}, 0, "already uses the flat format"},
 	} {
 		var out, stderr bytes.Buffer
@@ -47,7 +44,7 @@ func TestManifestBackendSelection(t *testing.T) {
 		}
 	}
 	// With only one matching profile, no backend argument is required.
-	unique := filepath.Join(root, "config", "kubernetes", "unique")
+	unique := filepath.Join(root, "config", "profiles", "unique")
 	if err := os.MkdirAll(unique, 0700); err != nil {
 		t.Fatal(err)
 	}

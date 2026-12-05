@@ -64,7 +64,7 @@ GRANT ALL PRIVILEGES ON DATABASE mattermost TO mattermost;
 ### Environment Configuration
 
 Configure the `tools/mattermost` entry in
-`config/docker/<hostname>/services.yaml`:
+`config/profiles/<hostname>/services.yaml`:
 
 ```yaml
 environment:

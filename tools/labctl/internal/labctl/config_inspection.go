@@ -31,7 +31,7 @@ func inspectionEntries(filename, backend, selected string, target KubernetesOpti
 		if err != nil {
 			return nil, err
 		}
-		if err := validateDockerConfig(config); err != nil {
+		if err := validateDockerStates(config); err != nil {
 			return nil, err
 		}
 		for _, item := range config.Services {

@@ -253,7 +253,7 @@ class BackupConfigTests(BackupTestCase):
         self.assertNotIn("--config", run.call_args.args[0])
 
     def test_homeassistant_selection_uses_effective_manifest_state(self) -> None:
-        manifest = self.root / "config/docker/test/services.yaml"
+        manifest = self.root / "config/profiles/test/services.yaml"
         manifest.parent.mkdir(parents=True)
         cases = [
             ("services: []\n", False),
@@ -274,7 +274,7 @@ class BackupConfigTests(BackupTestCase):
                     manifest.write_text(content)
                     with self.subTest(content=content, existing_export=existing_export):
                         self.assertEqual("automation/homeassistant" in config.configured_services("test", self.export_root), expected)
-            self.assertEqual(run.call_args.args[0][-2:], ["--profile", "test"])
+            self.assertEqual(run.call_args.args[0][-4:], ["--profile", "test", "--backend", "compose"])
 
     def test_invalid_or_unreadable_manifest_fails_closed_without_private_details(self) -> None:
         with (

@@ -99,7 +99,7 @@ def write_properties(container: str, content: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Plan or apply Guacamole native OIDC configuration.")
-    parser.add_argument("--host", required=True, help="Host directory name beneath config/docker")
+    parser.add_argument("--host", required=True, help="Compose profile name beneath config/profiles")
     parser.add_argument("--container", default="guacamole", help="Guacamole container name")
     parser.add_argument("--apply", action="store_true", help="Write the declared OIDC properties")
     parser.add_argument("--labctl-resolved", action="store_true", help=argparse.SUPPRESS)

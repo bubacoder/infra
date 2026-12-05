@@ -20,20 +20,20 @@ class OllamaTaskTests(unittest.TestCase):
                 root = Path(temporary)
                 (root / "scripts").mkdir()
                 (root / "bin").mkdir()
-                (root / "config/docker/localhost").mkdir(parents=True)
+                (root / "config/profiles/localhost").mkdir(parents=True)
                 shutil.copyfile(ROOT / "docker/Taskfile.apps.yaml", root / "Taskfile.yaml")
                 ssh = root / "bin/ssh"
                 ssh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$MARKER"\n')
                 ssh.chmod(0o755)
                 launcher = root / "scripts/labctl"
                 launcher.write_text(
-                    '#!/bin/sh\n[ -f config/docker/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport ADMIN_USER=demo PRIMARY_NODE=host.invalid\nexec "$@"\n'
+                    '#!/bin/sh\n[ -f config/profiles/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport ADMIN_USER=demo PRIMARY_NODE=host.invalid\nexec "$@"\n'
                 )
                 launcher.chmod(0o755)
                 if manifest:
-                    (root / "config/docker/localhost/services.yaml").write_text("services: []\n")
+                    (root / "config/profiles/localhost/services.yaml").write_text("services: []\n")
                 else:
-                    (root / "config/docker/.env").write_text("ADMIN_USER=demo\nPRIMARY_NODE=host.invalid\n")
+                    (root / "config/profiles/.env").write_text("ADMIN_USER=demo\nPRIMARY_NODE=host.invalid\n")
                 marker = root / "result"
                 env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}", MARKER=str(marker))
                 env.pop("ADMIN_USER", None)

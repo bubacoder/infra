@@ -37,7 +37,8 @@ See the [backup guide](../../../docs/backup.md) for scheduling, retention and sn
 
 Run as the non-root backup user (`buba` on this host), without `sudo`. The private
 parent directory must already exist and be owned by that user with mode `0700`.
-This hidden prompt saves mode `0600` and refuses to overwrite an existing token:
+Replace `YOUR_PROFILE` with the selected Compose profile name. This hidden prompt
+saves mode `0600` and refuses to overwrite an existing token:
 
 ```bash
 python3 - <<'PY'
@@ -45,7 +46,7 @@ import getpass
 import os
 from pathlib import Path
 
-path = Path("/home/buba/repos/infra/config/docker/localhost/secrets/homeassistant/backup-token")
+path = Path("/home/buba/repos/infra/config/profiles/YOUR_PROFILE/secrets/homeassistant/backup-token")
 token = getpass.getpass("Paste Home Assistant token (hidden): ").strip()
 if not token or any(character.isspace() for character in token):
     raise SystemExit("Token is empty or contains whitespace.")
@@ -66,8 +67,8 @@ References: [token creation](https://developers.home-assistant.io/docs/auth_api/
 Validate activation or a rotated token with:
 
 ```bash
-python3 scripts/backup/run.py automation/homeassistant
-python3 scripts/backup/run.py automation/homeassistant --verify-latest
+python3 scripts/backup/run.py --host YOUR_PROFILE automation/homeassistant
+python3 scripts/backup/run.py --host YOUR_PROFILE automation/homeassistant --verify-latest
 ```
 
 For a selected target, missing credentials report failure. Only the

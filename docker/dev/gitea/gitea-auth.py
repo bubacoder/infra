@@ -67,7 +67,7 @@ def source_args(values: dict[str, str]) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Reconcile Gitea's Authentik OIDC authentication source")
-    parser.add_argument("--host", required=True, help="Host directory name beneath config/docker")
+    parser.add_argument("--host", required=True, help="Compose profile name beneath config/profiles")
     parser.add_argument("--apply", action="store_true", help="Create or update the authentication source")
     parser.add_argument("--labctl-resolved", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()

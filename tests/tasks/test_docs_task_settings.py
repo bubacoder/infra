@@ -20,7 +20,7 @@ class DocsTaskTests(unittest.TestCase):
                 root = Path(temporary)
                 (root / "scripts").mkdir()
                 (root / "bin").mkdir()
-                (root / "config/docker/localhost").mkdir(parents=True)
+                (root / "config/profiles/localhost").mkdir(parents=True)
                 shutil.copyfile(ROOT / "docs/web/Taskfile.web.yaml", root / "Taskfile.yaml")
                 helper = root / "scripts/docs-site.sh"
                 shutil.copyfile(ROOT / "scripts/docs-site.sh", helper)
@@ -30,13 +30,13 @@ class DocsTaskTests(unittest.TestCase):
                 docker.chmod(0o755)
                 launcher = root / "scripts/labctl"
                 launcher.write_text(
-                    '#!/bin/sh\n[ -f config/docker/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport MYDOMAIN=example.invalid\nexec "$@"\n'
+                    '#!/bin/sh\n[ -f config/profiles/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport MYDOMAIN=example.invalid\nexec "$@"\n'
                 )
                 launcher.chmod(0o755)
                 if manifest:
-                    (root / "config/docker/localhost/services.yaml").write_text("services: []\n")
+                    (root / "config/profiles/localhost/services.yaml").write_text("services: []\n")
                 else:
-                    (root / "config/docker/.env").write_text("MYDOMAIN=example.invalid\n")
+                    (root / "config/profiles/.env").write_text("MYDOMAIN=example.invalid\n")
                 marker = root / "result"
                 env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}", MARKER=str(marker))
                 env.pop("MYDOMAIN", None)

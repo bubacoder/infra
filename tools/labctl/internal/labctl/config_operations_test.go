@@ -39,7 +39,7 @@ services:
 		docker.invocations[0].Env["TOKEN"] != "synthetic-token" || slices.Contains(docker.invocations[0].Args, "other") {
 		t.Fatal("wrong selected inputs", docker.invocations)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "config", "docker", "localhost")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(root, "config", "profiles", "localhost")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("selected service changed localhost link")
 	}
 	if err := c.ServiceConfig(context.Background(), nil, "compose", config, "restart", "tools/missing", DockerOptions{}, KubernetesOptions{}); err == nil {
@@ -52,6 +52,30 @@ services:
 	if err := c.ServiceConfig(context.Background(), nil, "compose", config, "restart", "tools/demo", DockerOptions{}, KubernetesOptions{}); err == nil ||
 		len(docker.invocations) != 1 {
 		t.Fatal("invalid unrelated manifest structure was accepted")
+	}
+}
+
+func TestSelectedDockerStackIgnoresUnrelatedExpansionCycle(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, "services.yaml")
+	writeFile(t, config, "backend: compose\nservices:\n  - tools/demo: {}\n  - tools/other:\n      environment: {LEFT: '${RIGHT}', RIGHT: '${LEFT}'}\n")
+	writeFile(t, filepath.Join(root, "docker", "tools", "demo", "demo.yaml"), "services: {app: {image: synthetic}}\n")
+	docker := &recordedDocker{}
+	c := New(root, "host", docker, io.Discard, io.Discard)
+	if err := c.ServiceConfig(context.Background(), nil, "compose", config, "restart", "tools/demo", DockerOptions{}, KubernetesOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(docker.invocations) != 1 {
+		t.Fatal("selected operation was not invoked")
+	}
+	if err := ValidateDockerConfig(config); err == nil {
+		t.Fatal("whole-manifest validation did not reject unrelated cycle")
+	}
+	if _, err := inspectionEntries(config, "compose", "tools/demo", KubernetesOptions{}); err != nil {
+		t.Fatal("selected status/plan was blocked by unrelated expansion", err)
+	}
+	if _, err := inspectionEntries(config, "compose", "", KubernetesOptions{}); err == nil {
+		t.Fatal("whole-manifest plan did not reject unrelated cycle")
 	}
 }
 

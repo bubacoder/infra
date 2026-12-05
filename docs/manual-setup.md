@@ -202,7 +202,7 @@ task docker:check-host
 ```
 
 The private configuration repository must contain
-`config/docker/<hostname>/`. Do not store Git write credentials on a Docker
+`config/profiles/<hostname>/`. Do not store Git write credentials on a Docker
 host.
 
 For a Docker host using local-only configuration without a private
@@ -221,7 +221,7 @@ existing services file or secrets directory.
 ### Configure Core Services
 
 The minimal local profile selects Traefik and Homepage. Add other services to
-`config/docker/<hostname>/services.yaml` only after completing their
+`config/profiles/<hostname>/services.yaml` only after completing their
 configuration and secret requirements.
 
 Set `MYDOMAIN`, `ADMIN_EMAIL` and `DOCKER_VOLUMES` under
@@ -241,7 +241,7 @@ For central authentication and SSO, see [Authentik Getting Started](authentik.md
 
 **Where:** Docker host
 
-Select services in `config/docker/<hostname>/services.yaml` with `state: up`
+Select services in `config/profiles/<hostname>/services.yaml` with `state: up`
 
 ```bash
 task docker:apply

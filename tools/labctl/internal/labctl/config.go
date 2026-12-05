@@ -113,17 +113,28 @@ func ValidateDockerConfig(filename string) error {
 }
 
 func validateDockerConfig(config servicesConfig) error {
+	if err := validateDockerStates(config); err != nil {
+		return err
+	}
 	for _, entry := range config.Services {
 		for stack, service := range entry {
-			if service.State != "" && !ValidOperation(strings.ToLower(service.State)) {
-				return errors.New("invalid Docker service state")
-			}
 			env, secrets, err := mergeDockerSettings(config.Defaults, service.Settings)
 			if err != nil {
 				return fmt.Errorf("%s: %w", stack, err)
 			}
 			if _, err := expandDockerEnvironment(env, secrets); err != nil {
 				return fmt.Errorf("%s: %w", stack, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateDockerStates(config servicesConfig) error {
+	for _, entry := range config.Services {
+		for _, service := range entry {
+			if service.State != "" && !ValidOperation(strings.ToLower(service.State)) {
+				return errors.New("invalid Docker service state")
 			}
 		}
 	}

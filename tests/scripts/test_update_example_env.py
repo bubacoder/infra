@@ -103,8 +103,8 @@ services:
         task = yaml.safe_load((ROOT / "docker/Taskfile.docker.yaml").read_text())["tasks"]["update-example-env"]
         self.assertNotIn("dotenv", task)
         commands = "\n".join(task["cmds"])
-        self.assertIn("config/docker/localhost/services.yaml", commands)
-        self.assertIn("services-schema.yaml", commands)
+        self.assertIn("config/profiles/localhost/services.yaml", commands)
+        self.assertNotIn("cp config/", commands)
         self.assertNotIn(".env", commands)
 
 

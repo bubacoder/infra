@@ -179,7 +179,7 @@ func observeDeployment(object kubeObject) *deploymentObservation {
 			Updated            int64  `json:"updatedReplicas"`
 			Ready              int64  `json:"readyReplicas"`
 			Available          int64  `json:"availableReplicas"`
-			Terminating        int64  `json:"terminatingReplicas"`
+			Terminating        *int64 `json:"terminatingReplicas"`
 		} `json:"status"`
 	}
 	observation := &deploymentObservation{State: "unknown"}
@@ -198,11 +198,13 @@ func observeDeployment(object kubeObject) *deploymentObservation {
 	if raw.Spec.Paused {
 		observation.State = "paused"
 	} else if *raw.Status.ObservedGeneration >= raw.Metadata.Generation {
-		if *raw.Spec.Replicas == 0 && raw.Status.Replicas == 0 && raw.Status.Terminating == 0 {
+		if raw.Status.Terminating == nil {
+			observation.State = "unknown"
+		} else if *raw.Spec.Replicas == 0 && raw.Status.Replicas == 0 && *raw.Status.Terminating == 0 {
 			observation.State = "scaled-to-zero"
 		} else if *raw.Spec.Replicas > 0 && raw.Status.Replicas == *raw.Spec.Replicas &&
 			raw.Status.Updated == *raw.Spec.Replicas && raw.Status.Ready == *raw.Spec.Replicas &&
-			raw.Status.Available == *raw.Spec.Replicas && raw.Status.Terminating == 0 {
+			raw.Status.Available == *raw.Spec.Replicas && *raw.Status.Terminating == 0 {
 			observation.State = "rollout-ready"
 		}
 	}
@@ -229,10 +231,8 @@ func (c *Controller) composeStatus(ctx context.Context, entry inspectionEntry) e
 			return errors.New("cannot inspect selected Compose inputs")
 		}
 		project, _ := document["name"].(string)
-		for key := range entry.secrets {
-			if strings.Contains(project, "$"+key) || strings.Contains(project, "${"+key) {
-				return errors.New("Compose project name must not depend on a secret")
-			}
+		if projectUsesSecret(project, entry.secrets) {
+			return errors.New("Compose project name must not depend on a secret")
 		}
 	}
 	env := entry.environment
@@ -254,6 +254,38 @@ func (c *Controller) composeStatus(ctx context.Context, entry inspectionEntry) e
 	count := len(containers)
 	status.ContainerCount = &count
 	return writeJSON(c.Out, status)
+}
+
+// Scan variable names, including nested operator expressions, without confusing
+// prefixes or escaped $$ with actual interpolation.
+func projectUsesSecret(project string, secrets map[string]secretFileReference) bool {
+	isFirst := func(b byte) bool { return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+	isRest := func(b byte) bool { return isFirst(b) || b >= '0' && b <= '9' }
+	for i := 0; i < len(project); i++ {
+		if project[i] != '$' || i+1 == len(project) {
+			continue
+		}
+		if project[i+1] == '$' {
+			i++
+			continue
+		}
+		start := i + 1
+		if project[start] == '{' {
+			start++
+		}
+		if start >= len(project) || !isFirst(project[start]) {
+			continue
+		}
+		end := start + 1
+		for end < len(project) && isRest(project[end]) {
+			end++
+		}
+		if _, secret := secrets[project[start:end]]; secret {
+			return true
+		}
+		i = end - 1
+	}
+	return false
 }
 
 func parseContainerStatus(data []byte) ([]containerStatus, error) {

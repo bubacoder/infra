@@ -5,7 +5,7 @@ files. Application-specific recovery steps live in the service READMEs below.
 
 ## Coverage and storage
 
-Set the host paths in `config/docker/<host>/services.yaml` defaults:
+Set the host paths in `config/profiles/<host>/services.yaml` defaults:
 
 ```yaml
 defaults:
@@ -142,7 +142,7 @@ For a selected target, missing credentials report failure.
 
 Run from the repository root on the Docker host. Replace the example target with
 an entry from the table. `--host <name>` selects another host configuration;
-the default is `config/docker/localhost`.
+the default is `config/profiles/localhost`.
 
 ```bash
 python3 scripts/backup/run.py tools/vaultwarden --dry-run

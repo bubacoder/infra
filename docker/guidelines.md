@@ -214,7 +214,7 @@ Do not add a duplicate set of Kubernetes discovery labels to Compose.
 ## Environment Variables Management
 
 Labctl loads shared `defaults` and per-stack settings from
-`config/docker/<hostname>/services.yaml`. Per-stack entries override defaults.
+`config/profiles/<hostname>/services.yaml`. Per-stack entries override defaults.
 Credentials use owner-private file references rather than literal YAML values.
 Labctl does not load dotenv files; Compose `env_file` directives are separate.
 
@@ -250,7 +250,7 @@ with an explicit empty interpolation file to disable implicit `.env` loading.
 
 ### Service Registration
 
-For host-wide `task docker:apply`, register the service in `config/docker/<hostname>/services.yaml` under its `<category>` with `state: up` (or `down`). Direct `labctl service` commands can also operate on unregistered Compose files.
+For host-wide `task docker:apply`, register the service in `config/profiles/<hostname>/services.yaml` under its `<category>` with `state: up` (or `down`). Direct `labctl service` commands can also operate on unregistered Compose files.
 
 When adding or modifying a service:
 
@@ -299,7 +299,7 @@ Moving a service directory is a deployment change, not just a file operation:
 1. Move the entire directory, including tracked configuration, build context and
    overrides. Update references in scripts, Ansible, bootstrap catalogs, tests,
    documentation, lint exclusions and Renovate rules.
-2. Update affected hosts' `config/docker/<host>/services.yaml` registrations and
+2. Update affected hosts' `config/profiles/<host>/services.yaml` registrations and
    the tracked examples. Keep the existing enabled/disabled states.
 3. `labctl` derives the Compose filename from the final directory component.
    If renaming that component, rename the base and override Compose files too.

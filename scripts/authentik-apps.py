@@ -564,7 +564,7 @@ def load_labctl_batch(config: Path, path: Path, host_dir: Path) -> dict:
 
 def run(args: argparse.Namespace) -> int:
     """Run a validated plan or apply operation."""
-    host_dir = ROOT / "config/docker" / args.host
+    host_dir = ROOT / "config/profiles" / args.host
     config = host_dir / "services.yaml"
     if args.labctl_resolved:
         raise ConfigError("Direct use of labctl-resolved settings is not supported")
@@ -600,7 +600,7 @@ def main() -> int:
     parser.add_argument(
         "--host",
         default="localhost",
-        help="Host directory name beneath config/docker (default: localhost)",
+        help="Compose profile name beneath config/profiles (default: localhost)",
     )
     parser.add_argument("--application", help="Reconcile only this declared application slug")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="Application manifest path")

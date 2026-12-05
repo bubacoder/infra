@@ -25,7 +25,7 @@ func TestKubernetesStatusDoesNotMutateOrConvert(t *testing.T) {
 	f.objects["v1/ConfigMap/tools-demo/settings"]["data"] = map[string]any{"secret": "synthetic-private-config"}
 	deployment := f.objects["apps/v1/Deployment/tools-demo/demo"]
 	deployment.metadata()["generation"] = float64(2)
-	deployment["status"] = map[string]any{"observedGeneration": 2, "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+	deployment["status"] = map[string]any{"observedGeneration": 2, "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1, "terminatingReplicas": 0}
 	config := filepath.Join(c.Root, "profile", "services.yaml")
 	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n - tools/demo:\n     state: down\n     converterConfig: missing.yaml\n     secrets: {TOKEN: {file: nonexistent}}\n")
 	target.Konverter = ""
@@ -173,6 +173,16 @@ func TestDeploymentObservationsAreNotApplicationHealth(t *testing.T) {
 			t.Fatalf("%+v: %s", test, got)
 		}
 	}
+	for _, spec := range []int{0, 1} {
+		object := kubeObject{
+			"metadata": map[string]any{"generation": 2},
+			"spec":     map[string]any{"replicas": spec},
+			"status":   map[string]any{"observedGeneration": 2, "replicas": spec, "updatedReplicas": spec, "readyReplicas": spec, "availableReplicas": spec},
+		}
+		if got := observeDeployment(object).State; got != "unknown" {
+			t.Fatalf("missing terminatingReplicas must be unknown: %s", got)
+		}
+	}
 }
 
 type statusDocker struct {
@@ -237,6 +247,28 @@ func TestComposeStatusRefusesSecretProjectIdentity(t *testing.T) {
 	c := New(root, "unused", docker, io.Discard, io.Discard)
 	if err := c.StatusConfig(context.Background(), nil, config, "compose", "tools/demo", KubernetesOptions{}); err == nil || len(docker.invocations) != 0 {
 		t.Fatal("secret-backed identity was guessed")
+	}
+}
+
+func TestComposeStatusInterpolationVariableBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		reject bool
+	}{
+		{"${TOKENIZER}", false}, {"$TOKENIZER", false}, {"${TOKEN}", true},
+		{"${TOKEN:-fallback}", true}, {"$TOKEN", true}, {"$$TOKEN", false},
+		{"${OTHER:-${TOKEN}}", true},
+	} {
+		root := t.TempDir()
+		config := filepath.Join(root, "services.yaml")
+		writeFile(t, config, "backend: compose\ndefaults:\n  environment: {TOKENIZER: demo}\n  secrets: {TOKEN: {file: missing}}\nservices:\n  - tools/demo: {}\n")
+		writeFile(t, filepath.Join(root, "docker", "tools", "demo", "demo.yaml"), "name: '"+test.name+"'\nservices: {}\n")
+		docker := &statusDocker{}
+		c := New(root, "unused", docker, io.Discard, io.Discard)
+		err := c.StatusConfig(context.Background(), nil, config, "compose", "tools/demo", KubernetesOptions{})
+		if (err != nil) != test.reject {
+			t.Fatalf("%s: %v", test.name, err)
+		}
 	}
 }
 
