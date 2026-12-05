@@ -36,7 +36,7 @@ func runService(
 	var selector configSelector
 	registerKubernetesFlags(flags, &backend, &kubernetes)
 	selector.register(flags, true)
-	flags.DurationVar(&timeout, "timeout", 0, "Kubernetes operation timeout (for example 5m)")
+	flags.DurationVar(&timeout, "timeout", 0, "Kubernetes operation or Compose status timeout (for example 5m)")
 	flags.BoolVar(&options.PullBeforeStart, "pull-before-start", false,
 		"pull images before starting the service")
 	flags.BoolVar(&options.Quiet, "quiet", false, "use quiet mode for image pulls")
@@ -92,7 +92,7 @@ func runService(
 			invalid = true
 			return
 		}
-		if (backend == "compose" && kubeFlags[f.Name]) ||
+		if (backend == "compose" && kubeFlags[f.Name] && !(operation == "status" && f.Name == "timeout")) ||
 			(backend == "kubernetes" && !kubeFlags[f.Name]) ||
 			(backend == "kubernetes" && (operation == "down" || operation == "status") &&
 				f.Name != "kubeconfig" && f.Name != "context" && f.Name != "state-dir" && f.Name != "timeout") {
@@ -106,6 +106,14 @@ func runService(
 	if timeoutProvided && timeout <= 0 {
 		fmt.Fprintln(stderr, "Error: --timeout must be positive")
 		return 2
+	}
+	if backend == "compose" && operation == "status" {
+		if !timeoutProvided {
+			timeout = 30 * time.Second
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
 	}
 	if backend == "kubernetes" {
 		if timeout > 0 {
@@ -142,7 +150,7 @@ func runService(
 	switch {
 	case operation == "status":
 		if filename == "" {
-			filename = filepath.Join(controller.DockerConfig, controller.Hostname, "services.yaml")
+			filename = filepath.Join(controller.ProfilesDir, controller.Hostname, "services.yaml")
 		}
 		err = controller.StatusConfig(ctx, commandRunner{}, filename, backend, name, kubernetes)
 	case configured:

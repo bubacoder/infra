@@ -19,7 +19,7 @@ class PropertiesTests(unittest.TestCase):
     def test_manifest_handoff_uses_labctl(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            host = root / "config/docker/host"
+            host = root / "config/profiles/host"
             host.mkdir(parents=True)
             (host / "services.yaml").write_text("services: []\n")
             with (

@@ -7,7 +7,7 @@ Registration:
 1. Navigate to Gitea Admin → Actions → Runners → Create Runner
 2. Save the registration token in an owner-private file and reference it as
    `GITEA_RUNNER_REGISTRATION_TOKEN` under `secrets` for `dev/gitea-act-runner`
-   in `config/docker/<host>/services.yaml`.
+   in `config/profiles/<host>/services.yaml`.
 3. The runner auto-registers on first start using this token; the resulting .runner file
    persists in the /data volume and is used for all subsequent connections
 4. To re-register (e.g. after token rotation), stop the container, delete the

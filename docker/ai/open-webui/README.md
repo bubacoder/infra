@@ -12,7 +12,7 @@ Compose file based on: [open-webui/docker-compose.yaml at main · open-webui/ope
 
 The OpenAI-compatible connection defaults to `https://litellm.<domain>/v1`.
 Reference the same owner-private `LITELLM_MASTER_KEY` file used by LiteLLM under
-`secrets` for `ai/open-webui` in `config/docker/<hostname>/services.yaml`, or
+`secrets` for `ai/open-webui` in `config/profiles/<hostname>/services.yaml`, or
 use a separate private file with the same value. Do not include a `Bearer `
 prefix or commit the key.
 Recreate `ai/open-webui` after changing its environment.
@@ -32,9 +32,9 @@ to select another endpoint explicitly. A Kubernetes environment overlay can use
 the caller-owned labels declare only the Ollama workload on TCP 11434.
 
 The tracked overlay example is
-`config-example/kubernetes/k3s/.env.open-webui`; the local overlay belongs at
-`config/kubernetes/k3s/.env.open-webui`. Explicitly pass
-`--env-overlay-path config/kubernetes/k3s` to Konverter alongside the normal
+`config-example/profiles/k3s/.env.open-webui`; the local overlay belongs at
+`config/profiles/k3s/.env.open-webui`. Explicitly pass
+`--env-overlay-path config/profiles/k3s` to Konverter alongside the normal
 `--cluster-env-path`. Paths are relative to the working directory; these examples
 assume invocation from the infra repository root. Docker does not load this
 overlay, and Konverter does not select it automatically.

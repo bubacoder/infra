@@ -87,7 +87,7 @@ debian:
         kubernetes: true
 
 # Role assignments
-# Add Docker hosts to config/docker/.env as well.
+# Add Docker hosts to the appropriate service profile as well.
 docker_hosts:
   hosts:
     nas:

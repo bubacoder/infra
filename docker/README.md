@@ -9,14 +9,14 @@ For additional services to host, check [awesome-selfhosted](https://github.com/a
 ## Directory structure
 
 - `docker` -- Docker Compose files organized into categories
-- `config/docker` -- Host specific service configuration
+- `config/profiles` -- Named service configurations
 
 ## Configuration
 
-In the `config/docker` subfolder multiple Docker hosts can be defined.
+In `config/profiles`, multiple Compose or Kubernetes profiles can be defined.
 
 Configuration files:
-- Host settings and desired service states: `config/docker/<hostname>/services.yaml`
+- Host settings and desired service states: `config/profiles/<hostname>/services.yaml`
 - Owner-private credential files referenced by that manifest.
 
 The ordered list uses full stack paths:
@@ -92,16 +92,17 @@ Keep host configuration and credential files private and back them up separately
 
 For `config apply`, `plan`, `validate`, `migrate` and profile-selected `service`
 commands, declare `backend: compose` or
-`backend: kubernetes` in the services file. `--profile NAME` selects the unique
-matching file under `config/docker/NAME/` or `config/kubernetes/NAME/`.
-If both exist, use `--config FILE` or disambiguate with `--backend`; an explicit
+`backend: kubernetes` in the services file. `--profile NAME` selects
+`config/profiles/NAME/services.yaml`. An explicit
 backend cannot contradict the file. Legacy files without a backend default to
 Compose unless an explicit backend is supplied. Docker-only helpers (`config env`,
 `exec`, `compare-secret`) continue to select Docker profiles only.
 `--config FILE` remains available for custom paths and cannot be combined with
 `--profile`. The profile selects
 configuration, not a Docker host: operations still use the local Docker target.
-Explicit profile-based applies do not alter the `localhost` symlink.
+Explicit profile- or config-based applies do not alter the `localhost` symlink.
+The default apply creates it when absent and refuses to replace an unexpected
+alias or real path. Reserve `localhost` for this shortcut.
 Kubernetes apply no longer needs `--backend kubernetes` when declared in the file.
 It still requires explicit kubeconfig, context and durable state-directory flags.
 
@@ -125,7 +126,7 @@ Traefik labels and network/volume conventions, follow the
 ## Service operations
 
 Run these tasks from the repository root on the intended Docker host. Host-wide
-commands use `config/docker/<hostname>/services.yaml`:
+commands use `config/profiles/<hostname>/services.yaml`:
 
 | Command | Purpose |
 | --- | --- |

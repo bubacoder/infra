@@ -42,7 +42,7 @@ A stack identifier has the form `category/name` or
 docker/<category>/<name>/<name>.yaml
 ```
 
-The host configuration directory is `config/docker/<hostname>`. Labctl resolves
+The host configuration directory is `config/profiles/<hostname>`. Labctl resolves
 shared and per-stack settings from `services.yaml`, passes them through the
 child environment and disables implicit Compose `.env` loading. Explicit
 Compose service `env_file` directives remain separate.
@@ -80,11 +80,13 @@ services:
 
 `config apply`, `config plan`, `config validate`, `config migrate` and
 profile/config-selected `service` commands read this field.
-Use `--config FILE` for an exact file. With `--profile NAME`, labctl searches
-`config/docker/NAME/services.yaml` and `config/kubernetes/NAME/services.yaml`.
-If both exist, it refuses the ambiguous selection: use an exact file or an
-explicit `--backend` to select the profile directory. A supplied `--backend`
+Use `--config FILE` for an exact file. `--profile NAME` selects
+`config/profiles/NAME/services.yaml`. A supplied `--backend`
 must agree with the file; it never overrides a declared backend.
+The optional `config/profiles/services-schema.yaml` editor schema references the
+tracked backend-specific schemas. The tracked copy is
+`config-example/profiles/services-schema.yaml`; local Docker initialization
+copies it without overwriting an existing file.
 
 Legacy files without `backend` retain Compose behavior unless the operator
 explicitly selects `--backend kubernetes`. Directory names alone do not select
@@ -92,12 +94,17 @@ the execution backend. New manifests should always declare it.
 Without a selector, `config apply` continues to use the local Docker-host
 manifest. Backend selection does not select or authorize a live target:
 Kubernetes still requires explicit target and durable state arguments.
+The default Compose apply creates `config/profiles/localhost` as an alias to
+the current host profile if absent. An existing alias must already name that
+profile; unexpected links or real paths cause an error rather than replacement.
+Explicit profile and config operations never alter the alias. `localhost` is
+reserved for this shortcut, not a separately initialized profile.
 
 ### Capability matrix
 
 | Capability | Compose | Kubernetes |
 | --- | --- | --- |
-| Configuration | `config/docker/<profile>/services.yaml` | `config/kubernetes/<profile>/services.yaml` |
+| Configuration | `config/profiles/<profile>/services.yaml` | `config/profiles/<profile>/services.yaml` |
 | Manifest operations | Ordered apply; operation override and optional pull-before-start | Ordered apply; `up`/`down` override only |
 | Single-stack operations | `pull`, `up`, `down`, `restart`, `recreate`, `config`, `logs` | `up`, `down`; manifest selects backend, or use explicit `--backend kubernetes` without a manifest |
 | Manifest `config validate` | Structure and non-secret variable references | Structure and bounded settings only |
@@ -120,7 +127,7 @@ Select one registered stack without applying the rest of the profile:
 scripts/labctl service restart tools/cyberchef --profile colony
 scripts/labctl service up tools/cyberchef --profile k3s \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s --konverter /absolute/path/to/konverter
+  --state-dir config/profiles/k3s/state --konverter /absolute/path/to/konverter
 ```
 
 `--config FILE` is an alternative to `--profile NAME`. The manifest selects the
@@ -145,11 +152,15 @@ Kubernetes then needs its explicit backend and conversion flags.
 scripts/labctl service status tools/cyberchef --profile colony
 scripts/labctl service status tools/cyberchef --profile k3s \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s --timeout 1m
+  --state-dir config/profiles/k3s/state --timeout 1m
 ```
 
-Status makes bounded read-only CLI/API calls, never conversion, apply, scale,
-restart or adoption calls. Its JSON separates:
+Status makes read-only CLI/API calls, never conversion, apply, scale, restart or
+adoption calls. Compose status defaults to a 30-second deadline; `--timeout`
+overrides it. Each Kubernetes request has a 30-second request timeout, but its
+status operation has no overall deadline unless `--timeout` is supplied. A
+stalled subprocess may hold the stack lock; cancellation limitations described
+below still apply. Its JSON separates:
 
 - `configuredState`: the selected manifest's intent, not the last submitted action.
 - `submittedIntent: not-recorded`: existing receipts record identities, not an
@@ -175,7 +186,8 @@ Replica observations are `unknown` when controller/generation information is
 absent, `progressing` while stale or incomplete, `paused` when paused,
 `scaled-to-zero` for an observed zero-count spec, or `rollout-ready` when observed
 current-generation counts agree. Zero counters do not prove all terminating Pods
-are gone, particularly when termination counters are unavailable. Status is a
+are gone. When termination counters are unavailable, completion is `unknown`,
+not `rollout-ready` or `scaled-to-zero`. Status is a
 point-in-time snapshot, not an atomic audit or persistent stopped-state check.
 
 Compose status invokes `compose ps --all --format json`, retaining only container
@@ -198,7 +210,7 @@ scripts/labctl config plan --profile colony \
   --stack tools/cyberchef --mode restart
 scripts/labctl config plan --profile k3s --stack tools/cyberchef \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s
+  --state-dir config/profiles/k3s/state
 ```
 
 The JSON preview lists stacks in manifest order, configured and requested
@@ -299,8 +311,8 @@ or security setting may be inferred from the shell environment.
 ### Kubernetes services configuration
 
 Start from the placeholder
-[services example](../config-example/kubernetes/k3s/services.yaml) and
-[structural schema](../config-example/kubernetes/services-schema.yaml).
+[services example](../config-example/profiles/k3s/services.yaml) and
+[structural schema](../config-example/profiles/kubernetes-services-schema.yaml).
 The example is not a ready-to-deploy profile: its converter configurations
 must be created and reviewed separately.
 
@@ -317,13 +329,13 @@ services:
       converterConfig: converter/cyberchef.yaml
 ```
 
-For a manifest at `config/kubernetes/k3s/services.yaml`:
+For a manifest at `config/profiles/k3s/services.yaml`:
 
 ```sh
 scripts/labctl config validate --profile k3s
 scripts/labctl config apply --profile k3s \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s \
+  --state-dir config/profiles/k3s/state \
   --konverter /absolute/path/to/konverter
 ```
 
@@ -421,16 +433,16 @@ Kubernetes manifest operations use an explicitly selected services file and targ
 scripts/labctl service up tools/cyberchef \
   --backend kubernetes \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s \
+  --state-dir config/profiles/k3s/state \
   --konverter /absolute/path/to/konverter/bin/konverter \
   --converter-config config/converter/platform.yaml \
   --converter-config config/converter/cyberchef.yaml \
-  --cluster-env-path config/docker/k3s
+  --cluster-env-path config/profiles/k3s
 
 scripts/labctl service down tools/cyberchef \
   --backend kubernetes \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/labctl/k3s
+  --state-dir config/profiles/k3s/state
 ```
 
 The paths above are examples, not a supplied deployment profile. Build/pin a
@@ -561,8 +573,10 @@ Pod termination. They do not wait for rollouts or prove storage/network health.
 ### Ownership and namespace decisions
 
 `--state-dir` is created with mode `0700`; existing directories must also be
-private and not symlinks. Use one durable directory per target, under ignored
-`config/`, not a temporary directory. Receipt files are `0600` and atomically
+private and not symlinks. Use one durable directory per target, such as the
+profile's `config/profiles/k3s/state`, under ignored `config/`, not a temporary
+directory. Pass the same explicit directory to every operation; a profile does
+not select it automatically. Receipt files are `0600` and atomically
 replaced. They contain stack identity, the `kube-system` namespace UID as cluster
 identity, a random owner token and exact resource identities/UIDs; they do not
 contain manifests, environment values, credentials or configuration contents.

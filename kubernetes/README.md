@@ -61,7 +61,8 @@ and offline previews with opt-in conversion of generated resource identities.
 - `scripts/bootstrap/`: input validation and public manifest generation.
 - `tests/`: offline/native regressions and opt-in runtime checks.
 - `docs/`: operating guides and validation evidence.
-- `config-example/kubernetes/`: placeholder operator configuration examples.
+- `config-example/profiles/`: placeholder application profiles and schemas.
+- `config-example/kubernetes/`: platform configuration examples.
 - `config/`: ignored private inputs, credentials and generated manifests.
 
 Do not put real credentials or private generated configuration here. Shared

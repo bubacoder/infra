@@ -138,7 +138,7 @@ def validate_target(service: str, target: dict, path: Path) -> None:
 def export(service: str, target: dict, volumes: Path, export_root: Path, host: str = "localhost") -> Path:
     with staged_export(service, export_root) as run:
         try:
-            native = create_backup(volumes / target["data"], ROOT / "config/docker" / host / target["token_file"])
+            native = create_backup(volumes / target["data"], ROOT / "config/profiles" / host / target["token_file"])
             archive = run.directory / "homeassistant.tar"
             shutil.copyfile(native, archive)
             archive.chmod(0o600)

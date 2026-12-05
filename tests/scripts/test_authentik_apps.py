@@ -246,7 +246,7 @@ applications:
             self.fail("secret leaked in error")
 
     def test_single_app_uses_selected_settings(self) -> None:
-        token = self.host / "config/docker/host/authentik/api-token"
+        token = self.host / "config/profiles/host/authentik/api-token"
         token.parent.mkdir(parents=True)
         token.write_text("synthetic-token")
         self.manifest.write_text(
@@ -335,7 +335,7 @@ applications:
       mode: forward_single
       outpost: authentik Embedded Outpost
 """)
-        host_dir = self.host / "config/docker/host"
+        host_dir = self.host / "config/profiles/host"
         (host_dir / "authentik").mkdir(parents=True)
         (host_dir / "authentik/api-token").write_text("synthetic-token")
         config = host_dir / "services.yaml"

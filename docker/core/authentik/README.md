@@ -14,15 +14,15 @@ recovery, Google federation, and backup procedure, read
 
 ## Host Secrets
 
-Create the private `config/docker/<host>/secrets/authentik/` directory and generate the
+Create the private `config/profiles/<host>/secrets/authentik/` directory and generate the
 required secret files:
 
 ```bash
-mkdir -p config/docker/<host>/secrets/authentik
-chmod 700 config/docker/<host>/secrets/authentik
-openssl rand -out config/docker/<host>/secrets/authentik/postgresql-password -base64 36
-openssl rand -out config/docker/<host>/secrets/authentik/secret-key -hex 60
-chmod 600 config/docker/<host>/secrets/authentik/postgresql-password config/docker/<host>/secrets/authentik/secret-key
+mkdir -p config/profiles/<host>/secrets/authentik
+chmod 700 config/profiles/<host>/secrets/authentik
+openssl rand -out config/profiles/<host>/secrets/authentik/postgresql-password -base64 36
+openssl rand -out config/profiles/<host>/secrets/authentik/secret-key -hex 60
+chmod 600 config/profiles/<host>/secrets/authentik/postgresql-password config/profiles/<host>/secrets/authentik/secret-key
 ```
 
 Set `AUTHENTIK_SECRETS_PATH` in the Authentik stack's `services.yaml` environment

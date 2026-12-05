@@ -9,33 +9,33 @@ import (
 )
 
 func (c *Controller) hostConfigDir() string {
-	return filepath.Join(c.DockerConfig, c.Hostname)
+	return filepath.Join(c.ProfilesDir, c.Hostname)
 }
 
-func (c *Controller) createLocalhostLink(configDir string) {
+func (c *Controller) createLocalhostLink(configDir string) error {
 	hostnameDir := filepath.Join(configDir, c.Hostname)
 	info, err := os.Stat(hostnameDir)
 	if err != nil || !info.IsDir() {
-		return
+		return errors.New("local Compose profile directory not found")
 	}
 	link := filepath.Join(configDir, "localhost")
 	info, err = os.Lstat(link)
 	if err == nil && info.Mode()&os.ModeSymlink == 0 {
-		fmt.Fprintf(c.Err, "Error: %s exists but is not a symlink. Cannot create link.\n", link)
-		return
+		return errors.New("localhost profile exists but is not a symlink")
 	}
 	if err == nil {
-		if err := os.Remove(link); err != nil {
-			fmt.Fprintf(c.Err, "Error removing %s: %v\n", link, err)
-			return
+		target, err := os.Readlink(link)
+		if err != nil || (target != c.Hostname && target != c.Hostname+"/") {
+			return errors.New("localhost profile points elsewhere; preserve and inspect it")
 		}
+		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(c.Err, "Error inspecting %s: %v\n", link, err)
-		return
+		return errors.New("cannot inspect localhost profile")
 	}
 	if err := os.Symlink(c.Hostname+"/", link); err != nil {
-		fmt.Fprintf(c.Err, "Error creating localhost symlink: %v\n", err)
+		return errors.New("cannot create localhost profile alias")
 	}
+	return nil
 }
 
 func splitStack(stack string) (string, string, error) {

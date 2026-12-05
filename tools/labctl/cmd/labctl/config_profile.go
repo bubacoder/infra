@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"flag"
-	"os"
 	"path/filepath"
 	"regexp"
 
@@ -17,9 +16,7 @@ type configSelector struct {
 	profile string
 }
 
-// resolveBackend discovers a unique profile across both backend directories.
-// An explicit backend can disambiguate profile names, but cannot override the
-// backend declared by the selected file.
+// resolveBackend reads the backend from the selected profile.
 func (s configSelector) resolveBackend(root, requested string) (string, string, error) {
 	if requested != "" && requested != "compose" && requested != "kubernetes" {
 		return "", "", errors.New("--backend must be compose or kubernetes")
@@ -27,31 +24,6 @@ func (s configSelector) resolveBackend(root, requested string) (string, string, 
 	filename, err := s.resolve(root, requested)
 	if err != nil {
 		return "", "", err
-	}
-	if s.profile != "" && requested == "" {
-		compose, _ := s.resolve(root, "compose")
-		kube, _ := s.resolve(root, "kubernetes")
-		exists := func(path string) (bool, error) {
-			_, err := os.Stat(path)
-			if errors.Is(err, os.ErrNotExist) {
-				return false, nil
-			}
-			return err == nil, err
-		}
-		dockerExists, err := exists(compose)
-		if err != nil {
-			return "", "", errors.New("cannot inspect Compose profile")
-		}
-		kubeExists, err := exists(kube)
-		if err != nil {
-			return "", "", errors.New("cannot inspect Kubernetes profile")
-		}
-		if dockerExists && kubeExists {
-			return "", "", errors.New("profile exists for both backends; use --config or explicit --backend")
-		}
-		if kubeExists {
-			filename = kube
-		}
 	}
 	if filename == "" {
 		return "", requested, nil
@@ -91,9 +63,5 @@ func (s configSelector) resolve(root, backend string) (string, error) {
 	if !profileName.MatchString(s.profile) || s.profile == "." || s.profile == ".." {
 		return "", errors.New("invalid profile name")
 	}
-	directory := "docker"
-	if backend == "kubernetes" {
-		directory = "kubernetes"
-	}
-	return filepath.Join(root, "config", directory, s.profile, "services.yaml"), nil
+	return filepath.Join(root, "config", "profiles", s.profile, "services.yaml"), nil
 }

@@ -36,18 +36,18 @@ web interface only through Traefik.
    `docker/core/authentik/authentik.yaml`.
 2. Copy the example configuration tree to the ignored `config/` directory.
 3. Create the host secret directory, for example
-   `config/docker/<host>/secrets/authentik/`.
+   `config/profiles/<host>/secrets/authentik/`.
 4. Generate the required secrets:
 
 ```bash
-cd config/docker/<host>/secrets/authentik/
+cd config/profiles/<host>/secrets/authentik/
 openssl rand -out postgresql-password -base64 36
 openssl rand -out secret-key -hex 60
 chmod 600 postgresql-password secret-key
 ```
 
 5. Set `AUTHENTIK_SECRETS_PATH` in the `core/authentik` stack's environment in
-   `config/docker/<host>/services.yaml` to the host secret directory.
+   `config/profiles/<host>/services.yaml` to the host secret directory.
 
 6. Register `core/authentik` in the manifest with `state: up`.
 7. Create the isolated Docker network and connect Traefik:
@@ -295,7 +295,7 @@ Grafana host:
    `services.yaml` settings. The latter is the path to the secret file, not its
    contents.
 
-2. Create `config/docker/<host>/secrets/grafana/authentik-client-secret`, paste only
+2. Create `config/profiles/<host>/secrets/grafana/authentik-client-secret`, paste only
    the Authentik Grafana client secret into it, and set its mode to `0600`. Set
    its parent directory mode to `0700`.
 3. Recreate only Grafana:
@@ -370,10 +370,10 @@ will only manage OIDC applications.
 
 ```bash
 # Restrict both files to the Docker-host administrator.
-mkdir -p config/docker/<host>/secrets/authentik
-chmod 700 config/docker/<host>/secrets/authentik
-chmod 600 config/docker/<host>/secrets/authentik/api-token
-chmod 600 config/docker/<host>/secrets/grafana/authentik-client-secret
+mkdir -p config/profiles/<host>/secrets/authentik
+chmod 700 config/profiles/<host>/secrets/authentik
+chmod 600 config/profiles/<host>/secrets/authentik/api-token
+chmod 600 config/profiles/<host>/secrets/grafana/authentik-client-secret
 ```
 
 Create the API token in the Authentik admin interface and store only its value
@@ -386,18 +386,20 @@ secret remains in the private file described above.
 Validate the resolved configuration first:
 
 ```bash
-scripts/authentik-apps.py
+scripts/authentik-apps.py --host YOUR_PROFILE
 ```
 
 Review the output, back up Authentik, then create the missing resources:
 
 ```bash
-scripts/authentik-apps.py --apply
+scripts/authentik-apps.py --host YOUR_PROFILE --apply
 ```
 
-The helper defaults to the `config/docker/localhost` symlink. It resolves
-`services.yaml` settings separately for each application's stack. Pass
-`--host <name>` only to select a different configured host. It rejects
+The helper defaults to the `config/profiles/localhost` symlink. It resolves
+`services.yaml` settings separately for each application's stack. Replace
+`YOUR_PROFILE` with the intended profile; `--host` is also required if the
+`localhost` alias is absent, including for the local host. Explicit profile or
+config applies and single-service commands do not create that alias. It rejects
 unsafe slugs, non-HTTPS Authentik URLs, and unresolved manifest variables before
 it reads the token or makes an API request. Plan mode then uses read-only API
 requests to report the actual create/no-change actions.

@@ -22,6 +22,7 @@ func TestConfigBackend(t *testing.T) {
 		{"empty", "backend: ''\n", "", ""},
 		{"mapping", "backend: {value: synthetic-private-value}\n", "", ""},
 		{"duplicate", "backend: compose\nbackend: kubernetes\n", "", ""},
+		{"root merge", "<<: {backend: kubernetes}\nservices: []\n", "", ""},
 		{"duplicate nested", "backend: compose\ndefaults: {environment: {TOKEN: synthetic-private-value, TOKEN: other}}\n", "", ""},
 		{"multiple documents", "backend: compose\n---\nbackend: kubernetes\n", "", ""},
 		{"malformed", "backend: [synthetic-private-value\n", "", ""},
@@ -40,6 +41,18 @@ func TestConfigBackend(t *testing.T) {
 				t.Fatalf("got %q, %v; want %q", got, err, test.want)
 			}
 		})
+	}
+}
+
+func TestConfigBackendRejectsRootMergeForExplicitBackend(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "services.yaml")
+	if err := os.WriteFile(path, []byte("<<: {backend: kubernetes}\nservices: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, requested := range []string{"", "compose", "kubernetes"} {
+		if _, err := ConfigBackend(path, requested); err == nil || !strings.Contains(err.Error(), "merge") {
+			t.Fatalf("backend %q did not reject root merge: %v", requested, err)
+		}
 	}
 }
 
@@ -107,9 +120,9 @@ services:
 func TestTrackedServicesExamples(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "config-example")
 	for _, path := range []string{
-		filepath.Join(root, "docker", "myhost", "services.yaml"),
-		filepath.Join(root, "docker", "profiles", "local-core.yaml"),
-		filepath.Join(root, "kubernetes", "k3s", "services.yaml"),
+		filepath.Join(root, "profiles", "myhost", "services.yaml"),
+		filepath.Join(root, "profiles", "local-core", "services.yaml"),
+		filepath.Join(root, "profiles", "k3s", "services.yaml"),
 	} {
 		t.Run(path, func(t *testing.T) {
 			backend, err := ConfigBackend(path, "")

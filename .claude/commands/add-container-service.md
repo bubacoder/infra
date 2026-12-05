@@ -112,17 +112,16 @@ Follow the templates in `docker/guidelines.md`; do not restate a competing layou
   external access. Do not silently add public ports or configure SSO.
 - Add appropriate Homepage labels using the chosen group/icon, application name,
   service URL, and short description. Do not invent a web interface for a non-web service.
-- Add new variables with placeholder values only to the appropriate examples:
-  `config-example/docker/.env` for common non-secret settings,
-  `config-example/docker/myhost/.env` for host settings, and
-  `config-example/docker/myhost/.env.<application>` for service settings/secrets.
-  Preserve existing values; document the variable names and file locations in the README.
+- Add non-secret placeholder values and credential file references to the
+  appropriate shared or stack settings in
+  `config-example/profiles/myhost/services.yaml`. Preserve existing values;
+  document variable names and file locations in the README.
 - For supported AMD acceleration, use `<application>-amdgpu.yaml` with only
   changed fields. Document the backend, prerequisites, environment variables,
   `GPU_COMPOSE_SUFFIX=amdgpu`, and manual application steps in the README.
-- Register the service under its category in
-  `config-example/docker/myhost/services.yaml` with `name: <application>` and
-  `state: up`. Preserve neighboring entries and formatting. Example registration
+- Register the full `<category>/<application>` stack path in
+  `config-example/profiles/myhost/services.yaml` with `state: up`.
+  Preserve neighboring entries and formatting. Example registration
   does not enable the service on a live host; say so in the final report.
 - If SSO is supported, document the recommended integration and separate onboarding
   TODO, retaining the initial access policy and local recovery path.

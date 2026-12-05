@@ -14,13 +14,13 @@ func routineFixture(t *testing.T) (string, string, string) {
 	root := t.TempDir()
 	t.Setenv("LABCTL_ROOT", root)
 	t.Setenv("PATH", root)
-	for _, directory := range []string{"config/docker/colony", "config/kubernetes/k3s", "docker/tools/demo"} {
+	for _, directory := range []string{"config/profiles/colony", "config/profiles/k3s", "docker/tools/demo"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	compose := filepath.Join(root, "config/docker/colony/services.yaml")
-	kube := filepath.Join(root, "config/kubernetes/k3s/services.yaml")
+	compose := filepath.Join(root, "config/profiles/colony/services.yaml")
+	kube := filepath.Join(root, "config/profiles/k3s/services.yaml")
 	for path, content := range map[string]string{
 		compose: "version: 1\nbackend: compose\nservices:\n  - tools/demo: {}\n",
 		kube:    "version: 1\nbackend: kubernetes\nservices:\n  - tools/demo:\n      converterConfig: missing-converter.yaml\n      secrets: {TOKEN: {file: missing-secret}}\n",
@@ -92,8 +92,8 @@ func TestKubernetesProfileServiceSafetyCLI(t *testing.T) {
 		{[]string{"service", "down", "tools/demo", "--profile", "k3s", "--converter-config", "extra.yaml"}, 2, "settings belong in the services file"},
 		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--env", "TOKEN=synthetic"}, 2, "settings belong in the services file"},
 		{[]string{"service", "status", "tools/demo", "--profile", "k3s", "--konverter", "ignored"}, 2, "not supported"},
-		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--backend", "compose"}, 2, "cannot read"},
-		{[]string{"service", "up", "tools/demo", "--config", filepath.Join(root, "config/kubernetes/k3s/services.yaml"), "--backend", "compose"}, 2, "conflicts"},
+		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--backend", "compose"}, 2, "conflicts"},
+		{[]string{"service", "up", "tools/demo", "--config", filepath.Join(root, "config/profiles/k3s/services.yaml"), "--backend", "compose"}, 2, "conflicts"},
 		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--config", "other.yaml"}, 2, "mutually exclusive"},
 	} {
 		var out, stderr bytes.Buffer
@@ -167,5 +167,26 @@ func TestKubernetesStatusTimeoutPreservesReceipt(t *testing.T) {
 	entries, err := os.ReadDir(state)
 	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(receipt) {
 		t.Fatal("timeout left lock or target snapshot")
+	}
+}
+
+func TestComposeStatusTimeout(t *testing.T) {
+	root, _, _ := routineFixture(t)
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"service", "status", "tools/demo", "--profile", "colony", "--timeout", "20ms"}, &out, &stderr); code != 1 {
+		t.Fatalf("status timeout: %d %s", code, &stderr)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := run(context.Background(), []string{"service", "status", "tools/demo", "--profile", "colony", "--timeout", "0s"}, &out, &stderr); code != 2 {
+		t.Fatalf("invalid timeout: %d %s", code, &stderr)
 	}
 }

@@ -5,6 +5,17 @@
     dest: "{{ bootstrap_checkout }}"
     version: "{{ bootstrap.repository_ref }}"
     force: false
+- name: Inspect the previous host profile location without following links
+  ansible.builtin.stat:
+    path: "{{ bootstrap_checkout }}/config/docker/{{ bootstrap.name }}"
+    follow: false
+  register: bootstrap_previous_profile
+- name: Refuse to create a second host profile
+  ansible.builtin.assert:
+    that:
+      - not bootstrap_previous_profile.stat.exists
+      - not (bootstrap_previous_profile.stat.islnk | default(false))
+    fail_msg: Preserve and review the existing host profile before bootstrap continues.
 - name: Create this host's private service-configuration directory
   ansible.builtin.file:
     path: "{{ bootstrap_host_dir }}"

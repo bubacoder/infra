@@ -15,7 +15,7 @@ func TestLauncherRootOverridesWorkingDirectory(t *testing.T) {
 	t.Setenv("LABCTL_ROOT", root)
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"service", "config", "core/missing"}, &stdout, &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "docker")) ||
+	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "profiles")) ||
 		!strings.Contains(stderr.String(), "services.yaml") {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}
@@ -29,7 +29,7 @@ func TestDirectBinaryFallsBackToWorkingDirectory(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := run(context.Background(), []string{"service", "config", "core/missing"}, &stdout, &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "docker")) ||
+	if code != 1 || !strings.Contains(stderr.String(), filepath.Join(root, "config", "profiles")) ||
 		!strings.Contains(stderr.String(), "services.yaml") {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())
 	}

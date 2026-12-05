@@ -12,7 +12,7 @@ import (
 func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LABCTL_ROOT", root)
-	dir := filepath.Join(root, "config", "docker", "sample")
+	dir := filepath.Join(root, "config", "profiles", "sample")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("synthetic"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(root, "config", "docker", "localhost")
+	link := filepath.Join(root, "config", "profiles", "localhost")
 	if err := os.Symlink("sample", link); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 			t.Fatalf("%v: code %d, stderr %s", args, code, stderr.String())
 		}
 	}
-	kubeDir := filepath.Join(root, "config", "kubernetes", "sample")
+	kubeDir := filepath.Join(root, "config", "profiles", "kube")
 	if err := os.MkdirAll(kubeDir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	var migrated, migrateErr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "migrate", "--backend", "kubernetes", "--profile", "sample"}, &migrated, &migrateErr); code != 0 {
+	if code := run(context.Background(), []string{"config", "migrate", "--backend", "kubernetes", "--profile", "kube"}, &migrated, &migrateErr); code != 0 {
 		t.Fatalf("Kubernetes migrate: %d %s", code, migrateErr.String())
 	}
 	var missing, missingErr bytes.Buffer
@@ -73,7 +73,7 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 func TestProfileApplyPreservesLocalhostLink(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LABCTL_ROOT", root)
-	base := filepath.Join(root, "config", "docker")
+	base := filepath.Join(root, "config", "profiles")
 	for _, name := range []string{"local", "other"} {
 		if err := os.MkdirAll(filepath.Join(base, name), 0700); err != nil {
 			t.Fatal(err)
@@ -92,5 +92,52 @@ func TestProfileApplyPreservesLocalhostLink(t *testing.T) {
 	target, err := os.Readlink(filepath.Join(base, "localhost"))
 	if err != nil || target != "local" {
 		t.Fatalf("link changed: %q, %v", target, err)
+	}
+}
+
+func TestProfileDoesNotFallBackToLegacyPaths(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LABCTL_ROOT", root)
+	for _, directory := range []string{"docker", "kubernetes"} {
+		dir := filepath.Join(root, "config", directory, "legacy")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "services.yaml"), []byte("services: []\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"config", "validate", "--profile", "legacy"}, &out, &stderr); code == 0 {
+		t.Fatal("selected legacy path")
+	}
+}
+
+func TestExplicitConfigAtHostPathDoesNotAlterAlias(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LABCTL_ROOT", root)
+	hostname, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(root, "config", "profiles")
+	dir := filepath.Join(base, strings.ToLower(hostname))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "services.yaml")
+	if err := os.WriteFile(config, []byte("backend: compose\nservices: []\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "localhost")
+	if err := os.Symlink("other", link); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"config", "apply", "--config", config}, &out, &stderr); code != 0 {
+		t.Fatalf("explicit apply: %d %s", code, &stderr)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "other" {
+		t.Fatal("explicit apply changed the alias")
 	}
 }

@@ -28,7 +28,7 @@ against the same repository or create a new repository to fix a connection issue
 ### Configuration and persistent identities
 
 - Compose file: `docker/core/kopia/kopia.yaml`; container: `kopia`.
-- Settings: `config/docker/<host>/services.yaml`, using defaults and the
+- Settings: `config/profiles/<host>/services.yaml`, using defaults and the
   `core/kopia` stack's overrides; credentials are referenced as private files.
 - Repository password variable: `KOPIA_B2_REPOSITORY_PASSWORD`; never print its
   resolved value or the credential-bearing `repository.config` file.

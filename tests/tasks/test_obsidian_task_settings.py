@@ -20,7 +20,7 @@ class ObsidianTaskTests(unittest.TestCase):
                 root = Path(temporary)
                 (root / "scripts").mkdir()
                 (root / "bin").mkdir()
-                (root / "config/docker/localhost").mkdir(parents=True)
+                (root / "config/profiles/localhost").mkdir(parents=True)
                 (root / "vault/child").mkdir(parents=True)
                 shutil.copyfile(ROOT / "docker/Taskfile.obsidian.yaml", root / "Taskfile.yaml")
                 fake_task = root / "bin/task"
@@ -28,14 +28,14 @@ class ObsidianTaskTests(unittest.TestCase):
                 fake_task.chmod(0o755)
                 launcher = root / "scripts/labctl"
                 launcher.write_text(
-                    '#!/bin/sh\n[ -f config/docker/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport STORAGE_OBSIDIAN="$TEST_VAULT/child"\nexec "$@"\n'
+                    '#!/bin/sh\n[ -f config/profiles/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport STORAGE_OBSIDIAN="$TEST_VAULT/child"\nexec "$@"\n'
                 )
                 launcher.chmod(0o755)
                 if manifest:
-                    (root / "config/docker/localhost/services.yaml").write_text("services: []\n")
+                    (root / "config/profiles/localhost/services.yaml").write_text("services: []\n")
                 else:
-                    (root / "config/docker/.env").write_text(f"STORAGE_OBSIDIAN='{root}/vault/child'\n")
-                    (root / "config/docker/localhost/.env").write_text("")
+                    (root / "config/profiles/.env").write_text(f"STORAGE_OBSIDIAN='{root}/vault/child'\n")
+                    (root / "config/profiles/localhost/.env").write_text("")
                 marker = root / "result"
                 env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}", TEST_VAULT=str(root / "vault"), MARKER=str(marker))
                 env.pop("STORAGE_OBSIDIAN", None)

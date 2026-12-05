@@ -12,7 +12,7 @@ TODO: Set up recording retention policies in config.yml
 ## GPU override for Frigate — AMD VAAPI video decode for camera streams
 
 Enable by setting `GPU_COMPOSE_SUFFIX: "amdgpu"` under `defaults.environment`
-in `config/docker/<hostname>/services.yaml`.
+in `config/profiles/<hostname>/services.yaml`.
 Set `GPU_RENDER_GID` and `GPU_VIDEO_GID` to the host's numeric render and video
 group IDs under the same `defaults.environment`. Find them with
 `getent group render video` on the Docker host. Verify both groups exist; the

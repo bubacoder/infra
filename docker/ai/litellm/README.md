@@ -4,7 +4,7 @@ Python SDK, Proxy Server (LLM Gateway) to call 100+ LLM APIs in OpenAI format - 
 
 Save a strong, randomly generated `LITELLM_MASTER_KEY` in an owner-private file
 with mode `0600`. Reference it under `secrets` for `ai/litellm` in
-`config/docker/<hostname>/services.yaml`.
+`config/profiles/<hostname>/services.yaml`.
 LiteLLM refuses to start without a safe master key. Keep this key separate from
 the upstream provider API keys and never commit it.
 

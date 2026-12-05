@@ -21,7 +21,7 @@ class KiwixTaskTests(unittest.TestCase):
             with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 (root / "scripts").mkdir()
-                (root / "config/docker/localhost").mkdir(parents=True)
+                (root / "config/profiles/localhost").mkdir(parents=True)
                 destination = root / "kiwix storage"
                 destination.mkdir()
                 task = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]["get-offline-data-kiwix"]
@@ -34,14 +34,14 @@ class KiwixTaskTests(unittest.TestCase):
                 downloader.chmod(0o755)
                 launcher = root / "scripts/labctl"
                 launcher.write_text(
-                    '#!/bin/sh\n[ -f config/docker/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport STORAGE_KIWIX="$TEST_KIWIX"\nexec "$@"\n'
+                    '#!/bin/sh\n[ -f config/profiles/localhost/services.yaml ] || { echo "missing services.yaml" >&2; exit 1; }\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexport STORAGE_KIWIX="$TEST_KIWIX"\nexec "$@"\n'
                 )
                 launcher.chmod(0o755)
                 if manifest:
-                    (root / "config/docker/localhost/services.yaml").write_text("services: []\n")
+                    (root / "config/profiles/localhost/services.yaml").write_text("services: []\n")
                 else:
-                    (root / "config/docker/.env").write_text(f'STORAGE_KIWIX="{destination}"\n')
-                    (root / "config/docker/localhost/.env").write_text("")
+                    (root / "config/profiles/.env").write_text(f'STORAGE_KIWIX="{destination}"\n')
+                    (root / "config/profiles/localhost/.env").write_text("")
                 marker = root / "result"
                 env = dict(os.environ, TEST_KIWIX=str(destination), MARKER=str(marker))
                 env.pop("STORAGE_KIWIX", None)

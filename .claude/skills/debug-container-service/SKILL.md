@@ -35,7 +35,7 @@ Before analysing logs, confirm the container is actually deployed and running �
 docker ps -a --filter "name=<container_name>" --format '{{.Names}}\t{{.Status}}'
 ```
 
-- **Not listed at all** → the service was never started. Check it is registered in `config/docker/<hostname>/services.yaml` with `state: up`, then bring it up (`scripts/labctl service up category/service-name`).
+- **Not listed at all** → the service was never started. Check it is registered in `config/profiles/<hostname>/services.yaml` with `state: up`; deploy only after authorization.
 - **`Restarting` / `Exited`** → it is crash-looping. The logs (Step 2) will contain the startup error; this is expected, proceed.
 - **`Up`** → inspect `.State.Health` when the image defines a health check
   before changing routing or dependencies. A service may be running but
@@ -60,11 +60,10 @@ From the config, identify:
 - **Environment variables** (may reveal misconfiguration)
 - **Image tag** (needed for source code lookups in Steps 4–7)
 
-Environment variables are loaded from `.env` files in this precedence order (later overrides earlier; canonical reference: `docker/guidelines.md` → "Environment Variables Management"):
-1. `config/docker/.env` — common to all hosts
-2. `config/docker/<hostname>/.env` — host-specific
-3. `config/docker/.env.<service>` — service-specific (all hosts)
-4. `config/docker/<hostname>/.env.<service>` — host + service specific
+Labctl merges profile defaults and per-stack settings, with the stack taking
+precedence. Credentials come from private file references. Labctl disables
+implicit Compose dotenv loading; explicit service `env_file` remains separate.
+Canonical reference: `docker/guidelines.md` → "Environment Variables Management".
 
 **Check indirect dependencies too.** Many errors originate upstream of the failing service:
 - **Traefik** — reverse proxy; routing or TLS misconfiguration shows up as connection errors in the app

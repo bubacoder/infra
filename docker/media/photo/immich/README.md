@@ -30,9 +30,9 @@ password login for recovery.
 
 ### Host Configuration
 
-Create `config/docker/<host>/secrets/immich/authentik-client-secret` with mode `0600`.
+Create `config/profiles/<host>/secrets/immich/authentik-client-secret` with mode `0600`.
 Set these non-secret values in the `environment` section of the
-`media/photo/immich` stack in `config/docker/<host>/services.yaml`:
+`media/photo/immich` stack in `config/profiles/<host>/services.yaml`:
 
 ```yaml
 IMMICH_AUTHENTIK_CLIENT_ID: "immich"

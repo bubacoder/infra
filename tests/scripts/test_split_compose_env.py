@@ -126,7 +126,7 @@ class RepositoryResolutionTests(unittest.TestCase):
                 target = config_dir / source.name if source.parent == source_config else host_dir / source.name
                 target.write_text(source.read_text().replace("xxx.xxx.xxx.xxx", "127.0.0.1"))
 
-            service_config = yaml.safe_load((source_config / "myhost/services.yaml").read_text())
+            service_config = yaml.safe_load((repository / "config-example/profiles/myhost/services.yaml").read_text())
             main_values = {entry.name: entry.value for entry in split_compose_env.environment_entries(host_dir / ".env")[0]}
             gpu_suffix = main_values.get("GPU_COMPOSE_SUFFIX")
             enabled: list[tuple[str, str]] = []

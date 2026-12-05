@@ -105,6 +105,7 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 	var options labctl.DockerOptions
 	var backend string
 	var kubernetes labctl.KubernetesOptions
+	explicitConfig := false
 	registerKubernetesFlags(flags, &backend, &kubernetes)
 	selector.register(flags, true)
 	flags.StringVar(&mode, "mode", "", "override operation for every service")
@@ -123,6 +124,9 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 	flags.Visit(func(f *flag.Flag) {
 		if f.Name == "backend" {
 			requested = backend
+		}
+		if f.Name == "config" || f.Name == "c" || f.Name == "profile" {
+			explicitConfig = true
 		}
 	})
 	if backend != "compose" && backend != "kubernetes" {
@@ -151,7 +155,7 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 	// No selector retains the local Docker-host manifest, but its declared
 	// backend is still authoritative. Target settings are never inferred.
 	if selector.file == "" && selector.profile == "" {
-		selector.file = filepath.Join(controller.DockerConfig, controller.Hostname, "services.yaml")
+		selector.file = filepath.Join(controller.ProfilesDir, controller.Hostname, "services.yaml")
 	}
 	config, selected, err := selector.resolveBackend(controller.Root, requested)
 	if err != nil {
@@ -169,7 +173,7 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 		}
 		return 0
 	}
-	options.SkipLocalhostLink = selector.profile != ""
+	options.SkipLocalhostLink = explicitConfig
 	if err := controller.ApplyConfig(ctx, config, mode, options); err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 1

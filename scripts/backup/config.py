@@ -135,7 +135,7 @@ def host_path(host: str, key: str, config_dir: Path) -> Path:
         str(ROOT / "scripts/labctl"),
         "config",
         "env",
-        *(["--profile", host] if config_dir == ROOT / "config/docker" else ["--config", str(config_dir / host / "services.yaml")]),
+        *(["--profile", host] if config_dir == ROOT / "config/profiles" else ["--config", str(config_dir / host / "services.yaml")]),
         "--defaults",
         "--name",
         key,
@@ -160,11 +160,11 @@ def host_path(host: str, key: str, config_dir: Path) -> Path:
     return result
 
 
-def docker_volumes(host: str, config_dir: Path = ROOT / "config/docker") -> Path:
+def docker_volumes(host: str, config_dir: Path = ROOT / "config/profiles") -> Path:
     return host_path(host, "DOCKER_VOLUMES", config_dir)
 
 
-def backup_root(host: str, volumes: Path, config_dir: Path = ROOT / "config/docker") -> Path:
+def backup_root(host: str, volumes: Path, config_dir: Path = ROOT / "config/profiles") -> Path:
     result = host_path(host, "DB_BACKUP_ROOT", config_dir)
     if result.is_symlink() or result.resolve().is_relative_to(volumes.resolve()):
         raise BackupError("DB_BACKUP_ROOT must be a real directory outside DOCKER_VOLUMES")
@@ -176,10 +176,10 @@ def configured_services(host: str, export_root: Path) -> tuple[str, ...]:
     # turn a configured target into an omitted backup. Never display private input.
     if not SERVICE_PART.fullmatch(host):
         raise BackupError("Invalid host name")
-    manifest = ROOT / "config/docker" / host / "services.yaml"
+    manifest = ROOT / "config/profiles" / host / "services.yaml"
     try:
         result = subprocess.run(  # noqa: S603 - fixed executable and validated profile
-            [str(ROOT / "scripts/labctl"), "config", "validate", "--profile", host],
+            [str(ROOT / "scripts/labctl"), "config", "validate", "--profile", host, "--backend", "compose"],
             capture_output=True,
             text=True,
             check=False,
