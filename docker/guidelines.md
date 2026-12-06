@@ -41,6 +41,10 @@ networks:
 - Keep descriptions, setup instructions, links, and TODOs in the service's `README.md`
 - Keep only configuration-specific comments beside the relevant YAML settings
 - Service-specific subdirectories for configuration files
+- Name a one-shot setup service `<consumer>-init` and require it through
+  `depends_on` with `service_completed_successfully`. Konverter treats this
+  exact dependency as an initializer and still validates its safety; it runs
+  again on Pod replacement, so its work must be safe to repeat.
 - Consistent naming conventions for container names
 
 ### Service README Structure

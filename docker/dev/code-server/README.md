@@ -4,6 +4,15 @@ Alternative: OpenVSCode Server
 - [GitHub - gitpod-io/openvscode-server: Run upstream VS Code on a remote machine with access through a modern web browser from any device, anywhere.](https://github.com/gitpod-io/openvscode-server)
 - [OpenVSCode Server - LinuxServer.io](https://docs.linuxserver.io/images/docker-openvscode-server/)
 
+## Kubernetes
+
+The k3s profile uses a private password file and `localaccess@file`, not the
+Docker ForwardAuth configuration below. The password file is referenced from
+the private services profile; do not copy it into configuration or logs.
+Fresh PVCs hold the configuration, repositories and SSH directory; they do not
+contain the Docker host's existing repositories or keys. Sudo is not configured.
+Back up the PVC contents and the private credential before changing storage.
+
 ## References
 
 - Home: [Coder | Enterprise AI Development Infrastructure & Governance](https://coder.com/)

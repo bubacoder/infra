@@ -31,7 +31,8 @@ services:
       homepage.name: Code-Server
       homepage.icon: code.png
       homepage.href: https://code.${MYDOMAIN}/
-      homepage.description: "[SSO] Visual Studio Code"
+      homepage.description: "Visual Studio Code"
+      konverter.rollout.strategy: recreate
 
 networks:
   dev-code-server:

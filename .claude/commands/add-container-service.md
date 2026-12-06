@@ -80,6 +80,10 @@ without dropping required upstream settings; do not require verbatim copying.
   and report it instead of guessing a tag.
 - Map persistence and environment requirements to the guidelines. Reuse common
   variables; choose separate GPU overrides only for supported target hardware.
+- For one-shot setup dependencies, plan a `<consumer>-init` Compose service and
+  a `service_completed_successfully` dependency. Review repeatability and the
+  initializer safety restrictions in `docker/guidelines.md`; naming alone does
+  not make the setup safe or guarantee Kubernetes conversion.
 
 Before editing, show a concise proposal: service/category, files, image choices,
 dependencies, storage, network/access policy, manual setup, and open decisions.

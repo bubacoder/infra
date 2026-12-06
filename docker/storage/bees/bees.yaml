@@ -1,6 +1,6 @@
 name: bees
 services:
-  initContainer:
+  beesd-init:
     image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
     container_name: beesd-init
     command: /bin/sh -c "echo 'UUID=${BEES_BTRFS_UUID}' > /etc/bees/disk.conf && echo 'DB_SIZE=${BEES_DB_SIZE}' >> /etc/bees/disk.conf"
@@ -25,7 +25,7 @@ services:
       - /dev/disk/by-uuid/${BEES_BTRFS_UUID}:/dev/disk/by-uuid/${BEES_BTRFS_UUID}
       - ${DOCKER_VOLUMES}/bees:/etc/bees/
     depends_on:
-      initContainer:
+      beesd-init:
         condition: service_completed_successfully
     command: --verbose=5 ${BEES_BTRFS_UUID}
     network_mode: none
