@@ -38,10 +38,74 @@ type secretReference struct {
 }
 
 type kubernetesServicesConfig struct {
-	Backend  string                               `yaml:"backend"`
-	Version  int                                  `yaml:"version"`
-	Defaults kubernetesSettings                   `yaml:"defaults"`
-	Services []map[string]kubernetesServiceConfig `yaml:"services"`
+	Backend    string                               `yaml:"backend"`
+	Version    int                                  `yaml:"version"`
+	Kubernetes *kubernetesTarget                    `yaml:"kubernetes"`
+	Defaults   kubernetesSettings                   `yaml:"defaults"`
+	Services   []map[string]kubernetesServiceConfig `yaml:"services"`
+}
+
+type kubernetesTarget struct {
+	Kubeconfig string `yaml:"kubeconfig"`
+	Context    string `yaml:"context"`
+	StateDir   string `yaml:"stateDir"`
+}
+
+func resolveConfiguredTarget(filename string, configured *kubernetesTarget, target KubernetesOptions) (KubernetesOptions, error) {
+	if configured == nil {
+		return target, nil
+	}
+	resolve := func(path, base string) (string, error) {
+		if path == "~" || strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", errors.New("cannot resolve Kubernetes target home")
+			}
+			if path == "~" {
+				path = home
+			} else {
+				path = filepath.Join(home, strings.TrimPrefix(path, "~/"))
+			}
+		} else if !filepath.IsAbs(path) {
+			path = filepath.Join(base, path)
+		}
+		return filepath.Abs(path)
+	}
+	base := filepath.Dir(filename)
+	kubeconfig, err := resolve(configured.Kubeconfig, base)
+	if err != nil {
+		return target, err
+	}
+	stateDir, err := resolve(configured.StateDir, base)
+	if err != nil {
+		return target, err
+	}
+	for _, field := range []struct {
+		name string
+		flag string
+		want string
+		path bool
+	}{
+		{"kubeconfig", target.Kubeconfig, kubeconfig, true},
+		{"context", target.Context, configured.Context, false},
+		{"state-dir", target.StateDir, stateDir, true},
+	} {
+		if field.flag == "" {
+			continue
+		}
+		got := field.flag
+		if field.path {
+			got, err = resolve(got, ".")
+			if err != nil {
+				return target, err
+			}
+		}
+		if got != field.want {
+			return target, fmt.Errorf("--%s conflicts with kubernetes target in services configuration", field.name)
+		}
+	}
+	target.Kubeconfig, target.Context, target.StateDir = kubeconfig, configured.Context, stateDir
+	return target, nil
 }
 
 type kubernetesServiceConfig struct {
@@ -236,9 +300,6 @@ func (c *Controller) loadKubernetesConfigSelection(filename, mode string, target
 	if filename == "" {
 		return nil, errors.New("Kubernetes config apply requires explicit --config")
 	}
-	if target.Context == "" || target.Kubeconfig == "" || target.StateDir == "" {
-		return nil, errors.New("Kubernetes requires explicit --context, --kubeconfig and --state-dir")
-	}
 	if conversionInputsSpecified(target) {
 		return nil, errors.New("Kubernetes config apply takes conversion inputs from defaults and per-stack settings")
 	}
@@ -252,6 +313,13 @@ func (c *Controller) loadKubernetesConfigSelection(filename, mode string, target
 	config, err := loadKubernetesManifest(filename)
 	if err != nil {
 		return nil, err
+	}
+	target, err = resolveConfiguredTarget(filename, config.Kubernetes, target)
+	if err != nil {
+		return nil, err
+	}
+	if target.Context == "" || target.Kubeconfig == "" || target.StateDir == "" {
+		return nil, errors.New("Kubernetes requires explicit --context, --kubeconfig and --state-dir")
 	}
 	var entries []kubernetesConfigEntry
 	for _, entry := range config.Services {
@@ -359,6 +427,14 @@ func loadKubernetesManifest(filename string) (kubernetesServicesConfig, error) {
 	if config.Version != 1 || len(config.Services) == 0 {
 		return config, errors.New("Kubernetes services configuration requires version: 1 and a nonempty services list")
 	}
+	if config.Kubernetes != nil {
+		k := config.Kubernetes
+		for _, v := range []string{k.Kubeconfig, k.Context, k.StateDir} {
+			if strings.TrimSpace(v) == "" || strings.TrimSpace(v) != v || strings.ContainsAny(v, "\x00\r\n") {
+				return config, errors.New("kubernetes requires nonempty kubeconfig, context and stateDir")
+			}
+		}
+	}
 	if err := validateStackEntries(config.Services); err != nil {
 		return config, err
 	}
@@ -422,6 +498,7 @@ func (c *Controller) ApplyKubernetesConfig(ctx context.Context, commands Command
 	if err != nil {
 		return err
 	}
+	target.Kubeconfig, target.Context, target.StateDir = entries[0].options.Kubeconfig, entries[0].options.Context, entries[0].options.StateDir
 	fmt.Fprintf(c.Out, "Applying Kubernetes configuration: %d stacks in file order (not transactional)\n", len(entries))
 	completed := []string{}
 	if err := ctx.Err(); err != nil {

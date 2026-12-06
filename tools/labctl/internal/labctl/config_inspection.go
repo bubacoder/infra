@@ -58,6 +58,10 @@ func inspectionEntries(filename, backend, selected string, target KubernetesOpti
 		if err != nil {
 			return nil, err
 		}
+		target, err = resolveConfiguredTarget(filename, config.Kubernetes, target)
+		if err != nil {
+			return nil, err
+		}
 		for _, item := range config.Services {
 			for stack, service := range item {
 				if selected != "" && stack != selected {

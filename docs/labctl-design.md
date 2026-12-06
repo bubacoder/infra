@@ -83,10 +83,10 @@ profile/config-selected `service` commands read this field.
 Use `--config FILE` for an exact file. `--profile NAME` selects
 `config/profiles/NAME/services.yaml`. A supplied `--backend`
 must agree with the file; it never overrides a declared backend.
-The optional `config/profiles/services-schema.yaml` editor schema references the
-tracked backend-specific schemas. The tracked copy is
-`config-example/profiles/services-schema.yaml`; local Docker initialization
-copies it without overwriting an existing file.
+The optional `config/profiles/services-schema.yaml` editor schema covers both
+backends. Local Docker initialization copies the self-contained tracked schema
+from `config-example/profiles/services-schema.yaml` without overwriting an
+existing file.
 
 Legacy files without `backend` retain Compose behavior unless the operator
 explicitly selects `--backend kubernetes`. Directory names alone do not select
@@ -126,8 +126,7 @@ Select one registered stack without applying the rest of the profile:
 ```sh
 scripts/labctl service restart tools/cyberchef --profile colony
 scripts/labctl service up tools/cyberchef --profile k3s \
-  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/profiles/k3s/state --konverter /absolute/path/to/konverter
+  --konverter /absolute/path/to/konverter
 ```
 
 `--config FILE` is an alternative to `--profile NAME`. The manifest selects the
@@ -140,8 +139,9 @@ symlink. Invalid manifest structure still fails even in an unrelated entry.
 
 For configured Kubernetes commands, conversion settings come only from the
 manifest. Extra `--converter-config`, `--env` and other conversion-policy flags
-are rejected, rather than silently mixing two sources. Target, state, binary and
-optional positive timeout arguments remain explicit. `down` needs neither a
+are rejected, rather than silently mixing two sources. The target may be set
+explicitly in the manifest; the binary and optional timeout remain arguments.
+`down` needs neither a
 converter nor up-input files, but still requires the original durable receipts.
 Without a selector, the existing direct single-stack interface remains available;
 Kubernetes then needs its explicit backend and conversion flags.
@@ -231,7 +231,9 @@ To evaluate generated Kubernetes identity candidates for `up` entries, add
 `--convert --konverter /absolute/path/to/konverter`. Only the trusted converter
 runs, with the same bounded conversion inputs and explicit Secret references;
 labctl still does not read credential contents. Private conversion output is
-removed on return and raw converter output/errors are withheld. The report lists
+removed on return. Errors identify the selected stack; recognized safe converter
+diagnostics are shown, but unrecognized raw output/errors are withheld because
+they may contain private values. The report lists
 API version, kind, namespace and name only, including proposed managed Secrets.
 Down entries are never converted. Without conversion, `resourcesEvaluated` is
 false rather than implying an empty resource set.
@@ -312,13 +314,17 @@ or security setting may be inferred from the shell environment.
 
 Start from the placeholder
 [services example](../config-example/profiles/k3s/services.yaml) and
-[structural schema](../config-example/profiles/kubernetes-services-schema.yaml).
+[structural schema](../config-example/profiles/services-schema.yaml).
 The example is not a ready-to-deploy profile: its converter configurations
 must be created and reviewed separately.
 
 ```yaml
 version: 1
 backend: kubernetes
+kubernetes:
+  kubeconfig: ~/.kube/config
+  context: k3s
+  stateDir: state
 defaults:
   converterConfig: converter/platform.yaml
   environment:
@@ -334,14 +340,15 @@ For a manifest at `config/profiles/k3s/services.yaml`:
 ```sh
 scripts/labctl config validate --profile k3s
 scripts/labctl config apply --profile k3s \
-  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
-  --state-dir config/profiles/k3s/state \
   --konverter /absolute/path/to/konverter
 ```
 
 No backend flag is needed when the file declares `backend: kubernetes`.
-Target, state-directory and binary paths remain command arguments, not manifest
-settings. `--konverter` is needed when any selected operation is `up`.
+The optional top-level `kubernetes` block selects all three target fields.
+Relative paths resolve against the services file; `~` resolves to the user's
+home. Explicit target flags may repeat matching values but conflicting values
+are rejected. Without the block all three flags remain required. The converter
+binary remains a command argument; `--konverter` is needed for `up`.
 `--mode down` overrides all registered entries to stop; it is not uninstall.
 
 The manifest requires `version: 1` and a nonempty ordered list of unique stack
@@ -463,8 +470,9 @@ credential plugin that keeps output pipes open may delay exit or continue
 running. Use trusted executables and do not assume the deadline is a hard
 upper bound on process exit.
 
-Every Kubernetes operation requires `--kubeconfig`, `--context` and
-`--state-dir`. No current-context fallback is used. `up` additionally requires
+Every Kubernetes operation requires an explicit kubeconfig, context and state
+directory, either in the selected services file or via flags. No current-context
+fallback is used. `up` additionally requires
 `--konverter`; it uses only the stack's base Compose file and the explicitly
 provided converter inputs:
 
@@ -498,6 +506,7 @@ equivalent:
 | --- | --- | --- |
 | `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported |
 | `down` | Scale verified Deployments to zero | Supported; no conversion required |
+| `uninstall` | Preview or remove receipt-owned resources; optionally delete owned PVCs | Kubernetes only; explicit confirmation |
 | `status` | Verify receipt and report observed Deployment state | Read-only; no conversion required |
 | `restart`, `recreate`, `config`, `logs`, `pull` | No implicit equivalent | Not supported |
 
@@ -506,6 +515,37 @@ PVCs and PVs. Routes may still resolve but have no serving Pods. This is not
 uninstallation and does not remove public load balancers or their cost.
 An independent scaler, GitOps controller or operator can start workloads again;
 labctl does not install a persistent stopped-state reconciler.
+
+### Uninstall
+
+`service uninstall` acts on one registered Kubernetes stack and its existing
+receipt, without conversion. It previews by default. Review the output, then
+explicitly confirm removal:
+
+```sh
+scripts/labctl service uninstall tools/cyberchef --profile k3s \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/profiles/k3s/state
+scripts/labctl service uninstall tools/cyberchef --profile k3s \
+  --kubeconfig /absolute/path/to/kubeconfig --context k3s \
+  --state-dir config/profiles/k3s/state --confirm-uninstall
+```
+
+By default, PVCs, PVs and namespaces are retained. Add `--delete-data` to both
+preview and confirmed invocations to select recorded owned PVCs for deletion.
+PVC deletion may delete backing storage according to the PV reclaim policy;
+it does not prove secure erasure. External or foreign storage is not adopted.
+The command checks for other consumers before and during deletion, but these
+checks cannot atomically exclude concurrent controllers or external writers:
+coordinate a quiet window. Namespace and recorded PV deletion are not supported.
+
+Deletion is not transactional. Foreground workload deletion, remaining
+consumers, finalizers or API errors can require retrying the same command with
+the same data selection. The private receipt records deletion intent before
+each request; preserve it and do not manually delete locks or recovery files.
+The command retains an archived receipt in `history/` after completion and
+verifies it before a subsequent fresh install. Only verified empty catalog
+records can currently be withdrawn; nonempty records block uninstall for review.
 
 `up` applies configuration changes only when the resource identity set is
 unchanged. Renames/additions/removals fail without pruning. Storage and namespaces
@@ -575,8 +615,9 @@ Pod termination. They do not wait for rollouts or prove storage/network health.
 `--state-dir` is created with mode `0700`; existing directories must also be
 private and not symlinks. Use one durable directory per target, such as the
 profile's `config/profiles/k3s/state`, under ignored `config/`, not a temporary
-directory. Pass the same explicit directory to every operation; a profile does
-not select it automatically. Receipt files are `0600` and atomically
+directory. A configured `kubernetes.stateDir` selects it for profile operations;
+otherwise pass the same directory explicitly. A supplied flag must match the
+configured directory. Receipt files are `0600` and atomically
 replaced. They contain stack identity, the `kube-system` namespace UID as cluster
 identity, a random owner token and exact resource identities/UIDs; they do not
 contain manifests, environment values, credentials or configuration contents.
@@ -603,6 +644,15 @@ automatically recovered, even with matching ownership markers. A missing/replace
 recorded object, ownership mismatch, changed cluster identity or lost/corrupt
 receipt fails closed. Existing manually converted stacks are not adopted.
 Do not delete receipts to retry or to target a different cluster.
+
+### State layout
+
+Receipts use `receipts/<stack>.json` and catalog records use
+`catalog/<stack>.json`; nested stack categories become directories. Completed
+uninstall records remain in `history/`; withdrawn empty catalog records are
+preserved in `catalog-history/`. Back up the entire private state directory,
+including history and recovery files. Use current labctl and
+Konverter binaries; the state format has no compatibility fallback.
 
 Secret key retirement retains the owned Secret and its receipt, including when
 the last key is removed. Retirement requires permission to list potential

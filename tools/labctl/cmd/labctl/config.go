@@ -142,10 +142,6 @@ func runConfigApply(ctx context.Context, controller *labctl.Controller, args []s
 				fmt.Fprintln(stderr, "Error: Kubernetes config apply requires explicit --config or --profile")
 				return 1
 			}
-			if kubernetes.Context == "" || kubernetes.Kubeconfig == "" || kubernetes.StateDir == "" {
-				fmt.Fprintln(stderr, "Error: Kubernetes requires explicit --context, --kubeconfig and --state-dir")
-				return 1
-			}
 		}
 	}
 	if _, err := selector.resolve(controller.Root, requested); err != nil {

@@ -74,6 +74,7 @@ type fakeKubernetes struct {
 	afterCreate   func(kubeObject)
 	afterPatch    func(kubeObject, string)
 	failSecretGet bool
+	failKindGet   string
 }
 
 func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation) error {
@@ -137,6 +138,10 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	}
 	switch args[0] {
 	case "get":
+		if f.failKindGet != "" && strings.EqualFold(args[1], f.failKindGet) {
+			f.failKindGet = ""
+			return errors.New("injected post-create GET failure")
+		}
 		if f.failSecretGet && args[1] == "Secret" {
 			f.failSecretGet = false
 			return errors.New("injected Secret GET failure")
@@ -286,6 +291,22 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	return fmt.Errorf("unexpected kubectl command: %v", args)
 }
 
+func TestCreateUIDSurvivesFollowupGetFailure(t *testing.T) {
+	c, f, options := kubeFixture(t)
+	f.afterCreate = func(object kubeObject) {
+		if reference(object).Kind == "Service" {
+			f.afterCreate = nil
+			f.failKindGet = "Service"
+		}
+	}
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", options); err == nil {
+		t.Fatal("expected post-create GET failure")
+	}
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", options); err != nil {
+		t.Fatalf("retry failed after confirmed create: %v", err)
+	}
+}
+
 func kubeFixture(t *testing.T) (*Controller, *fakeKubernetes, KubernetesOptions) {
 	t.Helper()
 	root := t.TempDir()
@@ -347,7 +368,7 @@ func TestKubernetesUpDownUp(t *testing.T) {
 			t.Fatal("unrecorded identity")
 		}
 	}
-	receipts, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
+	receipts, _ := filepath.Glob(filepath.Join(o.StateDir, "receipts", "tools", "*.json"))
 	if len(receipts) != 1 {
 		t.Fatalf("receipts = %v", receipts)
 	}
@@ -449,7 +470,7 @@ func TestRecreateTransitionRejectsReplacementAfterPatch(t *testing.T) {
 	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", o); err == nil {
 		t.Fatal("accepted replacement after strategy patch")
 	}
-	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 	if err != nil || strings.Contains(string(receipt), "replacement") {
 		t.Fatal("replacement identity recorded in receipt")
 	}
@@ -623,8 +644,7 @@ func TestKubernetesExistingNamespaceRetainedAndStackLock(t *testing.T) {
 	if f.objects[reference(namespace).key()].metadata()["labels"] != nil {
 		t.Fatal("existing namespace was relabeled")
 	}
-	receipts, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
-	if err := os.WriteFile(receipts[0]+".lock", nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json.lock"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	before := len(f.calls)
@@ -685,7 +705,7 @@ func TestKubernetesPrivateStateAndCorruptReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	invokeKube(t, c, f, o, "up")
-	receipts, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
+	receipts, _ := filepath.Glob(filepath.Join(o.StateDir, "receipts", "tools", "*.json"))
 	info, err := os.Stat(receipts[0])
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("receipt is not private")
@@ -801,7 +821,7 @@ func TestKubernetesCreatedNamespaceCannotBeReplacedBeforeVerification(t *testing
 	if err == nil || !strings.Contains(err.Error(), "UID changed") {
 		t.Fatalf("accepted replacement namespace: %v", err)
 	}
-	paths, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
+	paths, _ := filepath.Glob(filepath.Join(o.StateDir, "receipts", "tools", "*.json"))
 	data, _ := os.ReadFile(paths[0])
 	var receipt stackReceipt
 	_ = json.Unmarshal(data, &receipt)
@@ -815,7 +835,7 @@ func TestKubernetesRejectsStructurallyIncompleteReceipts(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			c, f, o := kubeFixture(t)
 			invokeKube(t, c, f, o, "up")
-			paths, _ := filepath.Glob(filepath.Join(o.StateDir, "*.json"))
+			paths, _ := filepath.Glob(filepath.Join(o.StateDir, "receipts", "tools", "*.json"))
 			data, _ := os.ReadFile(paths[0])
 			var receipt stackReceipt
 			_ = json.Unmarshal(data, &receipt)
@@ -944,7 +964,7 @@ func realKonverterBinary(t *testing.T) string {
 }
 
 type realConversion struct {
-	fake   *fakeKubernetes
+	fake   Commands
 	binary string
 }
 

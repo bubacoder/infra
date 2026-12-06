@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -19,50 +18,46 @@ import (
 const catalogSourceAnnotation = "konverter.homepage/catalog-source"
 const catalogClusterAnnotation = "konverter.homepage/catalog-cluster"
 
-var catalogRecordName = regexp.MustCompile(`^[0-9a-f]+\.json$`)
+var catalogPathComponent = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 var catalogDigestValue = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// Bound directory scanning independently of the number of published records:
-// temporary files do not count as records, but cannot make the scan unbounded.
-func catalogSourceNames(root *os.Root) ([]string, error) {
-	handle, err := root.Open(".")
+// Open each component relative to its already opened parent, without following
+// symlinks, so replacement of an ancestor cannot redirect the snapshot.
+func openCatalogSourceChild(parent *os.File, name string, directory bool) (*os.File, error) {
+	flags := syscall.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK | syscall.O_CLOEXEC
+	if directory {
+		flags |= syscall.O_DIRECTORY
+	}
+	fd, err := syscall.Openat(int(parent.Fd()), name, flags, 0)
 	if err != nil {
 		return nil, err
 	}
-	defer handle.Close()
-	names, err := handle.Readdirnames(513)
-	if err != nil && err != io.EOF {
-		return nil, err
+	f := os.NewFile(uintptr(fd), name)
+	info, err := f.Stat()
+	if err != nil || info.Mode().Perm()&0077 != 0 ||
+		(directory && !info.IsDir()) || (!directory && (!info.Mode().IsRegular() || info.Size() > catalogRecordLimit)) {
+		f.Close()
+		return nil, errors.New("catalog sources must be private bounded regular files and directories")
 	}
-	if len(names) > 512 {
-		return nil, errors.New("catalog directory exceeds 512 entries")
-	}
-	records := make([]string, 0, len(names))
-	for _, name := range names {
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		if !catalogRecordName.MatchString(name) {
-			return nil, errors.New("unknown catalog source filename")
-		}
-		records = append(records, name)
-		if len(records) > 256 {
-			return nil, errors.New("catalog exceeds 256 records")
-		}
-	}
-	sort.Strings(records)
-	return records, nil
+	return f, nil
 }
 
-func readPublishedCatalogFile(root *os.Root, name string) ([]byte, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
+func readPublishedCatalogFile(parent *os.File, components []string) ([]byte, error) {
+	current := parent
+	for _, component := range components[:len(components)-1] {
+		next, err := openCatalogSourceChild(current, component, true)
+		if current != parent {
+			current.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		current = next
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > catalogRecordLimit {
-		return nil, errors.New("catalog sources must be private bounded regular files")
+	if current != parent {
+		defer current.Close()
 	}
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openCatalogSourceChild(current, components[len(components)-1], false)
 	if err != nil {
 		return nil, err
 	}
@@ -113,101 +108,144 @@ func (b *kubernetesBackend) verifyCatalogSources(ctx context.Context, objects []
 	if len(wants) == 0 {
 		return nil
 	}
-	directory := filepath.Join(b.options.StateDir, "catalog")
-	info, err := os.Lstat(directory)
+	fd, err := syscall.Open(b.options.StateDir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("catalog source directory must be real and private")
-	}
-	root, err := os.OpenRoot(directory)
+	receipts := os.NewFile(uintptr(fd), b.options.StateDir)
+	defer receipts.Close()
+	root, err := openCatalogSourceChild(receipts, "catalog", true)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	receipts, err := os.OpenRoot(b.options.StateDir)
-	if err != nil {
-		return err
-	}
-	defer receipts.Close()
-	names, err := catalogSourceNames(root)
-	if err != nil {
-		return err
-	}
 	records := map[string]catalogRecord{}
-	total, cards := 0, 0
-	for _, name := range names {
-		data, err := readPublishedCatalogFile(root, name)
-		if err != nil {
+	total, cards, scanned, directories := 0, 0, 0, 0
+	var walk func(*os.File, []string) error
+	walk = func(dir *os.File, path []string) error {
+		directories++
+		if directories > 256 || len(path) > 32 {
+			return errors.New("catalog exceeds directory limit")
+		}
+		names, err := dir.Readdirnames(513)
+		if err != nil && err != io.EOF {
 			return err
 		}
-		receiptData, err := readPublishedCatalogFile(receipts, name)
-		if err != nil {
-			return err
+		scanned += len(names)
+		if scanned > 512 {
+			return errors.New("catalog exceeds 512 entries")
 		}
-		total += len(data) + len(receiptData)
-		if total > 4*catalogRecordLimit {
-			return errors.New("catalog snapshot exceeds 4 MiB")
-		}
-		var record catalogRecord
-		var receipt stackReceipt
-		if err := strictCatalogJSON(data, &record); err != nil {
-			return err
-		}
-		if err := strictCatalogJSON(receiptData, &receipt); err != nil {
-			return err
-		}
-		if record.Version != 1 || record.Cluster != b.receipt.Cluster || record.Stack == "" || record.Owner == "" || record.Entries == nil ||
-			len(record.Entries) > 128 || name != hex.EncodeToString([]byte(record.Stack))+".json" ||
-			receipt.Version != 1 || !validReceiptResources(receipt.Resources) || receipt.Stack != record.Stack ||
-			receipt.Owner != record.Owner || receipt.Cluster != record.Cluster {
-			return errors.New("catalog source is not bound to this cluster's receipt")
-		}
-		cards += len(record.Entries)
-		if cards > 1024 {
-			return errors.New("catalog exceeds 1024 cards")
-		}
-		sourceBackend := *b
-		sourceBackend.receipt = receipt
-		for _, entry := range record.Entries {
-			if err := entry.Card.validateIdentity(entry.Workload); err != nil {
-				return err
-			}
-			found := false
-			for _, ref := range receipt.Resources {
-				if ref == entry.Workload && ref.UID != "" {
-					found = true
+		sort.Strings(names)
+		for _, name := range names {
+			if strings.HasPrefix(name, ".") {
+				fd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+				if err != nil {
+					return errors.New("invalid hidden catalog input")
 				}
+				syscall.Close(fd)
+				continue
 			}
-			if !found {
-				return errors.New("catalog workload UID absent from source receipt")
+			child, dirErr := openCatalogSourceChild(dir, name, true)
+			if dirErr == nil {
+				if !catalogPathComponent.MatchString(name) {
+					child.Close()
+					return errors.New("invalid catalog directory name")
+				}
+				err := walk(child, append(append([]string{}, path...), name))
+				child.Close()
+				if err != nil {
+					return err
+				}
+				continue
 			}
-			live, err := sourceBackend.get(ctx, entry.Workload)
+			if len(path) == 0 || !strings.HasSuffix(name, ".json") || !catalogPathComponent.MatchString(strings.TrimSuffix(name, ".json")) {
+				return errors.New("unknown catalog source filename")
+			}
+			data, err := readPublishedCatalogFile(dir, []string{name})
 			if err != nil {
 				return err
 			}
-			if err := sourceBackend.verify(entry.Workload, live); err != nil {
+			receiptPath := append(append([]string{"receipts"}, path...), name)
+			receiptData, err := readPublishedCatalogFile(receipts, receiptPath)
+			if err != nil {
 				return err
 			}
-			if live == nil {
-				return errors.New("catalog source workload missing")
+			total += len(data) + len(receiptData)
+			if total > 4*catalogRecordLimit {
+				return errors.New("catalog snapshot exceeds 4 MiB")
 			}
-			if err := entry.Card.validate(entry.Workload, live); err != nil {
+			var record catalogRecord
+			var receipt stackReceipt
+			if err := strictCatalogJSON(data, &record); err != nil {
 				return err
 			}
-			annotations, _ := live.metadata()["annotations"].(map[string]any)
-			var card catalogCard
-			if err := strictCatalogJSON([]byte(text(annotations, catalogAnnotation)), &card); err != nil {
+			if err := strictCatalogJSON(receiptData, &receipt); err != nil {
 				return err
 			}
-			actual, _ := json.Marshal(card)
-			wanted, _ := json.Marshal(entry.Card)
-			if !bytes.Equal(actual, wanted) {
-				return errors.New("catalog source descriptor changed since publication")
+			canonical := hex.EncodeToString([]byte(record.Stack)) + ".json"
+			if record.Version != 1 || record.Cluster != b.receipt.Cluster || record.Stack == "" || record.Owner == "" || record.Entries == nil ||
+				len(record.Entries) > 128 ||
+				strings.Join(append(append([]string{}, path...), strings.TrimSuffix(name, ".json")), "/") != record.Stack ||
+				receipt.Version != 1 || !validReceiptResources(receipt.Resources) || receipt.Stack != record.Stack ||
+				receipt.Owner != record.Owner || receipt.Cluster != record.Cluster ||
+				(len(record.Entries) > 0 && (receipt.Uninstalling || receipt.Uninstall != nil)) {
+				return errors.New("catalog source is not bound to this cluster's receipt")
 			}
+			if _, exists := records[canonical]; exists {
+				return errors.New("duplicate catalog stack")
+			}
+			if len(records) >= 256 {
+				return errors.New("catalog exceeds 256 records")
+			}
+			cards += len(record.Entries)
+			if cards > 1024 {
+				return errors.New("catalog exceeds 1024 cards")
+			}
+			sourceBackend := *b
+			sourceBackend.receipt = receipt
+			for _, entry := range record.Entries {
+				if err := entry.Card.validateIdentity(entry.Workload); err != nil {
+					return err
+				}
+				found := false
+				for _, ref := range receipt.Resources {
+					if ref == entry.Workload && ref.UID != "" {
+						found = true
+					}
+				}
+				if !found {
+					return errors.New("catalog workload UID absent from source receipt")
+				}
+				live, err := sourceBackend.get(ctx, entry.Workload)
+				if err != nil {
+					return err
+				}
+				if err := sourceBackend.verify(entry.Workload, live); err != nil {
+					return err
+				}
+				if live == nil {
+					return errors.New("catalog source workload missing")
+				}
+				if err := entry.Card.validate(entry.Workload, live); err != nil {
+					return err
+				}
+				annotations, _ := live.metadata()["annotations"].(map[string]any)
+				var card catalogCard
+				if err := strictCatalogJSON([]byte(text(annotations, catalogAnnotation)), &card); err != nil {
+					return err
+				}
+				actual, _ := json.Marshal(card)
+				wanted, _ := json.Marshal(entry.Card)
+				if !bytes.Equal(actual, wanted) {
+					return errors.New("catalog source descriptor changed since publication")
+				}
+			}
+			records[canonical] = record
 		}
-		records[name] = record
+		return nil
+	}
+	if err := walk(root, nil); err != nil {
+		return err
 	}
 	digest := publishedCatalogDigest(records)
 	for want := range wants {

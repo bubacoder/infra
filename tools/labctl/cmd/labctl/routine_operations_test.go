@@ -144,7 +144,10 @@ func TestKubernetesStatusTimeoutPreservesReceipt(t *testing.T) {
 	}
 	// Target pinning times out before receipt decoding. The existing recovery
 	// file must survive unchanged, even though its synthetic body is incomplete.
-	receipt := filepath.Join(state, "746f6f6c732f64656d6f.json")
+	receipt := filepath.Join(state, "receipts", "tools", "demo.json")
+	if err := os.MkdirAll(filepath.Dir(receipt), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(receipt, []byte("retain-synthetic-recovery-state"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +168,7 @@ func TestKubernetesStatusTimeoutPreservesReceipt(t *testing.T) {
 		t.Fatal("timeout changed recovery state")
 	}
 	entries, err := os.ReadDir(state)
-	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(receipt) {
+	if err != nil || len(entries) != 1 || entries[0].Name() != "receipts" {
 		t.Fatal("timeout left lock or target snapshot")
 	}
 }

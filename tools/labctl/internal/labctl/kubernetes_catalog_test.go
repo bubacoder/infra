@@ -27,7 +27,7 @@ func catalogFixture() string {
 }
 
 func catalogPath(o KubernetesOptions) string {
-	return filepath.Join(o.StateDir, "catalog", "746f6f6c732f64656d6f.json")
+	return filepath.Join(o.StateDir, "catalog", "tools", "demo.json")
 }
 
 func TestCatalogPublicationLifecycle(t *testing.T) {

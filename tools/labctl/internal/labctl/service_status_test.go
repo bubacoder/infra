@@ -3,7 +3,6 @@ package labctl
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,7 +16,7 @@ import (
 func TestKubernetesStatusDoesNotMutateOrConvert(t *testing.T) {
 	c, f, target := kubeFixture(t)
 	invokeKube(t, c, f, target, "up")
-	receipt := filepath.Join(target.StateDir, hex.EncodeToString([]byte("tools/demo"))+".json")
+	receipt := filepath.Join(target.StateDir, "receipts", "tools", "demo.json")
 	before, err := os.ReadFile(receipt)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +77,7 @@ func TestKubernetesStatusRejectsUnverifiedState(t *testing.T) {
 			c, f, target := kubeFixture(t)
 			invokeKube(t, c, f, target, "up")
 			target.Konverter = ""
-			path := filepath.Join(target.StateDir, hex.EncodeToString([]byte("tools/demo"))+".json")
+			path := filepath.Join(target.StateDir, "receipts", "tools", "demo.json")
 			object := f.objects["apps/v1/Deployment/tools-demo/demo"]
 			switch condition {
 			case "missing":
@@ -105,7 +104,7 @@ func TestKubernetesStatusRejectsUnverifiedState(t *testing.T) {
 			case "wrong-cluster":
 				f.cluster = "other-cluster"
 			case "locked":
-				writeFile(t, path+".lock", "retain")
+				writeFile(t, filepath.Join(target.StateDir, "746f6f6c732f64656d6f.json.lock"), "retain")
 			case "lost-receipt":
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
@@ -128,7 +127,7 @@ func TestKubernetesStatusRejectsUnverifiedState(t *testing.T) {
 				}
 			}
 			if condition == "locked" {
-				data, _ := os.ReadFile(path + ".lock")
+				data, _ := os.ReadFile(filepath.Join(target.StateDir, "746f6f6c732f64656d6f.json.lock"))
 				if string(data) != "retain" {
 					t.Fatal("existing lock discarded")
 				}

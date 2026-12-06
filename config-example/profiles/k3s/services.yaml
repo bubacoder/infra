@@ -2,6 +2,10 @@
 # Placeholders only: create and review the referenced converter configs.
 version: 1
 backend: kubernetes
+kubernetes:
+  kubeconfig: ~/.kube/config
+  context: k3s
+  stateDir: state
 defaults:
   converterConfig: converter/platform.yaml
   environment:

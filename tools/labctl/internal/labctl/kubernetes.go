@@ -86,6 +86,8 @@ type kubernetesBackend struct {
 	receipt    stackReceipt
 	stateFile  string
 	fresh      bool
+	reinstall  bool
+	retained   map[string]resourceRecord
 }
 
 // KubernetesService applies one explicitly selected stack; config apply uses
@@ -130,6 +132,14 @@ func (c *Controller) KubernetesService(ctx context.Context, commands Commands, o
 	}
 	if err := b.loadReceipt(operation, stack, cluster.String()); err != nil {
 		return err
+	}
+	if b.receipt.Uninstalling {
+		if operation != "up" || b.receipt.Uninstall == nil || !b.receipt.Uninstall.Completed {
+			return errors.New("uninstall in progress; preserve receipt and resume uninstall")
+		}
+		if err := b.prepareReinstall(ctx); err != nil {
+			return err
+		}
 	}
 	if operation == "down" {
 		return b.stop(ctx)

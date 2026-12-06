@@ -3,10 +3,12 @@ package labctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -17,7 +19,7 @@ func catalogConsumerFixture(digest, cluster string) string {
 }
 
 func TestCatalogConsumerSourceChecks(t *testing.T) {
-	for _, failure := range []string{"none", "missing", "missing-receipt", "record-alias", "receipt-alias", "uid", "owner", "descriptor", "expressions", "digest", "cluster"} {
+	for _, failure := range []string{"none", "missing", "missing-receipt", "record-alias", "receipt-alias", "uninstalling", "empty-uninstalling", "uid", "owner", "descriptor", "expressions", "digest", "cluster"} {
 		t.Run(failure, func(t *testing.T) {
 			c, f, o := kubeFixture(t)
 			f.generated = catalogFixture()
@@ -25,14 +27,44 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 			data, _ := os.ReadFile(catalogPath(o))
 			var record catalogRecord
 			json.Unmarshal(data, &record)
-			digest := publishedCatalogDigest(map[string]catalogRecord{filepath.Base(catalogPath(o)): record})
+			digest := publishedCatalogDigest(map[string]catalogRecord{fmt.Sprintf("%x.json", record.Stack): record})
 			if failure == "missing-receipt" {
-				os.Remove(filepath.Join(o.StateDir, filepath.Base(catalogPath(o))))
+				os.Remove(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
+			}
+			if failure == "uninstalling" || failure == "empty-uninstalling" {
+				path := filepath.Join(o.StateDir, "receipts", "tools", "demo.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var receipt stackReceipt
+				if err := json.Unmarshal(data, &receipt); err != nil {
+					t.Fatal(err)
+				}
+				receipt.Uninstalling = true
+				data, err = json.Marshal(receipt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if failure == "empty-uninstalling" {
+				record.Entries = []catalogEntry{}
+				data, err := json.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(catalogPath(o), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				digest = publishedCatalogDigest(map[string]catalogRecord{})
 			}
 			if failure == "record-alias" || failure == "receipt-alias" {
 				path := catalogPath(o)
 				if failure == "receipt-alias" {
-					path = filepath.Join(o.StateDir, filepath.Base(path))
+					path = filepath.Join(o.StateDir, "receipts", "tools", "demo.json")
 				}
 				content, err := os.ReadFile(path)
 				if err != nil {
@@ -72,7 +104,7 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 			f.generated = catalogConsumerFixture(digest, cluster)
 			before := len(f.objects)
 			err := c.KubernetesService(context.Background(), f, "up", "core/homepage", o)
-			if failure == "none" {
+			if failure == "none" || failure == "empty-uninstalling" {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -92,45 +124,113 @@ func TestCatalogConsumerSourceChecks(t *testing.T) {
 	}
 }
 
-func TestCatalogSourceNamesLimits(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		records, temporary int
-		unknown, wantError bool
-	}{
-		{"limit with temporary files", 256, 256, false, false},
-		{"too many records", 257, 0, false, true},
-		{"scan bound", 256, 257, false, true},
-		{"unknown file", 0, 0, true, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			for i := 0; i < tc.records; i++ {
-				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%04x.json", i)), nil, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for i := 0; i < tc.temporary; i++ {
-				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf(".catalog-%d", i)), nil, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tc.unknown {
-				if err := os.WriteFile(filepath.Join(dir, "unknown"), nil, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			root, err := os.OpenRoot(dir)
+func TestCatalogConsumerReadablePathValidation(t *testing.T) {
+	for _, mode := range []string{"mismatch", "invalid-component", "catalog-symlink", "receipt-symlink", "receipt-file-symlink", "legacy-root-file"} {
+		t.Run(mode, func(t *testing.T) {
+			c, f, o := kubeFixture(t)
+			f.generated = catalogFixture()
+			invokeKube(t, c, f, o, "up")
+			catalog := catalogPath(o)
+			receipt := filepath.Join(o.StateDir, "receipts", "tools", "demo.json")
+			data, err := os.ReadFile(catalog)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer root.Close()
-			names, err := catalogSourceNames(root)
-			if (err != nil) != tc.wantError {
-				t.Fatalf("catalogSourceNames() error = %v", err)
+			var record catalogRecord
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
 			}
-			if err == nil && len(names) != tc.records {
-				t.Fatalf("got %d records, want %d", len(names), tc.records)
+			digest := publishedCatalogDigest(map[string]catalogRecord{fmt.Sprintf("%x.json", record.Stack): record})
+			switch mode {
+			case "mismatch":
+				err = os.Rename(catalog, filepath.Join(filepath.Dir(catalog), "different.json"))
+				if err == nil {
+					var receiptData []byte
+					receiptData, err = os.ReadFile(receipt)
+					if err == nil {
+						err = os.WriteFile(filepath.Join(filepath.Dir(receipt), "different.json"), receiptData, 0600)
+					}
+				}
+			case "invalid-component":
+				err = os.Rename(filepath.Dir(catalog), filepath.Join(o.StateDir, "catalog", "invalid!"))
+			case "catalog-symlink":
+				target := filepath.Join(o.StateDir, "valid-catalog.json")
+				err = os.WriteFile(target, data, 0600)
+				if err == nil {
+					err = os.Remove(catalog)
+				}
+				if err == nil {
+					err = os.Symlink(target, catalog)
+				}
+			case "receipt-symlink":
+				producer := filepath.Join(o.StateDir, "receipts", "tools")
+				saved := filepath.Join(o.StateDir, "saved-producer-receipts")
+				err = os.Rename(producer, saved)
+				if err == nil {
+					err = os.Symlink(saved, producer)
+				}
+			case "receipt-file-symlink":
+				var receiptData []byte
+				receiptData, err = os.ReadFile(receipt)
+				target := filepath.Join(o.StateDir, "valid-receipt.json")
+				if err == nil {
+					err = os.WriteFile(target, receiptData, 0600)
+				}
+				if err == nil {
+					err = os.Remove(receipt)
+				}
+				if err == nil {
+					err = os.Symlink(target, receipt)
+				}
+			case "legacy-root-file":
+				err = os.WriteFile(filepath.Join(o.StateDir, "catalog", fmt.Sprintf("%x.json", record.Stack)), data, 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.generated = catalogConsumerFixture(digest, "cluster-one")
+			before := len(f.objects)
+			err = c.KubernetesService(context.Background(), f, "up", "core/homepage", o)
+			if err == nil {
+				t.Fatal("invalid catalog accepted")
+			}
+			if (mode == "catalog-symlink" || mode == "receipt-file-symlink") && !errors.Is(err, syscall.ELOOP) {
+				t.Fatalf("expected no-follow leaf error, got %v", err)
+			}
+			if mode == "receipt-symlink" && !errors.Is(err, syscall.ENOTDIR) {
+				t.Fatalf("expected no-follow directory error, got %v", err)
+			}
+			if len(f.objects) != before {
+				t.Fatal("invalid catalog caused consumer writes")
+			}
+		})
+	}
+}
+
+func TestCatalogConsumerScanBound(t *testing.T) {
+	for _, count := range []int{509, 510} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			c, f, o := kubeFixture(t)
+			f.generated = catalogFixture()
+			invokeKube(t, c, f, o, "up")
+			data, err := os.ReadFile(catalogPath(o))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record catalogRecord
+			if err := json.Unmarshal(data, &record); err != nil {
+				t.Fatal(err)
+			}
+			digest := publishedCatalogDigest(map[string]catalogRecord{fmt.Sprintf("%x.json", record.Stack): record})
+			for i := 0; i < count; i++ {
+				if err := os.WriteFile(filepath.Join(o.StateDir, "catalog", fmt.Sprintf(".tmp-%d", i)), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.generated = catalogConsumerFixture(digest, "cluster-one")
+			err = c.KubernetesService(context.Background(), f, "up", "core/homepage", o)
+			if (err != nil) != (count == 510) {
+				t.Fatalf("scan with %d temporary files: %v", count, err)
 			}
 		})
 	}

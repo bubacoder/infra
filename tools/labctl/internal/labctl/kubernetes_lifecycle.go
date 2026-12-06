@@ -64,6 +64,11 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			return errors.New("generated resource set changed; pruning/adoption is unsupported")
 		}
 	} else {
+		if b.reinstall {
+			if err := validateRetainedResources(objects, b.retained); err != nil {
+				return err
+			}
+		}
 		for _, object := range objects {
 			b.receipt.Resources = append(b.receipt.Resources, reference(object))
 		}
@@ -78,8 +83,23 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 		// A UID-less receipt only proves an intention to create, not that an
 		// existing object came from our create. A collision and a crash after a
 		// successful create are indistinguishable; neither permits adoption.
+		if b.reinstall {
+			prior, retained := b.retained[r.key()]
+			if retained {
+				if object == nil || prior.UID == "" {
+					return fmt.Errorf("%s retained identity unavailable; refusing replacement", r.key())
+				}
+				r.UID = prior.UID
+				b.receipt.Resources[i].UID = prior.UID
+			} else if object != nil {
+				return fmt.Errorf("%s exists without retained receipt identity; refusing adoption", r.key())
+			}
+		}
 		if r.Kind == "Secret" && r.UID == "" && object != nil {
 			return errors.New("Secret exists without a recorded UID; retain receipt and review identity")
+		}
+		if !b.fresh && r.Kind != "Namespace" && r.UID == "" && object != nil {
+			return fmt.Errorf("%s exists without a recorded UID; retain receipt and review identity", r.key())
 		}
 		if err := b.verify(r, object); err != nil {
 			return err
@@ -206,7 +226,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			if err := b.writeObject(ctx, dir, object, current != nil, false); err != nil {
 				return err
 			}
-			if r.Kind == "Secret" && current == nil {
+			if current == nil {
 				if err := b.saveResourceUID(r, text(object.metadata(), "uid")); err != nil {
 					return err
 				}
@@ -246,6 +266,19 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 		return fmt.Errorf("desired state applied but catalog publication failed; retain receipt and retry: %w", err)
 	}
 	fmt.Fprintf(b.controller.Out, "Started %s (desired state applied; readiness not awaited)\n", b.receipt.Stack)
+	return nil
+}
+
+func validateRetainedResources(objects []kubeObject, retained map[string]resourceRecord) error {
+	generated := map[string]bool{}
+	for _, object := range objects {
+		generated[reference(object).key()] = true
+	}
+	for key, resource := range retained {
+		if resource.Kind != "Namespace" && !generated[key] {
+			return fmt.Errorf("%s retained resource absent from generated output; refusing to discard ownership", key)
+		}
+	}
 	return nil
 }
 

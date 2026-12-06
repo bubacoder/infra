@@ -23,8 +23,8 @@ services:
       # run `scripts/authentik-apps.py --apply`, recreate Gitea,
       # then run `docker/dev/gitea/gitea-auth.py --host <host> --apply`. Re-run the last
       # command after changing the client secret, client ID, or OIDC source settings.
-      GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION: "true"
-      GITEA__service__DISABLE_REGISTRATION: "false"
+      GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION: "${GITEA_ALLOW_ONLY_EXTERNAL_REGISTRATION:-true}"
+      GITEA__service__DISABLE_REGISTRATION: "${GITEA_DISABLE_REGISTRATION:-false}"
       GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
       GITEA__oauth2_client__USERNAME: preferred_username
       GITEA__oauth2_client__ACCOUNT_LINKING: login
@@ -44,7 +44,8 @@ services:
       homepage.name: Gitea
       homepage.icon: gitea.png
       homepage.href: https://gitea.${MYDOMAIN}/
-      homepage.description: "[SSO] Self-hosted Git service"
+      homepage.description: "Self-hosted Git service"
+      konverter.rollout.strategy: recreate
 
 networks:
   proxy:

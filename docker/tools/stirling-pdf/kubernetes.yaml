@@ -1,0 +1,8 @@
+version: 1
+resources:
+  stirling-pdf:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi

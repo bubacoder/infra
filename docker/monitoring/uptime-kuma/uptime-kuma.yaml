@@ -16,7 +16,8 @@ services:
       homepage.name: Uptime Kuma
       homepage.icon: uptime-kuma.png
       homepage.href: https://uptime-kuma.${MYDOMAIN}/
-      homepage.description: "[SSO] Monitoring tool"
+      homepage.description: "Monitoring tool"
+      konverter.rollout.strategy: recreate
 
 networks:
   proxy:

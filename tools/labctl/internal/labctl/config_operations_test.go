@@ -179,8 +179,9 @@ services:
 }
 
 type privateConversion struct {
-	fake *fakeKubernetes
-	fail bool
+	fake       *fakeKubernetes
+	fail       bool
+	diagnostic string
 }
 
 func (p privateConversion) Run(ctx context.Context, executable string, in Invocation) error {
@@ -190,10 +191,65 @@ func (p privateConversion) Run(ctx context.Context, executable string, in Invoca
 	}
 	_, _ = io.WriteString(in.Stdout, "synthetic-private-diagnostic")
 	_, _ = io.WriteString(in.Stderr, "synthetic-private-diagnostic")
+	_, _ = io.WriteString(in.Stderr, p.diagnostic)
 	if p.fail {
 		return errors.New("synthetic-private-error")
 	}
 	return p.fake.Run(ctx, executable, in)
+}
+
+func TestPlanReportsSafeConversionErrorAndStack(t *testing.T) {
+	c, f, target := kubeFixture(t)
+	config := filepath.Join(c.Root, "profile", "services.yaml")
+	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n  - tools/demo: {}\n")
+	writeFile(t, filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), "services: {demo: {image: synthetic}}\n")
+	var out, diagnostics bytes.Buffer
+	c.Out, c.Err = &out, &diagnostics
+	err := c.PlanConfig(context.Background(), privateConversion{fake: f, fail: true, diagnostic: "\nError: openat kubernetes.yaml: no such file or directory\n"}, config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
+	if err == nil || !strings.Contains(err.Error(), "tools/demo") ||
+		!strings.Contains(err.Error(), "kubernetes.yaml") || strings.Contains(err.Error()+diagnostics.String(), "synthetic-private") {
+		t.Fatalf("unsafe or unhelpful error: %v", err)
+	}
+}
+
+func TestPlanReportsSecretConsumerErrorAndStack(t *testing.T) {
+	c, _, target := kubeFixture(t)
+	config := filepath.Join(c.Root, "profile", "services.yaml")
+	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n  - tools/demo:\n      secrets: {MISSING_KEY: {file: synthetic-private-path}}\n")
+	writeFile(t, filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), "services: {demo: {environment: {OTHER: value}}}\n")
+	err := c.PlanConfig(context.Background(), nil, config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
+	if err == nil || !strings.Contains(err.Error(), "tools/demo") || !strings.Contains(err.Error(), "MISSING_KEY") ||
+		strings.Contains(err.Error(), "synthetic-private-path") {
+		t.Fatalf("unsafe or unhelpful error: %v", err)
+	}
+}
+
+func TestPlanDiagnosticFilteringIsBoundedAndFailClosed(t *testing.T) {
+	var diagnostic cappedDiagnostic
+	input := strings.Repeat("x", 80*1024) + "\nError: openat kubernetes.yaml: no such file or directory\n"
+	if n, err := diagnostic.Write([]byte(input)); err != nil || n != len(input) || diagnostic.Len() != 64*1024 {
+		t.Fatal("converter diagnostics were not capped")
+	}
+	var copied cappedDiagnostic
+	if _, err := io.Copy(&copied, io.LimitReader(strings.NewReader(input), int64(len(input)))); err != nil || copied.Len() != 64*1024 {
+		t.Fatal("copied converter diagnostics were not capped")
+	}
+	if _, err := io.WriteString(&copied, input); err != nil || copied.Len() != 64*1024 {
+		t.Fatal("string converter diagnostics were not capped")
+	}
+	for _, text := range []string{
+		"Error: openat synthetic-private.yaml: no such file or directory",
+		"Error: openat kubernetes.yaml: no such file or directory synthetic-private-value",
+		strings.Repeat("x", 80*1024),
+	} {
+		err := safePlanConversionError(errors.New("synthetic-private-error"), text)
+		if !strings.Contains(err.Error(), "withheld") || strings.Contains(err.Error(), "synthetic-private") {
+			t.Fatalf("unsafe diagnostic: %v", err)
+		}
+	}
+	if err := safePlanConversionError(errors.New("invalid converter output"), ""); !strings.Contains(err.Error(), "invalid converter output") {
+		t.Fatal("safe labctl validation error was withheld")
+	}
 }
 
 func TestConfigPlanConversionUsesSecretReferencesOnly(t *testing.T) {

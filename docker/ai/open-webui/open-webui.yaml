@@ -13,15 +13,16 @@ services:
     environment:
       WEBUI_SECRET_KEY: ${OPEN_WEBUI_SECRET_KEY}
       WEBUI_URL: "https://open-webui.${MYDOMAIN}"
+      WEBUI_ADMIN_EMAIL: "${OPEN_WEBUI_ADMIN_EMAIL:-}"
 
       # Auth
       # Use Authentik by default; append ?form=1 to the login URL for local password recovery.
-      ENABLE_LOGIN_FORM: "false"
+      ENABLE_LOGIN_FORM: "${OPEN_WEBUI_ENABLE_LOGIN_FORM:-false}"
       ENABLE_PASSWORD_AUTH: "true"
-      ENABLE_OAUTH: "true"
-      ENABLE_OAUTH_SIGNUP: "true"
-      OAUTH_AUTO_REDIRECT: "true"
-      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
+      ENABLE_OAUTH: "${OPEN_WEBUI_ENABLE_OAUTH:-true}"
+      ENABLE_OAUTH_SIGNUP: "${OPEN_WEBUI_ENABLE_OAUTH_SIGNUP:-true}"
+      OAUTH_AUTO_REDIRECT: "${OPEN_WEBUI_OAUTH_AUTO_REDIRECT:-true}"
+      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "${OPEN_WEBUI_OAUTH_MERGE_ACCOUNTS_BY_EMAIL:-true}"
       OAUTH_CLIENT_ID: ${OPEN_WEBUI_AUTHENTIK_CLIENT_ID:?Configure Open WebUI Authentik client ID}
       OAUTH_CLIENT_SECRET: ${OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET:?Configure Open WebUI Authentik client secret}
       OPENID_PROVIDER_URL: "https://sso.${MYDOMAIN}/application/o/open-webui/.well-known/openid-configuration"
@@ -33,7 +34,7 @@ services:
 
       # OpenAI-compatible gateway (LiteLLM)
       ENABLE_OPENAI_API: "true"
-      OPENAI_API_BASE_URL: "https://litellm.${MYDOMAIN}/v1"
+      OPENAI_API_BASE_URL: "${OPEN_WEBUI_LITELLM_BASE_URL:-https://litellm.${MYDOMAIN}/v1}"
       OPENAI_API_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in the service environment file}
 
       # Web search using SearXNG
@@ -62,7 +63,8 @@ services:
       homepage.name: "Open WebUI"
       homepage.icon: open-webui.png
       homepage.href: https://open-webui.${MYDOMAIN}/
-      homepage.description: "[SSO] User-friendly WebUI for LLMs"
+      homepage.description: "${OPEN_WEBUI_HOMEPAGE_DESCRIPTION:-[SSO] User-friendly WebUI for LLMs}"
+      konverter.rollout.strategy: recreate
       konverter.connect.ollama.service: "ollama/ollama"
       konverter.connect.ollama.ports: "11434/tcp"
 

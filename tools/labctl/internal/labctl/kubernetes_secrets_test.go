@@ -74,7 +74,7 @@ func TestOnboardCollisionRetryRefusesUIDLessSecret(t *testing.T) {
 			t.Fatal("retry mutated resources")
 		}
 	}
-	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 	if err != nil || !bytes.Contains(receipt, []byte(`"name": "app-secret"`)) || bytes.Contains(receipt, []byte("collision-uid")) {
 		t.Fatal("ambiguous receipt was not retained without the unverified UID")
 	}
@@ -358,7 +358,7 @@ func TestFinalKeyRetirementRetainsSecretAndReceipt(t *testing.T) {
 	if text(secret.metadata(), "uid") != uid || text(secret.metadata()["annotations"].(map[string]any), secretRevisionAnnotation) != revision {
 		t.Fatal("empty Secret identity or revision changed on retry")
 	}
-	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 	if err != nil || !bytes.Contains(receipt, []byte(`"name": "app-secret"`)) {
 		t.Fatal("retained Secret missing from receipt")
 	}
@@ -395,7 +395,7 @@ func TestManagedSecretLifecycle(t *testing.T) {
 	if first == "" {
 		t.Fatal("missing revision")
 	}
-	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestSecretCreatePersistsUIDBeforeFailedGet(t *testing.T) {
 		t.Fatal("expected post-create GET failure")
 	}
 	secret := f.objects["v1/Secret/tools-demo/app-secret"]
-	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "746f6f6c732f64656d6f.json"))
+	receipt, err := os.ReadFile(filepath.Join(o.StateDir, "receipts", "tools", "demo.json"))
 	if err != nil || secret == nil || !bytes.Contains(receipt, []byte(text(secret.metadata(), "uid"))) {
 		t.Fatal("created Secret UID was not saved before GET")
 	}
