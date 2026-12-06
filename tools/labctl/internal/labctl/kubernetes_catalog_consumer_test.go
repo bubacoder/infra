@@ -3,10 +3,12 @@ package labctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -152,19 +154,33 @@ func TestCatalogConsumerReadablePathValidation(t *testing.T) {
 			case "invalid-component":
 				err = os.Rename(filepath.Dir(catalog), filepath.Join(o.StateDir, "catalog", "invalid!"))
 			case "catalog-symlink":
-				err = os.Remove(catalog)
+				target := filepath.Join(o.StateDir, "valid-catalog.json")
+				err = os.WriteFile(target, data, 0600)
 				if err == nil {
-					err = os.Symlink(receipt, catalog)
+					err = os.Remove(catalog)
+				}
+				if err == nil {
+					err = os.Symlink(target, catalog)
 				}
 			case "receipt-symlink":
-				err = os.Rename(filepath.Join(o.StateDir, "receipts"), filepath.Join(o.StateDir, "saved-receipts"))
+				producer := filepath.Join(o.StateDir, "receipts", "tools")
+				saved := filepath.Join(o.StateDir, "saved-producer-receipts")
+				err = os.Rename(producer, saved)
 				if err == nil {
-					err = os.Symlink(filepath.Join(o.StateDir, "saved-receipts"), filepath.Join(o.StateDir, "receipts"))
+					err = os.Symlink(saved, producer)
 				}
 			case "receipt-file-symlink":
-				err = os.Remove(receipt)
+				var receiptData []byte
+				receiptData, err = os.ReadFile(receipt)
+				target := filepath.Join(o.StateDir, "valid-receipt.json")
 				if err == nil {
-					err = os.Symlink(catalog, receipt)
+					err = os.WriteFile(target, receiptData, 0600)
+				}
+				if err == nil {
+					err = os.Remove(receipt)
+				}
+				if err == nil {
+					err = os.Symlink(target, receipt)
 				}
 			case "legacy-root-file":
 				err = os.WriteFile(filepath.Join(o.StateDir, "catalog", fmt.Sprintf("%x.json", record.Stack)), data, 0600)
@@ -174,8 +190,15 @@ func TestCatalogConsumerReadablePathValidation(t *testing.T) {
 			}
 			f.generated = catalogConsumerFixture(digest, "cluster-one")
 			before := len(f.objects)
-			if err := c.KubernetesService(context.Background(), f, "up", "core/homepage", o); err == nil {
+			err = c.KubernetesService(context.Background(), f, "up", "core/homepage", o)
+			if err == nil {
 				t.Fatal("invalid catalog accepted")
+			}
+			if (mode == "catalog-symlink" || mode == "receipt-file-symlink") && !errors.Is(err, syscall.ELOOP) {
+				t.Fatalf("expected no-follow leaf error, got %v", err)
+			}
+			if mode == "receipt-symlink" && !errors.Is(err, syscall.ENOTDIR) {
+				t.Fatalf("expected no-follow directory error, got %v", err)
 			}
 			if len(f.objects) != before {
 				t.Fatal("invalid catalog caused consumer writes")
