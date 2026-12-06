@@ -19,7 +19,7 @@ services:
       homepage.name: Adminer
       homepage.icon: adminer.png
       homepage.href: https://adminer.${MYDOMAIN}/
-      homepage.description: "[SSO] Full-featured database management tool"
+      homepage.description: "Full-featured database management tool"
 
 networks:
   proxy:

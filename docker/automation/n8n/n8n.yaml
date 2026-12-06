@@ -15,6 +15,8 @@ services:
     networks:
       - n8n-backend
     restart: unless-stopped
+    labels:
+      konverter.rollout.strategy: recreate
     environment:
       POSTGRES_USER: ${N8N_POSTGRES_USER}
       POSTGRES_PASSWORD: ${N8N_POSTGRES_PASSWORD}
@@ -30,7 +32,7 @@ services:
       timeout: 5s
       retries: 10
 
-  initContainer:
+  n8n-init:
     image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
     container_name: n8n-init
     command: ["sh", "-c", "chown -R 1000:1000 /home/node/.n8n"]
@@ -61,12 +63,13 @@ services:
       - n8n-backend
       - proxy
     depends_on:
-      initContainer:
+      n8n-init:
         condition: service_completed_successfully
       n8n-postgres:
         condition: service_healthy
     labels:
       traefik.enable: true
+      konverter.rollout.strategy: recreate
       traefik.http.routers.n8n.middlewares: localaccess@file
       traefik.http.services.n8n.loadbalancer.server.port: 5678
       homepage.group: Automation

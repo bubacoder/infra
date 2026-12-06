@@ -1,0 +1,6 @@
+version: 1
+omitEnvironment:
+  code-server:
+    - HASHED_PASSWORD
+    - SUDO_PASSWORD
+    - SUDO_PASSWORD_HASH
