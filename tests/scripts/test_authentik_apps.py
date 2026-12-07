@@ -249,6 +249,7 @@ applications:
         token = self.host / "config/profiles/host/authentik/api-token"
         token.parent.mkdir(parents=True)
         token.write_text("synthetic-token")
+        (self.host / "config/profiles/host/services.yaml").write_text("backend: compose\n")
         self.manifest.write_text(
             self.manifest.read_text()
             .replace("slug: grafana", "slug: gitea")

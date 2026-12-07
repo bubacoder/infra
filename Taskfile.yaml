@@ -63,15 +63,14 @@ tasks:
       - go -C tools/labctl test ./...
 
   test:labctl:
-    desc: Run labctl Go tests and Compose configuration rendering
+    desc: Run labctl Go tests and validate the example profile
     cmds:
       - go -C tools/labctl test ./cmd/labctl ./internal/labctl
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.scripts.test_split_compose_env
+      - scripts/labctl config validate --config config-example/profiles/myhost/services.yaml
 
   test:compose:
-    desc: Run Docker Compose and service integration tests
+    desc: Run Docker service tests
     cmds:
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.scripts.test_split_compose_env
       - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests/docker --top-level-directory .
 
   test:backup:
@@ -104,7 +103,7 @@ tasks:
       - task: test
       - task: bootstrap:test-shell
       - task: lint
-      - task: docker:update-example-env
+      - task: docker:update-example-profile
       - task: docs:build
 
   prepare-to-push:

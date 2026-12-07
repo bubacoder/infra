@@ -1,153 +1,337 @@
-# Docker service configuration for myhost
-# yaml-language-server: $schema=../services-schema.yaml
-# For an AMD GPU override, configure host-specific numeric group IDs:
-# defaults:
-#   environment:
-#     GPU_COMPOSE_SUFFIX: "amdgpu"
-#     GPU_RENDER_GID: "REPLACE_WITH_RENDER_GID"
-#     GPU_VIDEO_GID: "REPLACE_WITH_VIDEO_GID"
 backend: compose
+version: 1
+defaults:
+  environment:
+    PUID: example-value
+    PGID: example-value
+    TIMEZONE: Etc/UTC
+    MYDOMAIN: example.com
+    MYDOMAIN_TLS_SANS: example.com
+    LOCAL_NODE_IP: xxx.xxx.xxx.xxx
+    PRIMARY_NODE: example-value
+    PRIMARY_NODE_IP: xxx.xxx.xxx.xxx
+    SECONDARY_NODE: example-value
+    SECONDARY_NODE_IP: xxx.xxx.xxx.xxx
+    ADMIN_USER: admin
+    ADMIN_EMAIL: root@localhost
+    ADMIN_DISPLAYNAME: AdminUser
+    ADMIN_HOME: example-value
+    INFRA_CONFIG_PATH: example-value
+    DOCKER_VOLUMES: example-value
+    DB_BACKUP_ROOT: example-value
+    STORAGE_LOCAL: example-value
+    STORAGE_DOWNLOADS: example-value
+    STORAGE_TORRENT_DOWNLOADS: example-value
+    STORAGE_BACKUP: example-value
+    STORAGE_MEDIA: example-value
+    STORAGE_FAMILYMEDIA: example-value
+    STORAGE_CALIBRE_LIBRARY: example-value
+    STORAGE_CWA_INGEST_PATH: example-value
+    STORAGE_BACKGROUNDS: example-value
+    STORAGE_KIWIX: example-value
+    STORAGE_SYNCTHING: example-value
+    STORAGE_FRIGATE: example-value
+    STORAGE_WEBDAV: example-value
+    STORAGE_OBSIDIAN: example-value
+    GPU_COMPOSE_SUFFIX: example-value
+    GPU_RENDER_GID: example-value
+    GPU_VIDEO_GID: example-value
+  secrets:
+    ADMIN_PASSWORD:
+      file: secrets/ADMIN_PASSWORD
+    GITHUB_API_TOKEN:
+      file: secrets/GITHUB_API_TOKEN
+    CLOUDFLARE_DNS_API_TOKEN:
+      file: secrets/CLOUDFLARE_DNS_API_TOKEN
+    JELLYFIN_API_KEY:
+      file: secrets/JELLYFIN_API_KEY
+    LITELLM_MASTER_KEY:
+      file: secrets/LITELLM_MASTER_KEY
+    OPEN_WEBUI_AUTHENTIK_SIGNING_KEY:
+      file: secrets/OPEN_WEBUI_AUTHENTIK_SIGNING_KEY
+    GITEA_AUTHENTIK_CLIENT_ID:
+      file: secrets/GITEA_AUTHENTIK_CLIENT_ID
+    GITEA_AUTHENTIK_CLIENT_SECRET:
+      file: secrets/GITEA_AUTHENTIK_CLIENT_SECRET
+    GITEA_AUTHENTIK_SIGNING_KEY:
+      file: secrets/GITEA_AUTHENTIK_SIGNING_KEY
 services:
-  - core/docker-socket-proxy:
-      state: up
-  - core/crowdsec:
-      state: up
-  - core/traefik:
-      state: up
-  - core/authentik:
-      state: up
-  - core/homepage:
-      state: up
-  - core/adguardhome:
-      state: up
-  - core/adguardhome-sync:
-      state: up
-  - core/kopia:
-      state: up
-  - security/wg-easy:
-      state: up
-  - security/cloudflared:
-      state: up
-  - security/endlessh:
-      state: up
-  - security/frigate:
-      state: up
-  - infra/unifi-network-application:
-      state: up
-  - infra/ddclient:
-      state: up
-  - monitoring/scrutiny:
-      state: up
-  - monitoring/uptime-kuma:
-      state: up
-  - monitoring/prometheus:
-      state: up
-  - monitoring/grafana:
-      state: up
-  - automation/homeassistant:
-      state: up
-  - automation/n8n:
-      state: up
-  - automation/mosquitto:
-      state: up
-  - automation/esphome-device-builder:
-      state: up
-  - media/video/jellyfin:
-      state: up
-  - media/video/metube:
-      state: up
-  - media/photo/immich:
-      state: up
-  - media/audio/navidrome:
-      state: up
-  - media/ebook/calibre:
-      state: down
-  - media/ebook/calibre-web-automated:
-      state: up
-  - media/ebook/kiwix-serve:
-      state: up
-  - storage/qbittorrent:
-      state: up
-  - storage/samba:
-      state: up
-  - database/adminer:
-      state: up
-  - database/couchdb:
-      state: up
-  - database/mongodb:
-      state: up
-  - database/postgresql:
-      state: up
-  - database/mssql-server:
-      state: down
-  # - storage/syncthing:
-  #     state: up
-  # - storage/webdav:
-  #     state: up
-  # - storage/bees:
-  #     state: down
-  - dev/code-server:
-      state: up
-  - dev/gitea:
-      state: up
-  - dev/gitea-act-runner:
-      state: up
-  - dev/jupyter-notebook:
-      state: down
-  - dev/httpbin:
-      state: up
-  - dev/dev-sites:
-      state: up
-  - tools/mattermost:
-      state: up
-  - tools/homelab-docs:
-      state: up
-  - tools/vaultwarden:
-      state: up
-  - tools/openspeedtest:
-      state: up
-  - tools/cyberchef:
-      state: up
-  - tools/guacamole:
-      state: up
-  - tools/kasm:
-      state: down
-  - tools/stirling-pdf:
-      state: down
-  - tools/searxng:
-      state: up
-  - tools/firefox:
-      state: down
-  - tools/obsidian:
-      state: up
-  - tools/scanservjs:
-      state: up
-  - ai/ollama:
-      state: up
-  - ai/litellm:
-      state: up
-  - ai/open-webui:
-      state: up
-  - ai/sillytavern:
-      state: down
-  - ai/qdrant:
-      state: up
-  # - arr/radarr:
-  #     state: down
-  # - arr/sonarr:
-  #     state: down
-  # - arr/bazarr:
-  #     state: down
-  # - arr/prowlarr:
-  #     state: down
-  # - arr/jellyseerr:
-  #     state: down
-  # - arr/flaresolverr:
-  #     state: down
-
-  # - game/legendary-minecraft:
-  #     state: down
-  - personal/personal-web:
-      state: up
-  - personal/tales:
-      state: down
+- core/docker-socket-proxy:
+    state: up
+- core/crowdsec:
+    state: up
+- core/traefik:
+    state: up
+    environment:
+      CROWDSEC_ENABLED: example-value
+    secrets:
+      CROWDSEC_BOUNCER_API_KEY:
+        file: secrets/traefik/CROWDSEC_BOUNCER_API_KEY
+- core/authentik:
+    state: up
+    environment:
+      AUTHENTIK_URL: example-value
+    secrets:
+      AUTHENTIK_POSTGRESQL_PASSWORD_PATH:
+        file: secrets/authentik/AUTHENTIK_POSTGRESQL_PASSWORD_PATH
+        composeSecret: authentik-postgresql-password
+      AUTHENTIK_SECRET_KEY_PATH:
+        file: secrets/authentik/AUTHENTIK_SECRET_KEY_PATH
+        composeSecret: authentik-secret-key
+- core/homepage:
+    state: up
+    environment:
+      LOCATION_CITY: Greenwich
+      LOCATION_LATITUDE: '51.48'
+      LOCATION_LONGITUDE: '0.00'
+- core/adguardhome:
+    state: up
+- core/adguardhome-sync:
+    state: up
+    secrets:
+      ADGUARDHOME_USERNAME:
+        file: secrets/adguardhome-sync/ADGUARDHOME_USERNAME
+      ADGUARDHOME_PASSWORD:
+        file: secrets/adguardhome-sync/ADGUARDHOME_PASSWORD
+- core/kopia:
+    state: up
+    secrets:
+      KOPIA_B2_REPOSITORY_PASSWORD:
+        file: secrets/kopia/KOPIA_B2_REPOSITORY_PASSWORD
+- security/wg-easy:
+    state: up
+    secrets:
+      WG_EASY_AUTHENTIK_CLIENT_ID:
+        file: secrets/wg-easy/WG_EASY_AUTHENTIK_CLIENT_ID
+      WG_EASY_AUTHENTIK_CLIENT_SECRET:
+        file: secrets/wg-easy/WG_EASY_AUTHENTIK_CLIENT_SECRET
+- security/cloudflared:
+    state: up
+    secrets:
+      CLOUDFLARE_TUNNEL_TOKEN:
+        file: secrets/cloudflared/CLOUDFLARE_TUNNEL_TOKEN
+- security/endlessh:
+    state: up
+- security/frigate:
+    state: up
+    secrets:
+      FRIGATE_CAMERA_USER:
+        file: secrets/frigate/FRIGATE_CAMERA_USER
+      FRIGATE_CAMERA_PASSWORD:
+        file: secrets/frigate/FRIGATE_CAMERA_PASSWORD
+      FRIGATE_CAMERA_IP:
+        file: secrets/frigate/FRIGATE_CAMERA_IP
+- infra/unifi-network-application:
+    state: up
+    secrets:
+      UNIFI_MONGO_DBNAME:
+        file: secrets/unifi-network-application/UNIFI_MONGO_DBNAME
+      UNIFI_MONGO_USERNAME:
+        file: secrets/unifi-network-application/UNIFI_MONGO_USERNAME
+      UNIFI_MONGO_PASSWORD:
+        file: secrets/unifi-network-application/UNIFI_MONGO_PASSWORD
+      UNIFI_LOCAL_VIEWONLY_USERNAME:
+        file: secrets/unifi-network-application/UNIFI_LOCAL_VIEWONLY_USERNAME
+      UNIFI_LOCAL_VIEWONLY_PASSWORD:
+        file: secrets/unifi-network-application/UNIFI_LOCAL_VIEWONLY_PASSWORD
+- infra/ddclient:
+    state: up
+- monitoring/scrutiny:
+    state: up
+- monitoring/uptime-kuma:
+    state: up
+- monitoring/prometheus:
+    state: up
+- monitoring/grafana:
+    state: up
+    environment:
+      GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH: example-value
+    secrets:
+      GRAFANA_AUTHENTIK_CLIENT_ID:
+        file: secrets/grafana/GRAFANA_AUTHENTIK_CLIENT_ID
+- automation/homeassistant:
+    state: up
+- automation/n8n:
+    state: up
+    secrets:
+      N8N_ENCRYPTION_KEY:
+        file: secrets/n8n/N8N_ENCRYPTION_KEY
+      N8N_USER_MANAGEMENT_JWT_SECRET:
+        file: secrets/n8n/N8N_USER_MANAGEMENT_JWT_SECRET
+      N8N_POSTGRES_USER:
+        file: secrets/n8n/N8N_POSTGRES_USER
+      N8N_POSTGRES_PASSWORD:
+        file: secrets/n8n/N8N_POSTGRES_PASSWORD
+      N8N_POSTGRES_DB:
+        file: secrets/n8n/N8N_POSTGRES_DB
+- automation/mosquitto:
+    state: up
+- automation/esphome-device-builder:
+    state: up
+- media/video/jellyfin:
+    state: up
+- media/video/metube:
+    state: up
+- media/photo/immich:
+    state: up
+    secrets:
+      IMMICH_AUTHENTIK_CLIENT_ID:
+        file: secrets/immich/IMMICH_AUTHENTIK_CLIENT_ID
+      IMMICH_AUTHENTIK_SIGNING_KEY:
+        file: secrets/immich/IMMICH_AUTHENTIK_SIGNING_KEY
+      IMMICH_POSTGRES_PASSWORD:
+        file: secrets/immich/IMMICH_POSTGRES_PASSWORD
+- media/audio/navidrome:
+    state: up
+- media/ebook/calibre:
+    state: down
+- media/ebook/calibre-web-automated:
+    state: up
+    secrets:
+      CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID:
+        file: secrets/calibre-web-automated/CALIBRE_WEB_AUTOMATED_AUTHENTIK_CLIENT_ID
+      HARDCOVER_TOKEN:
+        file: secrets/calibre-web-automated/HARDCOVER_TOKEN
+- media/ebook/kiwix-serve:
+    state: up
+- storage/qbittorrent:
+    state: up
+- storage/samba:
+    state: up
+- storage/bees:
+    state: up
+    environment:
+      BEES_BTRFS_UUID: example-value
+      BEES_DB_SIZE: example-value
+- database/adminer:
+    state: up
+    environment:
+      ADMINER_DEFAULT_SERVER: example-value
+      ADMINER_DESIGN: example-value
+      ADMINER_PLUGINS: example-value
+- database/couchdb:
+    state: up
+    secrets:
+      COUCHDB_USER:
+        file: secrets/couchdb/COUCHDB_USER
+      COUCHDB_PASSWORD:
+        file: secrets/couchdb/COUCHDB_PASSWORD
+- database/mongodb:
+    state: up
+    secrets:
+      MONGO_ROOT_USERNAME:
+        file: secrets/mongodb/MONGO_ROOT_USERNAME
+      MONGO_ROOT_PASSWORD:
+        file: secrets/mongodb/MONGO_ROOT_PASSWORD
+- database/postgresql:
+    state: up
+    secrets:
+      POSTGRES_USER:
+        file: secrets/postgresql/POSTGRES_USER
+      POSTGRES_PASSWORD:
+        file: secrets/postgresql/POSTGRES_PASSWORD
+      POSTGRES_DB:
+        file: secrets/postgresql/POSTGRES_DB
+- database/mssql-server:
+    state: down
+    environment: {}
+    secrets:
+      MSSQL_SA_PASSWORD:
+        file: secrets/mssql-server/MSSQL_SA_PASSWORD
+- dev/code-server:
+    state: up
+- dev/gitea:
+    state: up
+    secrets:
+      GITEA_SECRET_KEY:
+        file: secrets/gitea/GITEA_SECRET_KEY
+      GITEA_INTERNAL_TOKEN:
+        file: secrets/gitea/GITEA_INTERNAL_TOKEN
+- dev/gitea-act-runner:
+    state: up
+    secrets:
+      GITEA_RUNNER_REGISTRATION_TOKEN:
+        file: secrets/gitea-act-runner/GITEA_RUNNER_REGISTRATION_TOKEN
+- dev/jupyter-notebook:
+    state: down
+- dev/httpbin:
+    state: up
+- dev/dev-sites:
+    state: up
+- tools/mattermost:
+    state: up
+    secrets:
+      MATTERMOST_POSTGRES_USER:
+        file: secrets/mattermost/MATTERMOST_POSTGRES_USER
+      MATTERMOST_POSTGRES_PASSWORD:
+        file: secrets/mattermost/MATTERMOST_POSTGRES_PASSWORD
+      MATTERMOST_POSTGRES_DB:
+        file: secrets/mattermost/MATTERMOST_POSTGRES_DB
+- tools/homelab-docs:
+    state: up
+- tools/vaultwarden:
+    state: up
+- tools/openspeedtest:
+    state: up
+- tools/cyberchef:
+    state: up
+- tools/guacamole:
+    state: up
+    secrets:
+      GUACAMOLE_AUTHENTIK_CLIENT_ID:
+        file: secrets/guacamole/GUACAMOLE_AUTHENTIK_CLIENT_ID
+      GUACAMOLE_AUTHENTIK_SIGNING_KEY:
+        file: secrets/guacamole/GUACAMOLE_AUTHENTIK_SIGNING_KEY
+- tools/stirling-pdf:
+    state: up
+- tools/searxng:
+    state: up
+    secrets:
+      SEARXNG_SECRET:
+        file: secrets/searxng/SEARXNG_SECRET
+- tools/obsidian:
+    state: up
+    environment: {}
+    secrets:
+      OBSIDIAN_LIVESYNC_DATABASE_NAME:
+        file: secrets/obsidian/OBSIDIAN_LIVESYNC_DATABASE_NAME
+      OBSIDIAN_LIVESYNC_PASSPHRASE:
+        file: secrets/obsidian/OBSIDIAN_LIVESYNC_PASSPHRASE
+- tools/scanservjs:
+    state: up
+    environment:
+      SCANSERVJS_SANED_NET_HOSTS: example-value
+      SCANSERVJS_AIRSCAN_DEVICES: example-value
+      SCANSERVJS_PIXMA_HOSTS: example-value
+      SCANSERVJS_OCR_LANG: example-value
+- ai/ollama:
+    state: up
+- ai/litellm:
+    state: up
+    secrets:
+      ANTHROPIC_API_KEY:
+        file: secrets/litellm/ANTHROPIC_API_KEY
+      OPENAI_API_KEY:
+        file: secrets/litellm/OPENAI_API_KEY
+      GEMINI_API_KEY:
+        file: secrets/litellm/GEMINI_API_KEY
+      OPENROUTER_API_KEY:
+        file: secrets/litellm/OPENROUTER_API_KEY
+- ai/open-webui:
+    state: up
+    secrets:
+      OPEN_WEBUI_SECRET_KEY:
+        file: secrets/open-webui/OPEN_WEBUI_SECRET_KEY
+      OPEN_WEBUI_AUTHENTIK_CLIENT_ID:
+        file: secrets/open-webui/OPEN_WEBUI_AUTHENTIK_CLIENT_ID
+      OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET:
+        file: secrets/open-webui/OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET
+- ai/sillytavern:
+    state: down
+- ai/qdrant:
+    state: up
+    secrets:
+      QDRANT_API_KEY:
+        file: secrets/qdrant/QDRANT_API_KEY
+- personal/personal-web:
+    state: up

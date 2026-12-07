@@ -29,6 +29,7 @@ type KubernetesOptions struct {
 	Environment                              []string
 	SecretFiles                              map[string]map[string]string
 	SecretEnvironment                        map[string]map[string]secretReference
+	SecretMounts                             map[string]secretReference
 	RetireSecretKeys                         map[string][]string
 }
 

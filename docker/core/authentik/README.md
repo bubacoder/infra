@@ -25,8 +25,11 @@ openssl rand -out config/profiles/<host>/secrets/authentik/secret-key -hex 60
 chmod 600 config/profiles/<host>/secrets/authentik/postgresql-password config/profiles/<host>/secrets/authentik/secret-key
 ```
 
-Set `AUTHENTIK_SECRETS_PATH` in the Authentik stack's `services.yaml` environment
-to this directory. Do not commit the generated files.
+Declare both files under `secrets` in the Authentik stack's `services.yaml`,
+using the `composeSecret` mappings shown in the
+[deployment guide](../../../docs/authentik.md#deploy-the-stack). Paths are
+relative to the profile manifest. For an existing installation, reference the
+original files; do not generate replacements or commit the files.
 
 ## Application SSO
 

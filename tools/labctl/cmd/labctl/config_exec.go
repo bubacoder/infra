@@ -44,7 +44,18 @@ func runConfigExec(ctx context.Context, root string, args []string, stdout, stde
 		return 2
 	}
 	var values map[string]string
-	if defaults {
+	backend, err := labctl.ConfigBackend(filename, "")
+	if err != nil {
+		fmt.Fprintln(stderr, "Error:", err)
+		return 1
+	}
+	if backend == "kubernetes" && defaults {
+		fmt.Fprintln(stderr, "Error: Kubernetes config exec requires a selected stack")
+		return 2
+	}
+	if backend == "kubernetes" {
+		values, err = labctl.ResolveKubernetesVariables(filename, stack, names)
+	} else if defaults {
 		values, err = labctl.ResolveDockerDefaults(filename, names)
 	} else {
 		values, err = labctl.ResolveDockerVariables(filename, stack, names)

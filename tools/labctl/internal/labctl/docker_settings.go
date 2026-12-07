@@ -18,6 +18,9 @@ func (s dockerSettings) validate() error {
 		if !interpolationKey.MatchString(key) || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") {
 			return errors.New("invalid Docker secret file reference")
 		}
+		if ref.ComposeSecret != "" && !validSecretName(ref.ComposeSecret) {
+			return errors.New("invalid Compose secret name")
+		}
 		if _, exists := s.Environment[key]; exists {
 			return fmt.Errorf("Docker variable %s cannot be both environment and secret in the same scope", key)
 		}
@@ -81,7 +84,18 @@ func resolveDockerSettings(dir string, defaults, stack dockerSettings) (map[stri
 		if err != nil {
 			return nil, errors.New("invalid or unsafe Docker secret file")
 		}
-		env[key] = string(value)
+		if ref.ComposeSecret != "" {
+			path := ref.File
+			if path == "~" || strings.HasPrefix(path, "~/") {
+				return nil, errors.New("Compose file secret requires an absolute or profile-relative path")
+			}
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(base, path)
+			}
+			env[key] = path
+		} else {
+			env[key] = string(value)
+		}
 	}
 	return env, nil
 }
@@ -195,7 +209,18 @@ func resolveSelectedDockerVariables(filename string, defaults, selected dockerSe
 			if err != nil {
 				return nil, errors.New("invalid or unsafe Docker secret file")
 			}
-			result[name] = string(value)
+			if ref.ComposeSecret != "" {
+				if ref.File == "~" || strings.HasPrefix(ref.File, "~/") {
+					return nil, errors.New("Compose file secret requires an absolute or profile-relative path")
+				}
+				path := ref.File
+				if !filepath.IsAbs(path) {
+					path = filepath.Join(base, path)
+				}
+				result[name] = path
+			} else {
+				result[name] = string(value)
+			}
 		} else {
 			return nil, fmt.Errorf("requested Docker variable %s is not declared", name)
 		}

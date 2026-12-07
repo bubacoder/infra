@@ -7,6 +7,31 @@ import (
 	"testing"
 )
 
+func TestSecretFileTrailingLineEnding(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"no newline", "secret", "secret"},
+		{"single line LF", "secret\n", "secret"},
+		{"single line CRLF", "secret\r\n", "secret"},
+		{"multiline", "first\nsecond\n", "first\nsecond"},
+		{"blank line preserved", "first\nsecond\n\n", "first\nsecond\n"},
+		{"CRLF blank line preserved", "first\r\n\r\n", "first\r\n"},
+		{"bare CR preserved", "secret\r", "secret\r"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "secret"), []byte(tc.input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			value, err := readSecretFile("secret", dir)
+			if err != nil || string(value) != tc.want {
+				t.Fatalf("unexpected normalized secret: %q, error: %v", value, err)
+			}
+		})
+	}
+}
+
 func TestSecretFileSafety(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret")

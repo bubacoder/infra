@@ -305,10 +305,41 @@ func workloadSecretRefs(object kubeObject) [][2]string {
 	template, _ := spec["template"].(map[string]any)
 	pod, _ := template["spec"].(map[string]any)
 	var refs [][2]string
+	// Only explicit key projections mounted by a container are counted.
+	// Whole-Secret and projected volumes remain unsupported for retirement.
+	type mountedKey struct {
+		ref  [2]string
+		path string
+	}
+	volumes := map[string][]mountedKey{}
+	rawVolumes, _ := pod["volumes"].([]any)
+	for _, rawVolume := range rawVolumes {
+		volume, _ := rawVolume.(map[string]any)
+		secret, _ := volume["secret"].(map[string]any)
+		items, _ := secret["items"].([]any)
+		for _, rawItem := range items {
+			item, _ := rawItem.(map[string]any)
+			if text(volume, "name") != "" && text(secret, "secretName") != "" && text(item, "key") != "" && text(item, "path") != "" {
+				volumes[text(volume, "name")] = append(volumes[text(volume, "name")], mountedKey{[2]string{text(secret, "secretName"), text(item, "key")}, text(item, "path")})
+			}
+		}
+	}
 	for _, kind := range []string{"containers", "initContainers"} {
 		containers, _ := pod[kind].([]any)
 		for _, raw := range containers {
 			container, _ := raw.(map[string]any)
+			mounts, _ := container["volumeMounts"].([]any)
+			for _, rawMount := range mounts {
+				mount, _ := rawMount.(map[string]any)
+				if text(mount, "subPathExpr") != "" {
+					continue
+				}
+				for _, item := range volumes[text(mount, "name")] {
+					if subPath := text(mount, "subPath"); subPath == "" || subPath == item.path {
+						refs = append(refs, item.ref)
+					}
+				}
+			}
 			env, _ := container["env"].([]any)
 			for _, rawEnv := range env {
 				entry, _ := rawEnv.(map[string]any)

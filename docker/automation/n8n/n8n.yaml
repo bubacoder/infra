@@ -35,7 +35,9 @@ services:
   n8n-init:
     image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
     container_name: n8n-init
-    command: ["sh", "-c", "chown -R 1000:1000 /home/node/.n8n"]
+    # PostgreSQL uses a nested host directory with a different owner. Never
+    # traverse it, even when this initializer is rerun while PostgreSQL is up.
+    command: ["sh", "-c", "find /home/node/.n8n -path /home/node/.n8n/postgres-data -prune -o -exec chown -h 1000:1000 {} +"]
     volumes:
       - ${DOCKER_VOLUMES}/n8n:/home/node/.n8n
 

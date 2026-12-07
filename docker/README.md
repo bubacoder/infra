@@ -135,7 +135,16 @@ commands use `config/profiles/<hostname>/services.yaml`:
 | `task docker:pull-all` | Pull images for all registered services, including disabled ones |
 | `task docker:stop` | Bring down registered services |
 | `task docker:apply-update` | Update services, prune old unused images and show restart events |
-| `task docker:update-example-env` | Regenerate sanitized services and schema examples from the local host configuration |
+| `task docker:update-example-profile` | Regenerate the sanitized services example from the local host profile |
+
+Generated profiles use placeholder values and paths. Review Compose secret names
+against the stack definitions and provide private files before deployment.
+The generator also accepts a Kubernetes services profile:
+
+```sh
+python3 scripts/update-example-profile.py config/profiles/k3s/services.yaml \
+  /path/to/example-services.yaml
+```
 
 Updating the container image tags is automated with [Renovate](https://docs.renovatebot.com/).
 Check mutable image tags with `task docker:check-updates`.

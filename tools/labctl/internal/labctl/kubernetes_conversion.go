@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,15 @@ import (
 func (b *kubernetesBackend) convert(ctx context.Context, compose, dir string) ([]kubeObject, error) {
 	output := filepath.Join(dir, "generated.yaml")
 	args := []string{"--compose", compose, "--output", output}
+	names := make([]string, 0, len(b.options.SecretMounts))
+	for name := range b.options.SecretMounts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		ref := b.options.SecretMounts[name]
+		args = append(args, "--secret-map", name+"="+ref.Name+"/"+ref.Key)
+	}
 	for _, config := range b.options.ConverterConfigs {
 		args = append(args, "--config", config)
 	}

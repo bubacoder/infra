@@ -47,6 +47,11 @@ shared and per-stack settings from `services.yaml`, passes them through the
 child environment and disables implicit Compose `.env` loading. Explicit
 Compose service `env_file` directives remain separate.
 
+Labctl secret file inputs remove one final LF or CRLF line ending, if present;
+interior line endings and preceding blank lines are preserved. Previously all
+trailing CR and LF characters were removed, so review credentials that relied on
+that behavior before applying a configuration.
+
 When the merged manifest supplies `GPU_COMPOSE_SUFFIX`, labctl also supplies the
 existing `<name>-<suffix>.yaml` Compose override. Before `up` or `recreate`,
 labctl creates missing external bridge networks declared by the stack.
@@ -109,7 +114,7 @@ reserved for this shortcut, not a separately initialized profile.
 | Single-stack operations | `pull`, `up`, `down`, `restart`, `recreate`, `config`, `logs` | `up`, `down`; manifest selects backend, or use explicit `--backend kubernetes` without a manifest |
 | Manifest `config validate` | Structure and non-secret variable references | Structure and bounded settings only |
 | Validation side effects | No credential reads or Docker calls | No input-file/credential reads, conversion, receipts or cluster calls |
-| `config env`, `exec`, `compare-secret` | Supported; Docker configuration only | Not supported |
+| `config env`, `exec`, `compare-secret` | Supported | `exec` supports selected-stack variables only; other operations unsupported |
 | `down` | Compose teardown | Scale verified Deployments to zero; retain other resources |
 | Ownership | Existing Compose contract; no labctl receipts | Durable receipts, target identity, resource UIDs and owner markers |
 | Readiness | No general application acceptance guarantee | Desired-state submission only; no rollout wait |
@@ -379,6 +384,27 @@ transaction. Omitted stacks are neither stopped nor pruned. Preserve receipts
 after partial failure and investigate before retrying.
 
 ### Managed secrets
+
+For file-mounted credentials, keep the mount and its consumers in the shared
+Compose definition. Declare a profile secret with `file` and `composeSecret`,
+for example `PASSWORD_PATH: {file: secrets/password, composeSecret: password}`.
+Compose receives the validated source path as `PASSWORD_PATH`; use it in the
+top-level Compose secret's `file` setting. Kubernetes maps the named Compose
+secret to a managed `<compose-secret>-credentials` Secret, key `value`, without
+reading the original Compose source. Multiple services can mount the same key.
+Mount targets remain in Compose, rather than a second profile-level mount path.
+Existing `file`-only declarations retain their environment-variable semantics.
+Mounted files use subPath and require workload rollout after rotation; labctl's
+secret revision annotations provide that rollout when managed content changes.
+
+Kubernetes `config exec --stack ... --name ... -- COMMAND` is available for
+trusted application configuration helpers. It resolves only named inputs from
+the selected stack, without conversion or cluster access. Environment values
+remain literal, as with Kubernetes deployment inputs. File-mounted declarations
+are rejected by this interface; credential contents never become a path variable.
+Credentials needed only by such a helper belong in Kubernetes `helperSecrets`
+using the same `{file: path}` shape. They are not passed to conversion, mounted,
+or created as Kubernetes Secrets. Only explicitly requested values are read.
 
 Kubernetes manifest `secrets` uses the same `{file: path}` input shape as Docker,
 but values are not passed to Konverter as interpolation inputs. Each declared
