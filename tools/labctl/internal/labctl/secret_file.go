@@ -15,8 +15,8 @@ import (
 
 const maxSecretFileBytes = 1 << 20
 
-// readSecretFile follows the bootstrap credential-file contract. Filesystem
-// errors are deliberately redacted: paths and secret bytes are never reported.
+// readSecretFile applies labctl's credential-file contract. Filesystem errors
+// are deliberately redacted: paths and secret bytes are never reported.
 func readSecretFile(reference, base string) ([]byte, error) {
 	bad := func() ([]byte, error) { return nil, errors.New("invalid or unsafe secret file") }
 	if reference == "" || strings.ContainsRune(reference, 0) {
@@ -70,7 +70,12 @@ func readSecretFile(reference, base string) ([]byte, error) {
 	if err != nil || len(content) > maxSecretFileBytes || !utf8.Valid(content) {
 		return bad()
 	}
-	content = bytes.TrimRight(content, "\r\n")
+	// Remove one terminal line ending, preserving any preceding blank lines.
+	if bytes.HasSuffix(content, []byte("\r\n")) {
+		content = content[:len(content)-2]
+	} else if bytes.HasSuffix(content, []byte("\n")) {
+		content = content[:len(content)-1]
+	}
 	if len(content) == 0 || bytes.IndexByte(content, 0) >= 0 {
 		return bad()
 	}

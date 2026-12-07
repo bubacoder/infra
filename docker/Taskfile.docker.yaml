@@ -112,7 +112,7 @@ tasks:
     cmds:
       - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once --cleanup --monitor-only
 
-  update-example-env:
-    desc: Regenerate sanitized Docker services and schema examples
+  update-example-profile:
+    desc: Regenerate the sanitized Docker services profile example
     cmds:
-      - python3 scripts/update-example-env.py config/profiles/localhost/services.yaml config-example/profiles/myhost/services.yaml
+      - python3 scripts/update-example-profile.py config/profiles/localhost/services.yaml config-example/profiles/myhost/services.yaml

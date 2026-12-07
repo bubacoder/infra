@@ -113,6 +113,8 @@ definitions:
         $ref: '#/definitions/environment'
       secrets:
         $ref: '#/definitions/secrets'
+      helperSecrets:
+        $ref: '#/definitions/helperSecrets'
       retireSecretKeys:
         type: object
         additionalProperties:
@@ -129,6 +131,21 @@ definitions:
     additionalProperties:
       type: string
   secrets:
+    type: object
+    propertyNames:
+      pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+    additionalProperties:
+      type: object
+      required: [file]
+      additionalProperties: false
+      properties:
+        composeSecret:
+          type: string
+          minLength: 1
+        file:
+          type: string
+          minLength: 1
+  helperSecrets:
     type: object
     propertyNames:
       pattern: '^[A-Za-z_][A-Za-z0-9_]*$'

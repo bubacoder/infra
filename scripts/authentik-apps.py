@@ -508,11 +508,15 @@ def apply(manifest: dict, client: AuthentikClient, routes_path: Path, lock_path:
 
 def labctl_values(config: Path, stack: str, names: list[str]) -> dict[str, str]:
     """Receive selected values through a private pipe; never print diagnostics."""
+    aliases = {}
+    if yaml.safe_load(config.read_text()).get("backend") == "kubernetes" and stack == "ai/open-webui":
+        aliases = {"OPEN_WEBUI_AUTHENTIK_CLIENT_SECRET": "OAUTH_CLIENT_SECRET"}
+    resolved_names = [aliases.get(name, name) for name in names]
     command = [str(ROOT / "scripts/labctl"), "config", "exec", "--config", str(config), "--stack", stack]
-    for name in names:
+    for name in resolved_names:
         command.extend(("--name", name))
     program = "import json,os,sys; json.dump({k:os.environ[k] for k in sys.argv[1:]},sys.stdout)"
-    command.extend(("--", sys.executable, "-c", program, *names))
+    command.extend(("--", sys.executable, "-c", program, *resolved_names))
     try:
         result = subprocess.run(command, check=False, capture_output=True, text=True)  # noqa: S603
         if result.returncode:
@@ -520,9 +524,9 @@ def labctl_values(config: Path, stack: str, names: list[str]) -> dict[str, str]:
         values = json.loads(result.stdout)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ConfigError(f"Cannot resolve selected labctl settings for {stack}") from error
-    if not isinstance(values, dict) or set(values) != set(names) or any(not isinstance(value, str) for value in values.values()):
+    if not isinstance(values, dict) or set(values) != set(resolved_names) or any(not isinstance(value, str) for value in values.values()):
         raise ConfigError(f"Invalid selected labctl settings for {stack}")
-    return values
+    return {name: values[aliases.get(name, name)] for name in names}
 
 
 def load_labctl_batch(config: Path, path: Path, host_dir: Path) -> dict:
@@ -584,6 +588,10 @@ def run(args: argparse.Namespace) -> int:
         bind_labctl_client_secret(manifest["applications"][0], env, names)
     else:
         manifest = load_labctl_batch(config, args.manifest, host_dir)
+    if yaml.safe_load(config.read_text()).get("backend") == "kubernetes" and any(
+        app["provider"]["type"] == "proxy_forward_auth" for app in manifest["applications"]
+    ):
+        raise ConfigError("Kubernetes ForwardAuth route management is not configured; refusing to modify Docker routes")
     routes = load_outpost_routes(args.outpost_routes)
     token_path = manifest["authentik"]["token_file"]
     if not token_path.is_file() or not (token := token_path.read_text().strip()):

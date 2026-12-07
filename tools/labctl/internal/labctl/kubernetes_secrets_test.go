@@ -18,6 +18,64 @@ type secretCollisionCommands struct {
 	injected bool
 }
 
+func TestMountedSecretConsumers(t *testing.T) {
+	var object kubeObject
+	input := `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"app","namespace":"test"},"spec":{"template":{"spec":{"volumes":[{"name":"credentials","secret":{"secretName":"shared","items":[{"key":"password","path":"value"},{"key":"other","path":"other"}]}}],"containers":[{"name":"app","volumeMounts":[{"name":"credentials","mountPath":"/run/secrets/password","subPath":"value","readOnly":true}]}]}}}}`
+	if err := json.Unmarshal([]byte(input), &object); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]map[string]string{"shared": {"password": "unused"}}
+	if err := validateManagedSecretConsumers([]kubeObject{object}, files); err != nil {
+		t.Fatal(err)
+	}
+	files["shared"]["other"] = "unused"
+	if err := validateManagedSecretConsumers([]kubeObject{object}, files); err == nil {
+		t.Fatal("unmounted projected key was accepted")
+	}
+	if !unsupportedSecretUse(object["spec"], "shared") {
+		t.Fatal("mounted Secret must continue to block retirement")
+	}
+}
+
+func TestMountedSecretRotationUpdatesAllConsumers(t *testing.T) {
+	var first kubeObject
+	input := `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"first","namespace":"test"},"spec":{"template":{"metadata":{},"spec":{"volumes":[{"name":"credentials","secret":{"secretName":"shared","items":[{"key":"password","path":"value"}]}}],"containers":[{"name":"app","volumeMounts":[{"name":"credentials","mountPath":"/run/secrets/password","subPath":"value","readOnly":true}]}]}}}}`
+	if err := json.Unmarshal([]byte(input), &first); err != nil {
+		t.Fatal(err)
+	}
+	var second kubeObject
+	if err := json.Unmarshal([]byte(strings.Replace(input, `"name":"first"`, `"name":"second"`, 1)), &second); err != nil {
+		t.Fatal(err)
+	}
+	secret := kubeObject{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{
+		"name": "shared", "namespace": "test", "annotations": map[string]any{},
+	}, "data": map[string]any{"password": "bmV3"}}
+	live := kubeObject{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{
+		"name": "shared", "namespace": "test", "annotations": map[string]any{secretRevisionAnnotation: strings.Repeat("a", 32)},
+	}, "data": map[string]any{"password": "b2xk"}}
+	if err := prepareSecretRollouts([]kubeObject{secret, first, second}, map[string]kubeObject{reference(secret).key(): live}, nil); err != nil {
+		t.Fatal(err)
+	}
+	revision := text(secret.metadata()["annotations"].(map[string]any), secretRevisionAnnotation)
+	if revision == strings.Repeat("a", 32) {
+		t.Fatal("changed Secret retained its old revision")
+	}
+	for _, workload := range []kubeObject{first, second} {
+		spec := workload["spec"].(map[string]any)
+		template := spec["template"].(map[string]any)
+		metadata := template["metadata"].(map[string]any)
+		annotations := metadata["annotations"].(map[string]any)
+		if len(annotations) != 1 {
+			t.Fatal("mounted consumer has no rollout annotation")
+		}
+		for _, value := range annotations {
+			if value != revision {
+				t.Fatal("mounted consumer has incorrect rollout revision")
+			}
+		}
+	}
+}
+
 func (c *secretCollisionCommands) Run(ctx context.Context, executable string, in Invocation) error {
 	if executable == "kubectl" && len(in.Args) > 5 && in.Args[5] == "create" &&
 		in.Stdin != nil && !c.injected && !strings.Contains(strings.Join(in.Args, " "), "--dry-run=server") {

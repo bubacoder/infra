@@ -2,6 +2,9 @@
 
 This guide deploys Authentik as the identity provider for a new homelab.
 
+For the separate labctl-managed Kubernetes instance, use
+[Authentik on Kubernetes](authentik-kubernetes.md).
+
 ## What This Provides
 
 - Local administrator accounts for break-glass recovery.
@@ -46,8 +49,22 @@ openssl rand -out secret-key -hex 60
 chmod 600 postgresql-password secret-key
 ```
 
-5. Set `AUTHENTIK_SECRETS_PATH` in the `core/authentik` stack's environment in
-   `config/profiles/<host>/services.yaml` to the host secret directory.
+5. Declare the files in the `core/authentik` entry of
+   `config/profiles/<host>/services.yaml`:
+
+   ```yaml
+   secrets:
+     AUTHENTIK_POSTGRESQL_PASSWORD_PATH:
+       file: secrets/authentik/postgresql-password
+       composeSecret: authentik-postgresql-password
+     AUTHENTIK_SECRET_KEY_PATH:
+       file: secrets/authentik/secret-key
+       composeSecret: authentik-secret-key
+   ```
+
+   Paths are relative to the profile manifest. For an existing installation,
+   reference its original files; preserve the original secret key and database
+   password rather than generating replacements.
 
 6. Register `core/authentik` in the manifest with `state: up`.
 7. Create the isolated Docker network and connect Traefik:

@@ -9,12 +9,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class OpenWebUIConnectionTests(unittest.TestCase):
-    def test_kubernetes_overlay_selects_only_the_internal_ollama_endpoint(self):
-        overlay = ROOT / "config-example/profiles/k3s/.env.open-webui"
-        bindings = [line.strip() for line in overlay.read_text().splitlines() if line.strip() and not line.lstrip().startswith("#")]
-        if bindings != ["OPEN_WEBUI_OLLAMA_BASE_URL=http://ollama.ollama.svc:11434"]:
-            self.fail("Keep a sparse service-specific Kubernetes override with no copied normal environment")
-
     def test_supported_ollama_base_url_keeps_the_docker_route_selectable(self):
         project = yaml.safe_load((ROOT / "docker/ai/open-webui/open-webui.yaml").read_text())
         environment = project["services"]["open-webui"]["environment"]

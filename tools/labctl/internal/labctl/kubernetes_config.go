@@ -25,11 +25,13 @@ type kubernetesSettings struct {
 	DependencyPolicy   string                         `yaml:"dependencyPolicy"`
 	Environment        map[string]string              `yaml:"environment"`
 	Secrets            map[string]secretFileReference `yaml:"secrets"`
+	HelperSecrets      map[string]secretFileReference `yaml:"helperSecrets"`
 	RetireSecretKeys   map[string][]string            `yaml:"retireSecretKeys"`
 }
 
 type secretFileReference struct {
-	File string `yaml:"file"`
+	File          string `yaml:"file"`
+	ComposeSecret string `yaml:"composeSecret,omitempty"`
 }
 
 type secretReference struct {
@@ -144,6 +146,17 @@ func (s kubernetesSettings) validate() error {
 		if !interpolationKey.MatchString(key) || len(key) > 253 || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") {
 			return errors.New("invalid secret file reference")
 		}
+		if ref.ComposeSecret != "" && !validSecretName(ref.ComposeSecret) {
+			return errors.New("invalid Compose secret name")
+		}
+	}
+	for key, ref := range s.HelperSecrets {
+		if !interpolationKey.MatchString(key) || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") || ref.ComposeSecret != "" {
+			return errors.New("invalid helper secret file reference")
+		}
+		if _, exists := s.Secrets[key]; exists {
+			return errors.New("helper secret conflicts with workload secret")
+		}
 	}
 	for service, keys := range s.RetireSecretKeys {
 		if !validSecretName(service+"-credentials") || strings.Contains(service, ".") || len(keys) == 0 {
@@ -202,6 +215,7 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 	}
 	target.SecretFiles = map[string]map[string]string{}
 	target.SecretEnvironment = map[string]map[string]secretReference{}
+	target.SecretMounts = map[string]secretReference{}
 	target.RetireSecretKeys = map[string][]string{}
 	for _, src := range []map[string][]string{defaults.RetireSecretKeys, stack.RetireSecretKeys} {
 		for service, keys := range src {
@@ -228,14 +242,59 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 		return errors.New("cannot inspect Compose secret consumers")
 	}
 	var raw struct {
+		Secrets  map[string]any `yaml:"secrets"`
 		Services map[string]struct {
-			Environment any `yaml:"environment"`
+			Environment any   `yaml:"environment"`
+			Secrets     []any `yaml:"secrets"`
 		} `yaml:"services"`
 	}
 	if err := yaml.Unmarshal(content, &raw); err != nil {
 		return errors.New("cannot inspect Compose secret consumers")
 	}
 	for key, ref := range secrets {
+		if ref.ComposeSecret != "" {
+			if _, ok := raw.Secrets[ref.ComposeSecret]; !ok {
+				return errors.New("file secret must reference a declared Compose secret")
+			}
+			used := false
+			for _, service := range raw.Services {
+				for _, item := range service.Secrets {
+					switch item := item.(type) {
+					case string:
+						used = used || item == ref.ComposeSecret
+					case map[string]any:
+						used = used || item["source"] == ref.ComposeSecret
+					}
+				}
+			}
+			if !used {
+				return errors.New("file secret has no Compose consumer")
+			}
+			if target.SecretMounts == nil {
+				target.SecretMounts = map[string]secretReference{}
+			}
+			if _, exists := target.SecretMounts[ref.ComposeSecret]; exists {
+				return errors.New("duplicate Compose file secret mapping")
+			}
+			name := ref.ComposeSecret + "-credentials"
+			file := ref.File
+			if !filepath.IsAbs(file) && file != "~" && !strings.HasPrefix(file, "~/") {
+				base, err := filepath.EvalSymlinks(dir)
+				if err != nil {
+					return errors.New("cannot resolve Kubernetes configuration directory")
+				}
+				file = filepath.Join(base, file)
+			}
+			if target.SecretFiles[name] == nil {
+				target.SecretFiles[name] = map[string]string{}
+			}
+			if _, exists := target.SecretFiles[name]["value"]; exists {
+				return errors.New("file secret conflicts with a Compose environment key")
+			}
+			target.SecretFiles[name]["value"] = file
+			target.SecretMounts[ref.ComposeSecret] = secretReference{Name: name, Key: "value"}
+			continue
+		}
 		match := ""
 		count := 0
 		for service, spec := range raw.Services {
@@ -278,6 +337,9 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 			}
 			file = filepath.Join(base, file)
 		}
+		if _, exists := target.SecretFiles[name][key]; exists {
+			return errors.New("Compose environment key conflicts with a file secret")
+		}
 		target.SecretFiles[name][key] = file
 		target.SecretEnvironment[match][key] = secretReference{Name: name, Key: key}
 	}
@@ -286,7 +348,7 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 
 func conversionInputsSpecified(o KubernetesOptions) bool {
 	return len(o.ConverterConfigs) > 0 || o.ClusterEnvPath != "" || o.EnvOverlayPath != "" ||
-		o.ApplicationLogging != "" || o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.RetireSecretKeys) > 0
+		o.ApplicationLogging != "" || o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.SecretMounts) > 0 || len(o.RetireSecretKeys) > 0
 }
 
 // loadKubernetesConfig validates the complete list and up-input existence before

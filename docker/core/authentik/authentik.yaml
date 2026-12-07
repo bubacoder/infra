@@ -25,12 +25,19 @@ services:
       start_period: 20s
     labels:
       traefik.enable: false
+      konverter.rollout.strategy: recreate
 
   server:
     image: authentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: authentik-server
     restart: unless-stopped
     command: server
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/-/health/ready/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     shm_size: 512mb
     environment:
       AUTHENTIK_POSTGRESQL__HOST: postgresql
@@ -56,6 +63,7 @@ services:
         condition: service_healthy
     labels:
       traefik.enable: true
+      konverter.rollout.strategy: recreate
       traefik.docker.network: security-authentik
       traefik.http.routers.authentik.rule: Host(`sso.${MYDOMAIN}`)
       traefik.http.routers.authentik.middlewares: localaccess@file
@@ -71,6 +79,12 @@ services:
     container_name: authentik-worker
     restart: unless-stopped
     command: worker
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     shm_size: 512mb
     environment:
       AUTHENTIK_POSTGRESQL__HOST: postgresql
@@ -96,6 +110,7 @@ services:
         condition: service_healthy
     labels:
       traefik.enable: false
+      konverter.rollout.strategy: recreate
 
 networks:
   authentik-backend:
@@ -104,6 +119,6 @@ networks:
 
 secrets:
   authentik-postgresql-password:
-    file: ${AUTHENTIK_SECRETS_PATH:?Authentik secrets path is required}/postgresql-password
+    file: ${AUTHENTIK_POSTGRESQL_PASSWORD_PATH:?Authentik PostgreSQL password path is required}
   authentik-secret-key:
-    file: ${AUTHENTIK_SECRETS_PATH:?Authentik secrets path is required}/secret-key
+    file: ${AUTHENTIK_SECRET_KEY_PATH:?Authentik secret key path is required}
