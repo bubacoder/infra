@@ -40,6 +40,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runConfig(ctx, controller, args[1:], stderr)
 	case "service":
 		return runService(ctx, controller, args[1:], stderr)
+	case "secret":
+		return runSecret(controller, args[1:], stderr)
 	case "-h", "--help", "help":
 		usage(stdout)
 		return 0
@@ -52,6 +54,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func usage(writer io.Writer) {
 	fmt.Fprintln(writer, `Usage:
+  labctl secret list (--config FILE|--profile NAME) [--stack CATEGORY/NAME|--defaults]
+  labctl secret set (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--stdin] [--replace] NAME
+  labctl secret edit (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) NAME
+  labctl secret show (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--yes] NAME
+  labctl secret delete (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--yes] NAME
   labctl config apply [--config FILE|--profile NAME] [--mode OPERATION] [--pull-before-start]
   labctl config plan (--config FILE|--profile NAME) [--stack CATEGORY/NAME] [--mode OPERATION] [--convert] [target options]
   labctl config migrate (--config FILE|--profile NAME) [--backend compose|kubernetes]
