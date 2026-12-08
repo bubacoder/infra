@@ -15,7 +15,7 @@ func (s dockerSettings) validate() error {
 		}
 	}
 	for key, ref := range s.Secrets {
-		if !interpolationKey.MatchString(key) || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") {
+		if !interpolationKey.MatchString(key) || !ref.valid() {
 			return errors.New("invalid Docker secret file reference")
 		}
 		if ref.ComposeSecret != "" && !validSecretName(ref.ComposeSecret) {
@@ -80,12 +80,12 @@ func resolveDockerSettings(dir string, defaults, stack dockerSettings) (map[stri
 		if err != nil {
 			return nil, errors.New("cannot resolve Docker configuration directory")
 		}
-		value, err := readSecretFile(ref.File, base)
+		value, err := readSecretFile(ref.source(), base)
 		if err != nil {
 			return nil, errors.New("invalid or unsafe Docker secret file")
 		}
 		if ref.ComposeSecret != "" {
-			path := ref.File
+			path := ref.source()
 			if path == "~" || strings.HasPrefix(path, "~/") {
 				return nil, errors.New("Compose file secret requires an absolute or profile-relative path")
 			}
@@ -205,15 +205,15 @@ func resolveSelectedDockerVariables(filename string, defaults, selected dockerSe
 			if err != nil {
 				return nil, errors.New("cannot resolve Docker configuration directory")
 			}
-			value, err := readSecretFile(ref.File, base)
+			value, err := readSecretFile(ref.source(), base)
 			if err != nil {
 				return nil, errors.New("invalid or unsafe Docker secret file")
 			}
 			if ref.ComposeSecret != "" {
-				if ref.File == "~" || strings.HasPrefix(ref.File, "~/") {
+				if ref.source() == "~" || strings.HasPrefix(ref.source(), "~/") {
 					return nil, errors.New("Compose file secret requires an absolute or profile-relative path")
 				}
-				path := ref.File
+				path := ref.source()
 				if !filepath.IsAbs(path) {
 					path = filepath.Join(base, path)
 				}

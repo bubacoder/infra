@@ -31,7 +31,23 @@ type kubernetesSettings struct {
 
 type secretFileReference struct {
 	File          string `yaml:"file"`
+	Path          string `yaml:"path,omitempty"`
 	ComposeSecret string `yaml:"composeSecret,omitempty"`
+}
+
+func (ref secretFileReference) source() string {
+	if ref.Path != "" {
+		return ref.Path
+	}
+	return ref.File
+}
+
+func (ref secretFileReference) valid() bool {
+	if ref.File != "" && ref.Path != "" || ref.Path != "" && ref.ComposeSecret == "" {
+		return false
+	}
+	source := ref.source()
+	return source != "" && !strings.ContainsAny(source, "\x00\r\n")
 }
 
 type secretReference struct {
@@ -143,7 +159,7 @@ func (s kubernetesSettings) validate() error {
 		}
 	}
 	for key, ref := range s.Secrets {
-		if !interpolationKey.MatchString(key) || len(key) > 253 || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") {
+		if !interpolationKey.MatchString(key) || len(key) > 253 || !ref.valid() {
 			return errors.New("invalid secret file reference")
 		}
 		if ref.ComposeSecret != "" && !validSecretName(ref.ComposeSecret) {
@@ -151,7 +167,7 @@ func (s kubernetesSettings) validate() error {
 		}
 	}
 	for key, ref := range s.HelperSecrets {
-		if !interpolationKey.MatchString(key) || ref.File == "" || strings.ContainsAny(ref.File, "\x00\r\n") || ref.ComposeSecret != "" {
+		if !interpolationKey.MatchString(key) || !ref.valid() || ref.Path != "" || ref.ComposeSecret != "" {
 			return errors.New("invalid helper secret file reference")
 		}
 		if _, exists := s.Secrets[key]; exists {
@@ -225,8 +241,8 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 	return target
 }
 
-// Match raw Compose environment keys before interpolation so secret values are
-// never needed to discover their intended consumer.
+// Match raw Compose environment references before interpolation so secret
+// values are never needed to discover their intended consumers.
 func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFileReference, target *KubernetesOptions) error {
 	secrets := map[string]secretFileReference{}
 	for _, source := range []map[string]secretFileReference{defaults, stack} {
@@ -277,7 +293,7 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 				return errors.New("duplicate Compose file secret mapping")
 			}
 			name := ref.ComposeSecret + "-credentials"
-			file := ref.File
+			file := ref.source()
 			if !filepath.IsAbs(file) && file != "~" && !strings.HasPrefix(file, "~/") {
 				base, err := filepath.EvalSymlinks(dir)
 				if err != nil {
@@ -295,13 +311,27 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 			target.SecretMounts[ref.ComposeSecret] = secretReference{Name: name, Key: "value"}
 			continue
 		}
-		match := ""
-		count := 0
+		type consumer struct{ service, variable string }
+		var direct, interpolated []consumer
+		compositeReference := false
+		expression := regexp.MustCompile(`^\$\{` + regexp.QuoteMeta(key) + `((:-|:\?|-|\?)[^$}]*)?\}$`)
 		for service, spec := range raw.Services {
+			inspect := func(name string, value any) {
+				if name == key {
+					direct = append(direct, consumer{service, name})
+				}
+				if text, ok := value.(string); ok {
+					if expression.MatchString(text) {
+						interpolated = append(interpolated, consumer{service, name})
+					} else if containsComposeVariableReference(text, key) {
+						compositeReference = true
+					}
+				}
+			}
 			switch env := spec.Environment.(type) {
 			case map[string]any:
-				if _, ok := env[key]; ok {
-					match, count = service, count+1
+				for name, value := range env {
+					inspect(name, value)
 				}
 			case []any:
 				for _, item := range env {
@@ -309,9 +339,11 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 					if !ok {
 						return errors.New("invalid Compose environment declaration")
 					}
-					name, _, _ := strings.Cut(value, "=")
-					if name == key {
-						match, count = service, count+1
+					name, assignment, found := strings.Cut(value, "=")
+					if found {
+						inspect(name, assignment)
+					} else {
+						inspect(name, nil)
 					}
 				}
 			case nil:
@@ -319,15 +351,15 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 				return errors.New("invalid Compose environment declaration")
 			}
 		}
-		if count != 1 || !validSecretName(match+"-credentials") || strings.Contains(match, ".") {
-			return fmt.Errorf("secret %s must match exactly one valid Compose service environment declaration", key)
+		if compositeReference {
+			return fmt.Errorf("secret %s cannot be used in a composite Compose environment expression", key)
 		}
-		name := match + "-credentials"
-		if target.SecretFiles[name] == nil {
-			target.SecretFiles[name] = map[string]string{}
-		}
-		if target.SecretEnvironment[match] == nil {
-			target.SecretEnvironment[match] = map[string]secretReference{}
+		matches := interpolated
+		if len(matches) == 0 {
+			matches = direct
+			if len(matches) != 1 {
+				return fmt.Errorf("secret %s must match a Compose input or exactly one environment key", key)
+			}
 		}
 		file := ref.File
 		if !filepath.IsAbs(file) && file != "~" && !strings.HasPrefix(file, "~/") {
@@ -337,13 +369,58 @@ func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFi
 			}
 			file = filepath.Join(base, file)
 		}
-		if _, exists := target.SecretFiles[name][key]; exists {
-			return errors.New("Compose environment key conflicts with a file secret")
+		for _, match := range matches {
+			name := match.service + "-credentials"
+			if !validSecretName(name) || strings.Contains(match.service, ".") {
+				return fmt.Errorf("secret %s has an invalid Compose service consumer", key)
+			}
+			if target.SecretFiles[name] == nil {
+				target.SecretFiles[name] = map[string]string{}
+			}
+			if target.SecretEnvironment[match.service] == nil {
+				target.SecretEnvironment[match.service] = map[string]secretReference{}
+			}
+			if _, exists := target.SecretFiles[name][match.variable]; exists {
+				return errors.New("Compose environment key conflicts with a file secret")
+			}
+			target.SecretFiles[name][match.variable] = file
+			target.SecretEnvironment[match.service][match.variable] = secretReference{Name: name, Key: match.variable}
 		}
-		target.SecretFiles[name][key] = file
-		target.SecretEnvironment[match][key] = secretReference{Name: name, Key: key}
 	}
 	return nil
+}
+
+func containsComposeVariableReference(value, key string) bool {
+	for offset := 0; offset < len(value); {
+		relative := strings.Index(value[offset:], "${")
+		if relative < 0 {
+			return false
+		}
+		start := offset + relative
+		precedingDollars := 0
+		for i := start - 1; i >= 0 && value[i] == '$'; i-- {
+			precedingDollars++
+		}
+		if precedingDollars%2 == 1 {
+			offset = start + 2
+			continue
+		}
+		expression := value[start+2:]
+		if end := strings.IndexByte(expression, '}'); end >= 0 {
+			expression = expression[:end]
+		}
+		name := expression
+		if modifier := strings.IndexAny(name, ":-?+"); modifier >= 0 {
+			name = name[:modifier]
+		}
+		if name == key {
+			return true
+		}
+		// Continue inside the expression too: Compose allows nested variables,
+		// and a secret reference can be hidden in another variable's fallback.
+		offset = start + 2
+	}
+	return false
 }
 
 func conversionInputsSpecified(o KubernetesOptions) bool {

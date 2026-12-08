@@ -691,7 +691,7 @@ func TestRetirementRejectsLiveReferenceRemovedFromDesired(t *testing.T) {
 	workload := func(env []any) kubeObject {
 		return kubeObject{"apiVersion": "apps/v1", "kind": "Deployment",
 			"metadata": map[string]any{"name": "app", "namespace": "demo", "generation": float64(1)},
-			"status": map[string]any{"observedGeneration": float64(1), "updatedReplicas": float64(1), "availableReplicas": float64(1), "replicas": float64(1)},
+			"status":   map[string]any{"observedGeneration": float64(1), "updatedReplicas": float64(1), "availableReplicas": float64(1), "replicas": float64(1)},
 			"spec": map[string]any{"replicas": float64(1), "template": map[string]any{"spec": map[string]any{
 				"containers": []any{map[string]any{"env": env}},
 			}}},
@@ -884,6 +884,60 @@ func TestComposeSecretConsumerResolution(t *testing.T) {
 	}
 }
 
+func TestComposeSecretInputResolution(t *testing.T) {
+	dir := t.TempDir()
+	compose := filepath.Join(dir, "compose.yaml")
+	writeFile(t, compose, `services:
+  database:
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+  app:
+    environment:
+      - DB_POSTGRESDB_PASSWORD=${DB_PASSWORD:?required}
+      - OTHER=${OTHER:-default}
+`)
+	o := resolveKubernetesSettings(dir, kubernetesSettings{}, kubernetesSettings{}, KubernetesOptions{})
+	if err := resolveComposeSecrets(compose, dir, nil, map[string]secretFileReference{
+		"DB_PASSWORD": {File: "secrets/db"},
+	}, &o); err != nil {
+		t.Fatal(err)
+	}
+	for service, key := range map[string]string{"database": "POSTGRES_PASSWORD", "app": "DB_POSTGRESDB_PASSWORD"} {
+		name := service + "-credentials"
+		if o.SecretFiles[name][key] != filepath.Join(dir, "secrets/db") ||
+			o.SecretEnvironment[service][key] != (secretReference{Name: name, Key: key}) {
+			t.Fatalf("incorrect mapping for %s/%s", service, key)
+		}
+	}
+}
+
+func TestComposeSecretInputRejectsCompositeExpressions(t *testing.T) {
+	for _, expression := range []string{
+		`prefix-${TOKEN:-fallback}`,
+		`prefix-${OTHER:-${TOKEN}}`,
+	} {
+		t.Run(expression, func(t *testing.T) {
+			dir := t.TempDir()
+			compose := filepath.Join(dir, "compose.yaml")
+			writeFile(t, compose, `services:
+  app:
+    environment:
+      TOKEN_VALUE: ${TOKEN}
+      URL: "`+expression+`"
+`)
+			o := resolveKubernetesSettings(dir, kubernetesSettings{}, kubernetesSettings{}, KubernetesOptions{})
+			if err := resolveComposeSecrets(compose, dir, nil, map[string]secretFileReference{
+				"TOKEN": {File: "secret"},
+			}, &o); err == nil {
+				t.Fatal("composite secret expression should not be mapped as a literal secret")
+			}
+			if len(o.SecretFiles) != 0 || len(o.SecretEnvironment) != 0 {
+				t.Fatal("composite reference partially mapped the file secret")
+			}
+		})
+	}
+}
+
 func TestSecretConventionRealConverter(t *testing.T) {
 	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
@@ -899,7 +953,7 @@ services:
 		t.Fatal(err)
 	}
 	settings := kubernetesSettings{Secrets: map[string]secretFileReference{
-		"APP_PASSWORD": {File: path},
+		"UNSET_SECRET": {File: path},
 	}}
 	o = resolveKubernetesSettings(c.Root, kubernetesSettings{}, settings, o)
 	if err := resolveComposeSecrets(filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), c.Root, nil, settings.Secrets, &o); err != nil {
