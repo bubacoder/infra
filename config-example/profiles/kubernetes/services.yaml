@@ -1,0 +1,158 @@
+# yaml-language-server: $schema=../services-schema.yaml
+version: 1
+backend: kubernetes
+
+kubernetes:
+  kubeconfig: ~/.kube/config
+  context: example
+  stateDir: state
+
+# Shared Compose interpolation values; per-stack entries override these.
+# Keep credentials in owner-private files; do not paste them into YAML.
+# Example: TOKEN: {file: secrets/example-token}
+defaults:
+  converterConfig: converter/common.yaml
+  environment:
+    PUID: "1000"
+    PGID: "1000"
+    TIMEZONE: "Etc/UTC"
+
+    MYDOMAIN: "example.com"
+
+    DOCKER_VOLUMES: /srv/docker-volumes
+    STORAGE_MEDIA: /srv/example-storage/media
+    STORAGE_KIWIX: /srv/example-storage/media/kiwix
+    STORAGE_FAMILYMEDIA: /srv/example-storage/family-media
+    STORAGE_BACKGROUNDS: /srv/example-storage/media/backgrounds
+    STORAGE_HOMEPAGE_ICONS: /srv/example-storage/media/homepage-icons
+
+
+services:
+
+  - core/authentik:
+      state: up
+      converterConfig: converter/authentik.yaml
+      dependencyPolicy: app-retry
+      environment:
+        DOCKER_VOLUMES: /labctl-authentik
+        AUTHENTIK_URL: "https://sso.${MYDOMAIN}"
+      secrets:
+        AUTHENTIK_POSTGRESQL_PASSWORD_PATH:
+          path: secrets/authentik/postgresql-password
+          composeSecret: authentik-postgresql-password
+        AUTHENTIK_SECRET_KEY_PATH:
+          path: secrets/authentik/secret-key
+          composeSecret: authentik-secret-key
+
+  - core/homepage:
+      state: up
+      converterConfig: converter/homepage.yaml
+      environment:
+        LOCATION_CITY: "Greenwich"
+        LOCATION_LATITUDE: "51.48"
+        LOCATION_LONGITUDE: "0.00"
+
+  - monitoring/uptime-kuma:
+      state: up
+      converterConfig: converter/uptime-kuma.yaml
+      environment:
+        UPTIME_KUMA_HOMEPAGE_DESCRIPTION: Monitoring tool
+
+  - automation/n8n:
+      state: up
+      converterConfig: converter/n8n.yaml
+      dependencyPolicy: app-retry
+      environment:
+        DOCKER_VOLUMES: /labctl-fresh-n8n
+        N8N_POSTGRES_USER: "n8n"
+        N8N_POSTGRES_DB: "n8n"
+      secrets:
+        N8N_POSTGRES_PASSWORD: {file: "secrets/n8n/N8N_POSTGRES_PASSWORD"}
+        N8N_ENCRYPTION_KEY: {file: "secrets/n8n/N8N_ENCRYPTION_KEY"}
+        N8N_USER_MANAGEMENT_JWT_SECRET: {file: "secrets/n8n/N8N_USER_MANAGEMENT_JWT_SECRET"}
+
+  - automation/mosquitto:
+      state: up
+      converterConfig: converter/mosquitto.yaml
+      applicationLogging: example-logging.yaml
+
+  - media/video/jellyfin:
+      state: up
+      converterConfig: converter/jellyfin.yaml
+
+  - media/audio/navidrome:
+      state: up
+      converterConfig: converter/navidrome.yaml
+
+  - media/ebook/kiwix-serve:
+      state: up
+
+  - database/adminer:
+      state: up
+      converterConfig: converter/adminer.yaml
+
+  - dev/code-server:
+      state: up
+      converterConfig: converter/code-server.yaml
+      environment:
+        DOCKER_VOLUMES: /labctl-fresh-code-server
+        ADMIN_HOME: /labctl-fresh-code-server
+      secrets:
+        PASSWORD: {file: "secrets/code-server/PASSWORD"}
+
+  - dev/gitea:
+      state: up
+      converterConfig: converter/gitea.yaml
+      environment:
+        GITEA_ALLOW_ONLY_EXTERNAL_REGISTRATION: "false"
+        GITEA_DISABLE_REGISTRATION: "true"
+        GITEA_HOMEPAGE_DESCRIPTION: Self-hosted Git service
+      secrets:
+        GITEA_SECRET_KEY: {file: "secrets/gitea/GITEA_SECRET_KEY"}
+        GITEA_INTERNAL_TOKEN: {file: "secrets/gitea/GITEA_INTERNAL_TOKEN"}
+
+  - dev/httpbin:
+      state: up
+
+  - tools/openspeedtest:
+      state: up
+
+  - tools/cyberchef:
+      state: up
+
+  - tools/stirling-pdf:
+      state: up
+      converterConfig: converter/stirling-pdf.yaml
+
+  - tools/searxng:
+      state: up
+      converterConfig: converter/searxng.yaml
+      loggingPolicy: cluster
+      secrets:
+        SEARXNG_SECRET: {file: "secrets/searxng/SEARXNG_SECRET"}
+
+  - ai/open-webui:
+      state: up
+      converterConfig: converter/open-webui.yaml
+      environment:
+        OPEN_WEBUI_ENABLE_LOGIN_FORM: "true"
+        OPEN_WEBUI_ADMIN_EMAIL: root@localhost
+        OPEN_WEBUI_ENABLE_OAUTH: "false"
+        OPEN_WEBUI_ENABLE_OAUTH_SIGNUP: "false"
+        OPEN_WEBUI_OAUTH_AUTO_REDIRECT: "false"
+        OPEN_WEBUI_OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "false"
+        OPEN_WEBUI_OLLAMA_BASE_URL: https://ollama.example.com
+        OPEN_WEBUI_LITELLM_BASE_URL: https://litellm.example.com/v1
+        OPEN_WEBUI_HOMEPAGE_DESCRIPTION: "User-friendly WebUI for LLMs (local login)"
+      secrets:
+        OPEN_WEBUI_SECRET_KEY: {file: "secrets/open-webui/OPEN_WEBUI_SECRET_KEY"}
+        LITELLM_MASTER_KEY: {file: "secrets/open-webui/OPENAI_API_KEY"}
+
+  - ai/qdrant:
+      state: up
+      converterConfig: converter/qdrant.yaml
+      secrets:
+        QDRANT_API_KEY: {file: "secrets/qdrant/QDRANT_API_KEY"}
+
+  - arr/flaresolverr:
+      state: up

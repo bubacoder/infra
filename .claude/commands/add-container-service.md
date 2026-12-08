@@ -118,13 +118,13 @@ Follow the templates in `docker/guidelines.md`; do not restate a competing layou
   service URL, and short description. Do not invent a web interface for a non-web service.
 - Add non-secret placeholder values and credential file references to the
   appropriate shared or stack settings in
-  `config-example/profiles/myhost/services.yaml`. Preserve existing values;
+  `config-example/profiles/docker-host/services.yaml`. Preserve existing values;
   document variable names and file locations in the README.
 - For supported AMD acceleration, use `<application>-amdgpu.yaml` with only
   changed fields. Document the backend, prerequisites, environment variables,
   `GPU_COMPOSE_SUFFIX=amdgpu`, and manual application steps in the README.
 - Register the full `<category>/<application>` stack path in
-  `config-example/profiles/myhost/services.yaml` with `state: up`.
+  `config-example/profiles/docker-host/services.yaml` with `state: up`.
   Preserve neighboring entries and formatting. Example registration
   does not enable the service on a live host; say so in the final report.
 - If SSO is supported, document the recommended integration and separate onboarding

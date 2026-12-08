@@ -5,6 +5,7 @@ The `k3s` profile runs a separate Authentik instance at
 sessions or signing keys. The shared Compose stack remains the application
 source for both backends.
 
+
 ## Deployment and private inputs
 
 Use the existing profile and durable state directory:

@@ -2,6 +2,17 @@ PostgreSQL is a powerful, open source object-relational database system with ove
 35 years of active development that has earned it a strong reputation for
 reliability, feature robustness, and performance.
 
+## Password file
+
+Declare `POSTGRES_PASSWORD_PATH` as a `composeSecret: postgresql-password`
+reference to the existing owner-private password file in the host profile.
+The image reads it through `POSTGRES_PASSWORD_FILE`. Preserve the original
+password: changing this file does not change credentials in an existing database.
+The entrypoint reads the file as root before dropping privileges, so verify this
+assumption if using rootless Docker, user namespaces, or a different image.
+The image temporarily exports the password during initialization; the file-based
+setting avoids placing its value in the Compose container configuration.
+
 ## TODO
 
 TODO: Add PgBouncer container for connection pooling

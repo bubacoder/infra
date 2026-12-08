@@ -3,11 +3,12 @@ Gitea is a lightweight, open-source self-hosted Git service.
 It's a community-managed fork of Gogs with enhanced features focused on Git management and CI/CD integration.
 
 Installation:
-The following commands will output a new SECRET_KEY and INTERNAL_TOKEN to stdout, which you can then place in your environment variables.
+Declare `GITEA_SECRET_KEY` and `GITEA_INTERNAL_TOKEN` under `secrets` for
+`dev/gitea`, then pipe the generated values directly to labctl:
 
 ```sh
-docker run -it --rm docker.gitea.com/gitea:1 gitea generate secret SECRET_KEY
-docker run -it --rm docker.gitea.com/gitea:1 gitea generate secret INTERNAL_TOKEN
+docker run --rm docker.gitea.com/gitea:1 gitea generate secret SECRET_KEY | scripts/labctl secret set --profile <host> --stack dev/gitea --stdin GITEA_SECRET_KEY
+docker run --rm docker.gitea.com/gitea:1 gitea generate secret INTERNAL_TOKEN | scripts/labctl secret set --profile <host> --stack dev/gitea --stdin GITEA_INTERNAL_TOKEN
 ```
 
 Do not lose/change your SECRET_KEY after the installation, otherwise the encrypted data can not be decrypted anymore.

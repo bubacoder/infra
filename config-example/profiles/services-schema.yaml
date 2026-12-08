@@ -136,13 +136,22 @@ definitions:
       pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
     additionalProperties:
       type: object
-      required: [file]
       additionalProperties: false
+      oneOf:
+        - required: [file]
+          not:
+            required: [path]
+        - required: [path, composeSecret]
+          not:
+            required: [file]
       properties:
         composeSecret:
           type: string
           minLength: 1
         file:
+          type: string
+          minLength: 1
+        path:
           type: string
           minLength: 1
   helperSecrets:

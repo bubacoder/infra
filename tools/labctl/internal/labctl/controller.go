@@ -52,7 +52,7 @@ func (c *Controller) dockerServiceConfig(ctx context.Context, operation, stack, 
 	config, err := loadServicesConfig(filename)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%w; create the manifest using config-example/profiles/myhost/services.yaml as a template", err)
+			return fmt.Errorf("%w; create the manifest using config-example/profiles/docker-host/services.yaml as a template", err)
 		}
 		return err
 	}

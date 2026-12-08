@@ -17,7 +17,8 @@ services:
   - core/traefik:
       state: up
       secrets:
-        CLOUDFLARE_DNS_API_TOKEN:
-          file: secrets/cloudflare-dns-api-token
+        CLOUDFLARE_DNS_API_TOKEN_PATH:
+          path: secrets/cloudflare-dns-api-token
+          composeSecret: cloudflare-dns-api-token
   - core/homepage:
       state: up

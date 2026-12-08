@@ -55,10 +55,10 @@ chmod 600 postgresql-password secret-key
    ```yaml
    secrets:
      AUTHENTIK_POSTGRESQL_PASSWORD_PATH:
-       file: secrets/authentik/postgresql-password
+       path: secrets/authentik/postgresql-password
        composeSecret: authentik-postgresql-password
      AUTHENTIK_SECRET_KEY_PATH:
-       file: secrets/authentik/secret-key
+       path: secrets/authentik/secret-key
        composeSecret: authentik-secret-key
    ```
 

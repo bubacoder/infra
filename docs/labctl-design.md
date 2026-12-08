@@ -385,9 +385,14 @@ after partial failure and investigate before retrying.
 
 ### Managed secrets
 
+Operators can manage declared file-backed values through `labctl secret`;
+see [Managing declared secrets](services-configuration.md#manage-declared-secrets)
+for the commands, scope selection and rotation precautions. The commands do
+not add or remove manifest declarations and do not deploy workloads.
+
 For file-mounted credentials, keep the mount and its consumers in the shared
-Compose definition. Declare a profile secret with `file` and `composeSecret`,
-for example `PASSWORD_PATH: {file: secrets/password, composeSecret: password}`.
+Compose definition. Declare a profile secret with `path` and `composeSecret`,
+for example `PASSWORD_PATH: {path: secrets/password, composeSecret: password}`.
 Compose receives the validated source path as `PASSWORD_PATH`; use it in the
 top-level Compose secret's `file` setting. Kubernetes maps the named Compose
 secret to a managed `<compose-secret>-credentials` Secret, key `value`, without
@@ -407,9 +412,14 @@ using the same `{file: path}` shape. They are not passed to conversion, mounted,
 or created as Kubernetes Secrets. Only explicitly requested values are read.
 
 Kubernetes manifest `secrets` uses the same `{file: path}` input shape as Docker,
-but values are not passed to Konverter as interpolation inputs. Each declared
-variable must match an environment key on exactly one original Compose service.
-Ambiguous or unmatched consumers fail. Labctl supplies explicit converter
+but values are not passed to Konverter as interpolation inputs. A declared
+variable can match a complete Compose environment interpolation, such as
+`${PASSWORD}` or `${PASSWORD:-default}`, on one or more services. Labctl maps
+the file to each corresponding container environment key. Composite expressions
+are not supported. For compatibility, a name with no matching interpolation can
+instead match an environment key on exactly one original Compose service.
+Ambiguous direct-key matches, conflicting mappings and unmatched consumers fail.
+Labctl supplies explicit converter
 references to a namespaced `<compose-service>-credentials` Secret and creates
 the Secret itself; arbitrary converter-generated Secrets remain forbidden.
 

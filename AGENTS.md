@@ -30,6 +30,7 @@ Docker Compose. Shared documentation is the source of truth for humans and agent
 | Installation and teardown | [AWS](docs/bootstrap-aws.md), [Proxmox](docs/setup.md), [manual installation](docs/manual-setup.md) |
 | Bootstrap DNS and ownership | [Bootstrap DNS](docs/bootstrap-dns.md) |
 | Docker service operations and configuration | [Docker services](docker/README.md) |
+| Service profiles, variables and secret management | [Service configuration](docs/services-configuration.md) |
 | Kubernetes application operations and ownership | [Labctl](docs/labctl-design.md) |
 | Adding services, Compose patterns and environment precedence | [Docker guidelines](docker/guidelines.md) |
 | Host configuration and inventories | [Ansible](ansible/README.md) |

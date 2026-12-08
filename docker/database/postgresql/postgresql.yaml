@@ -15,9 +15,11 @@ services:
     environment:
       TZ: ${TIMEZONE}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgresql-password
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       POSTGRES_INITDB_ARGS: --data-checksums
+    secrets:
+      - postgresql-password
     volumes:
       - ${DOCKER_VOLUMES}/postgresql/data:/var/lib/postgresql
       - ./config/initdb:/docker-entrypoint-initdb.d
@@ -43,3 +45,7 @@ services:
 networks:
   proxy:
     external: true
+
+secrets:
+  postgresql-password:
+    file: ${POSTGRES_PASSWORD_PATH:?PostgreSQL password file is required}

@@ -14,105 +14,8 @@ For additional services to host, check [awesome-selfhosted](https://github.com/a
 ## Configuration
 
 In `config/profiles`, multiple Compose or Kubernetes profiles can be defined.
-
-Configuration files:
-- Host settings and desired service states: `config/profiles/<hostname>/services.yaml`
-- Owner-private credential files referenced by that manifest.
-
-The ordered list uses full stack paths:
-
-```yaml
-services:
-  - core/traefik:
-      state: up
-  - core/homepage:
-      state: up
-  - media/video/jellyfin:
-      state: down
-```
-
-Docker services files can also provide shared and per-stack Compose interpolation
-variables and file-backed credentials:
-
-```yaml
-version: 1
-backend: compose
-defaults:
-  environment:
-    TIMEZONE: Europe/Budapest
-  secrets: {}
-services:
-  - tools/searxng:
-      state: up
-      environment:
-        MY_SETTING: "example"
-      secrets:
-        SEARXNG_SECRET:
-          file: secrets/searxng-signing-key
-```
-
-Per-stack values override shared values, including across `environment` and
-`secrets`. A variable cannot appear in both sections of the same scope.
-Environment values must be quoted strings. Values may reference other
-non-secret variables declared in the merged manifest using `${OTHER}`. References
-are resolved after per-stack overrides; missing variables, cycles, references to
-secrets and other forms such as `${OTHER:-default}` fail. Shell and legacy dotenv
-variables cannot be referenced from these YAML values.
-Secrets are read from owner-private files, relative to the services file, and
-passed to Compose as environment variables, not Docker Secrets. Do not put
-credential values under `environment`; variable names are not classified
-automatically. Docker and privileged host users can inspect container environment
-values. Labctl filters exact declared secret values from Docker output, but
-cannot recognize transformed or encoded values.
-
-Labctl does not load legacy dotenv files and disables Compose's implicit project
-`.env` using an explicit empty environment file. Manifest values override
-inherited shell values. Compose service `env_file` directives and non-labctl
-consumers remain separate; preserve their inputs until individually migrated.
-Check the Docker manifest offline with
-`scripts/labctl config validate --profile localhost`.
-This checks its structure without reading credential files or running Docker.
-
-For helper programs that require particular stack settings, `labctl config
-exec --config FILE --stack CATEGORY/NAME --name VAR -- COMMAND` resolves only
-the requested manifest variables and passes them in the child environment.
-Repeat `--name` as needed. Unrequested secret files are not read. The child
-inherits the invoking environment, and selected manifest values override it.
-Use `--defaults` instead of `--stack` for host-wide helpers that should not
-inherit a stack's overrides.
-Only run a trusted command: it can inspect or print the values, and privileged
-host users can inspect process environments. This does not migrate existing
-helper programs or change their current inputs.
-
-Migrate an old category/`name` list with
-`scripts/labctl config migrate --config FILE`. This is offline and retains a
-private backup; it does not start or stop services.
-
-Keep host configuration and credential files private and back them up separately.
-
-For `config apply`, `plan`, `validate`, `migrate` and profile-selected `service`
-commands, declare `backend: compose` or
-`backend: kubernetes` in the services file. `--profile NAME` selects
-`config/profiles/NAME/services.yaml`. An explicit
-backend cannot contradict the file. Legacy files without a backend default to
-Compose unless an explicit backend is supplied. Docker-only helpers (`config env`,
-`exec`, `compare-secret`) continue to select Docker profiles only.
-`--config FILE` remains available for custom paths and cannot be combined with
-`--profile`. The profile selects
-configuration, not a Docker host: operations still use the local Docker target.
-Explicit profile- or config-based applies do not alter the `localhost` symlink.
-The default apply creates it when absent and refuses to replace an unexpected
-alias or real path. Reserve `localhost` for this shortcut.
-Kubernetes apply no longer needs `--backend kubernetes` when declared in the file.
-It still requires explicit kubeconfig, context and durable state-directory flags.
-
-To inspect non-secret manifest values as a JSON object, use
-`scripts/labctl config env --config FILE --defaults` or select a declared
-stack with `--stack CATEGORY/NAME`. Repeat `--name VAR` to select specific
-variables; without it, all environment values in that scope are returned.
-This command never opens secret files and rejects requests for secret-backed
-names. It cannot detect credentials mistakenly stored under `environment`, so
-review the manifest before sharing its output.
+The [service configuration and management guide](../docs/services-configuration.md)
+is the central reference for profiles, service settings, secrets and operations.
 
 ## Services
 
@@ -135,16 +38,13 @@ commands use `config/profiles/<hostname>/services.yaml`:
 | `task docker:pull-all` | Pull images for all registered services, including disabled ones |
 | `task docker:stop` | Bring down registered services |
 | `task docker:apply-update` | Update services, prune old unused images and show restart events |
-| `task docker:update-example-profile` | Regenerate the sanitized services example from the local host profile |
+| `task docker:update-example-profile` | Regenerate Docker and Kubernetes examples from the localhost and k3s profiles |
 
-Generated profiles use placeholder values and paths. Review Compose secret names
-against the stack definitions and provide private files before deployment.
-The generator also accepts a Kubernetes services profile:
-
-```sh
-python3 scripts/update-example-profile.py config/profiles/k3s/services.yaml \
-  /path/to/example-services.yaml
-```
+The generator masks selected variable names but preserves secret paths, Compose
+secret names, other values, comments and notes. Review generated profiles privately
+for credentials and identifying information before sharing or committing them.
+Review Compose secret names against the stack definitions and provide private
+files before deployment.
 
 Updating the container image tags is automated with [Renovate](https://docs.renovatebot.com/).
 Check mutable image tags with `task docker:check-updates`.

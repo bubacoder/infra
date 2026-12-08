@@ -46,7 +46,8 @@ class LocalInitTests(unittest.TestCase):
         host = self.root / "config/profiles/fixture-host"
         profile = yaml.safe_load((host / "services.yaml").read_text())
         self.assertEqual([next(iter(entry)) for entry in profile["services"]], ["core/docker-socket-proxy", "core/traefik", "core/homepage"])
-        self.assertEqual(profile["services"][1]["core/traefik"]["secrets"]["CLOUDFLARE_DNS_API_TOKEN"]["file"], "secrets/cloudflare-dns-api-token")
+        secret = profile["services"][1]["core/traefik"]["secrets"]["CLOUDFLARE_DNS_API_TOKEN_PATH"]
+        self.assertEqual(secret, {"path": "secrets/cloudflare-dns-api-token", "composeSecret": "cloudflare-dns-api-token"})
         self.assertEqual(list((host / "secrets").iterdir()), [])
         self.assertEqual((host / "secrets").stat().st_mode & 0o777, 0o700)
         schema = self.root / "config/profiles/services-schema.yaml"

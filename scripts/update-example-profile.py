@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Generate a sanitized services profile example."""
+"""Generate a services profile example with name-based masking."""
 
 import argparse
+import json
 import logging
 import re
 import sys
@@ -12,8 +13,12 @@ import yaml
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
 
+SENSITIVE_VARS_TO_MASK = ("KEY", "USERNAME", "PASSWORD", "PASSPHRASE", "TOKEN", "SECRET", "SENSITIVE")
+MASKED_VALUE = "use-some-very-secure-value-here"
+
 SENSITIVE_VARS_TO_GENERALIZE: dict[str, str] = {
     "TIMEZONE": "Etc/UTC",
+    "MYDOMAIN_TLS_SANS": "*.${MYDOMAIN}",
     "MYDOMAIN": "example.com",
     "LOCATION_CITY": "Greenwich",
     "LOCATION_LATITUDE": "51.48",
@@ -40,9 +45,10 @@ def get_generalized_value(variable_name: str) -> str | None:
 
 
 def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlist keeps private fields out.
-    """Render only allowlisted services metadata; never copy environment values."""
+    """Render services metadata, masking environment values by variable name."""
     try:
         source = yaml.safe_load(content)
+        root = yaml.compose(content, Loader=yaml.SafeLoader)
     except yaml.YAMLError:
         raise ValueError("Invalid services YAML") from None
     if not isinstance(source, dict) or not set(source) <= {"version", "backend", "kubernetes", "defaults", "services"}:
@@ -102,16 +108,32 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
                 if field == "environment":
                     if not isinstance(entry, str):
                         raise ValueError("Invalid services environment value")
-                    sanitized[key] = get_generalized_value(key.upper()) or "example-value"
+                    normalized = key.upper()
+                    generalized = get_generalized_value(normalized)
+                    if "SECRET_PATH" in normalized:
+                        sanitized[key] = entry
+                    elif generalized is not None:
+                        sanitized[key] = generalized
+                    elif any(sensitive in normalized for sensitive in SENSITIVE_VARS_TO_MASK):
+                        sanitized[key] = MASKED_VALUE
+                    else:
+                        sanitized[key] = entry
                 else:
-                    if not isinstance(entry, dict) or not set(entry) <= {"file", "composeSecret"} or not isinstance(entry.get("file"), str):
+                    if not isinstance(entry, dict) or not set(entry) <= {"file", "path", "composeSecret"}:
                         raise ValueError("Invalid services secret reference")
-                    directory = f"{stack_name.rsplit('/', 1)[-1]}/" if stack else ""
-                    sanitized[key] = {"file": f"secrets/{directory}{key}"}
                     if "composeSecret" in entry:
                         if field != "secrets" or not isinstance(entry["composeSecret"], str) or not entry["composeSecret"]:
                             raise ValueError("Invalid Compose secret reference")
-                        sanitized[key]["composeSecret"] = key.removesuffix("_PATH").lower().replace("_", "-")
+                        if ("file" in entry) == ("path" in entry):
+                            raise ValueError("Invalid services secret reference")
+                        path = entry.get("path", entry.get("file"))
+                        if not isinstance(path, str) or not path:
+                            raise ValueError("Invalid services secret reference")
+                        sanitized[key] = {"path": path, "composeSecret": entry["composeSecret"]}
+                    else:
+                        if set(entry) != {"file"} or not isinstance(entry["file"], str) or not entry["file"]:
+                            raise ValueError("Invalid services secret reference")
+                        sanitized[key] = {"file": entry["file"]}
             result[field] = sanitized
         if "retireSecretKeys" in value:
             raise ValueError("Secret retirement requires manual review")
@@ -144,7 +166,45 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", name):
             raise ValueError("Invalid stack name")
         result["services"].append({name: None if entry is None else settings(entry, stack=True, stack_name=name)})
-    return yaml.safe_dump(result, sort_keys=False)
+    replacements: list[tuple[int, int, str]] = []
+    seen: set[int] = set()
+
+    def collect(node: yaml.Node, original: object, rendered: object) -> None:
+        if id(node) in seen:
+            raise ValueError("YAML aliases require manual review")
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            for key_node, value_node in node.value:
+                key = key_node.value
+                if key_node.tag == "tag:yaml.org,2002:merge" or key == "<<":
+                    raise ValueError("YAML merge keys require manual review")
+                if key == "file" and "path" in rendered and "composeSecret" in rendered:
+                    replacements.append((key_node.start_mark.index, key_node.end_mark.index, "path"))
+                    collect(value_node, original[key], rendered["path"])
+                elif key in original and key in rendered:
+                    collect(value_node, original[key], rendered[key])
+        elif isinstance(node, yaml.SequenceNode):
+            for child, old, new in zip(node.value, original, rendered, strict=True):
+                collect(child, old, new)
+        elif original != rendered:
+            if not isinstance(node, yaml.ScalarNode) or not isinstance(rendered, str):
+                raise TypeError("Unsupported replacement")
+            start, end = node.start_mark.index, node.end_mark.index
+            raw = content[start:end]
+            if node.style in {"|", ">"} or raw.startswith(("&", "!")) or "\n" in raw or "\r" in raw:
+                raise ValueError("Complex scalar requires manual review")
+            if node.style == "'":
+                replacement = "'" + rendered.replace("'", "''") + "'"
+            elif node.style == '"' or rendered.startswith("*"):
+                replacement = json.dumps(rendered, ensure_ascii=False)
+            else:
+                replacement = rendered
+            replacements.append((start, end, replacement))
+
+    collect(root, source, result)
+    for start, end, replacement in sorted(replacements, reverse=True):
+        content = content[:start] + replacement + content[end:]
+    return content
 
 
 def main() -> int:
@@ -165,14 +225,16 @@ def main() -> int:
         if args.input_file.resolve() == args.output_file.resolve():
             logger.error("Input and output must be different files")
             return 1
-        output = example_services(args.input_file.read_text())
+        with args.input_file.open(newline="") as input_file:
+            output = example_services(input_file.read())
     except (TypeError, ValueError, OSError):
         logger.error("Cannot generate example from input")  # noqa: TRY400 - input errors may contain private values
         return 1
 
     try:
         args.output_file.parent.mkdir(parents=True, exist_ok=True)
-        args.output_file.write_text(output)
+        with args.output_file.open("w", newline="") as output_file:
+            output_file.write(output)
     except OSError:
         logger.error("Cannot write example output")  # noqa: TRY400 - paths may be private
         return 1

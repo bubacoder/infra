@@ -120,7 +120,7 @@ services:
 func TestTrackedServicesExamples(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "config-example")
 	for _, path := range []string{
-		filepath.Join(root, "profiles", "myhost", "services.yaml"),
+		filepath.Join(root, "profiles", "docker-host", "services.yaml"),
 		filepath.Join(root, "profiles", "local-core", "services.yaml"),
 		filepath.Join(root, "profiles", "k3s", "services.yaml"),
 	} {

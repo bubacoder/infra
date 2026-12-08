@@ -30,11 +30,20 @@ Create the ignored client-secret file:
 config/profiles/<host>/secrets/grafana/authentik-client-secret
 ```
 
-Set its mode to `0600`, then set `GRAFANA_AUTHENTIK_CLIENT_ID` and
-`GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH` in the Grafana stack's
-`config/profiles/<host>/services.yaml` environment. Use the absolute host path
-to the secret file for `GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH`; Compose mounts
-that file. Create the Authentik resources and recreate Grafana, replacing
+Set its mode to `0600`. Declare both values under `secrets` in the Grafana stack
+entry in `config/profiles/<host>/services.yaml`:
+
+```yaml
+secrets:
+  GRAFANA_AUTHENTIK_CLIENT_ID:
+    file: secrets/grafana/GRAFANA_AUTHENTIK_CLIENT_ID
+  GRAFANA_AUTHENTIK_CLIENT_SECRET_PATH:
+    path: secrets/grafana/authentik-client-secret
+    composeSecret: grafana-authentik-client-secret
+```
+
+The profile-relative path is resolved for Compose to mount the client secret.
+Create the Authentik resources and recreate Grafana, replacing
 `HOST` with the selected host profile (`localhost` for the local symlink):
 Run the recreate command on the intended Docker host and verify its hostname
 profile corresponds to `HOST`; the command uses the local Docker target.

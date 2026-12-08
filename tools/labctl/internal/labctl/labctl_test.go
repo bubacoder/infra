@@ -372,7 +372,7 @@ func TestServiceRequiresManifestForEveryOperation(t *testing.T) {
 			if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), want) {
 				t.Fatalf("error = %v, want missing manifest at %s", err, want)
 			}
-			if !strings.Contains(err.Error(), "config-example/profiles/myhost/services.yaml") {
+			if !strings.Contains(err.Error(), "config-example/profiles/docker-host/services.yaml") {
 				t.Fatalf("error = %v, want manifest creation guidance", err)
 			}
 			if len(docker.invocations) != 0 {
