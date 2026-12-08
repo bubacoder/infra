@@ -113,8 +113,7 @@ def prepare(directory, namespace, inventory_path):
     environment = {
         "MYDOMAIN": domain,
         "TIMEZONE": "UTC",
-        "HOMEPAGE_ICONS": icons,
-        "HOMEPAGE_ASSETS_MODE": "ro",
+        "STORAGE_HOMEPAGE_ICONS": icons,
         "STORAGE_BACKGROUNDS": backgrounds,
         "DOCKER_VOLUMES": "/labctl-acceptance/volumes",
     }

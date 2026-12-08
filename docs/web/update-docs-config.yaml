@@ -16,6 +16,7 @@ locations:
   - ["docs/usage.md", "usage.md", 20]
 
   - ["docker/README.md", "docker/_index.md", 25]
+  - ["docs/services-configuration.md", "docker/services-configuration.md", 30]
   - ["vm/proxmox/", "proxmox/", 30]
   - ["docs/ai/", "ai/", 35]
   - ["docs/tools/", "tools/", 40]

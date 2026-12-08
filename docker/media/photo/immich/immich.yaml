@@ -7,8 +7,10 @@ services:
     environment:
       TZ: ${TIMEZONE}
       DB_USERNAME: immich
-      DB_PASSWORD: ${IMMICH_POSTGRES_PASSWORD}
+      DB_PASSWORD_FILE: /run/secrets/immich-postgres-password
       DB_DATABASE_NAME: immich
+    secrets:
+      - immich-postgres-password
     volumes:
       - ${DOCKER_VOLUMES}/immich/library:/data
       - ${STORAGE_FAMILYMEDIA}:/external/family-media:ro
@@ -60,10 +62,12 @@ services:
       - "5432"
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${IMMICH_POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/immich-postgres-password
       POSTGRES_USER: immich
       POSTGRES_DB: immich
       POSTGRES_INITDB_ARGS: --data-checksums
+    secrets:
+      - immich-postgres-password
     volumes:
       - immich-postgres:/var/lib/postgresql/data
     shm_size: 128mb
@@ -75,6 +79,10 @@ services:
 volumes:
   immich-model-cache:
   immich-postgres:
+
+secrets:
+  immich-postgres-password:
+    file: ${IMMICH_POSTGRES_PASSWORD_PATH:?Immich PostgreSQL password file is required}
 
 networks:
   proxy:

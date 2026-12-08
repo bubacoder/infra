@@ -1,5 +1,14 @@
 Immich is a high-performance self-hosted solution for backing up, organizing, and viewing photos and videos, with mobile clients, multi-user support, and local machine-learning search and recognition.
 
+The server and database mount the same `immich-postgres-password` Compose secret.
+Declare `IMMICH_POSTGRES_PASSWORD_PATH` with that `composeSecret` name in the host
+profile, pointing to the existing password file. Do not generate a replacement:
+changing the file does not update the existing database password. The pinned
+server image reads the file at startup and exports its contents to its process;
+the change removes the value from the Compose container configuration, not the
+running application environment. Verify file access when changing image users,
+using rootless Docker, or enabling user namespace remapping.
+
 GPU acceleration intentionally disabled for Immich on this host.
 
 Our host has an AMD Vega gfx90c iGPU. Immich's ROCm/MIGraphX ML image causes

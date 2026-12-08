@@ -16,8 +16,8 @@ services:
       HOMEPAGE_ALLOWED_HOSTS: home.${MYDOMAIN}
     volumes:
       - ./config:/app/config
-      - ${HOMEPAGE_ICONS:-./icons}:/app/public/icons:${HOMEPAGE_ASSETS_MODE:-rw}
-      - ${STORAGE_BACKGROUNDS}:/app/public/images:${HOMEPAGE_ASSETS_MODE:-rw}
+      - ${STORAGE_HOMEPAGE_ICONS:-./icons}:/app/public/icons:ro
+      - ${STORAGE_BACKGROUNDS}:/app/public/images:ro
       - ${DOCKER_VOLUMES}/homepage/logs:/app/logs
     networks:
       - proxy

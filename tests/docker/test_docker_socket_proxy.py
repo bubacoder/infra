@@ -32,7 +32,7 @@ class DockerSocketProxyTest(unittest.TestCase):
         )
 
     def test_examples_start_proxy_before_consumers(self):
-        for name in ["local-core/services.yaml", "myhost/services.yaml"]:
+        for name in ["local-core/services.yaml", "docker-host/services.yaml"]:
             with self.subTest(name=name):
                 data = yaml.safe_load((ROOT / "config-example/profiles" / name).read_text())
                 names = [next(iter(item)) for item in data["services"]]

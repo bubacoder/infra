@@ -1,5 +1,12 @@
 The Cloud Native Application Proxy
 
+The Cloudflare DNS token is mounted as `cloudflare-dns-api-token` and read by
+the ACME DNS provider through `CLOUDFLARE_DNS_API_TOKEN_FILE`. Declare
+`CLOUDFLARE_DNS_API_TOKEN_PATH` with the matching `composeSecret` name in the
+Traefik stack profile. Other services using the same token still require their
+own configuration. The pinned image runs as root; verify secret-file access if
+changing the runtime user or using rootless Docker or user namespaces.
+
 ## References
 
 - Home: [Unified Control Plane for APIs, Models, and Agents | Traefik Labs](https://traefik.io/)

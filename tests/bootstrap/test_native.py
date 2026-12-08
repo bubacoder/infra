@@ -1027,7 +1027,12 @@ class NativeBootstrapTests(unittest.TestCase):
                         {
                             "state": "up",
                             "environment": {"CROWDSEC_BOUNCER_API_KEY": ""},
-                            "secrets": {"CLOUDFLARE_DNS_API_TOKEN": {"file": "secrets/cloudflare-dns-api-token"}},
+                            "secrets": {
+                                "CLOUDFLARE_DNS_API_TOKEN_PATH": {
+                                    "path": "secrets/cloudflare-dns-api-token",
+                                    "composeSecret": "cloudflare-dns-api-token",
+                                }
+                            },
                         }
                         if service == "core/traefik"
                         else {"state": "up"}

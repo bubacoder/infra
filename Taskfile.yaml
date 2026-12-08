@@ -66,7 +66,7 @@ tasks:
     desc: Run labctl Go tests and validate the example profile
     cmds:
       - go -C tools/labctl test ./cmd/labctl ./internal/labctl
-      - scripts/labctl config validate --config config-example/profiles/myhost/services.yaml
+      - scripts/labctl config validate --config config-example/profiles/docker-host/services.yaml
 
   test:compose:
     desc: Run Docker service tests

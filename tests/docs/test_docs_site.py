@@ -1,5 +1,7 @@
 """Regression checks for documentation publishing configuration and source links."""
 
+# ruff: noqa: PT009 -- unittest assertions remain active with optimized Python
+
 import importlib.util
 import logging
 import unittest
@@ -49,6 +51,21 @@ class DocsSiteTests(unittest.TestCase):
             with self.subTest(text=text, url=url):
                 if not processor.is_valid_link(source, url):
                     self.fail(f"Missing backup documentation target: {url}")
+
+    def test_service_guide_is_published_and_links_exist(self) -> None:
+        source = REPOSITORY / "docs/services-configuration.md"
+        self.assertIn("docs/services-configuration.md", [item[0] for item in self.config["locations"]])
+        processor = link_processor.LinkProcessor(
+            logging.getLogger(__name__),
+            self.config["locations"],
+            REPOSITORY,
+            REPOSITORY / "docs/web/src/content",
+            self.config["repository_url"],
+        )
+        for text, url in processor.extract_relative_links(source.read_text()):
+            with self.subTest(text=text, url=url):
+                if not processor.is_valid_link(source, url):
+                    self.fail(f"Missing service documentation target: {url}")
 
 
 if __name__ == "__main__":

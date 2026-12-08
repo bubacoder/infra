@@ -113,6 +113,7 @@ tasks:
       - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once --cleanup --monitor-only
 
   update-example-profile:
-    desc: Regenerate the sanitized Docker services profile example
+    desc: Regenerate the Docker and Kubernetes services profile examples
     cmds:
-      - python3 scripts/update-example-profile.py config/profiles/localhost/services.yaml config-example/profiles/myhost/services.yaml
+      - python3 scripts/update-example-profile.py config/profiles/localhost/services.yaml config-example/profiles/docker-host/services.yaml
+      - python3 scripts/update-example-profile.py config/profiles/k3s/services.yaml config-example/profiles/kubernetes/services.yaml

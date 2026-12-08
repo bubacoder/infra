@@ -217,6 +217,9 @@ Do not add a duplicate set of Kubernetes discovery labels to Compose.
 
 ## Environment Variables Management
 
+For the complete operator workflow, see
+[service configuration and management](../docs/services-configuration.md).
+
 Labctl loads shared `defaults` and per-stack settings from
 `config/profiles/<hostname>/services.yaml`. Per-stack entries override defaults.
 Credentials use owner-private file references rather than literal YAML values.
