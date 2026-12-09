@@ -3,7 +3,8 @@
 This guide covers selecting, configuring and operating applications with labctl.
 A profile describes desired service states and their settings; the Compose stack
 defines how an application runs. Labctl supports Docker Compose and Kubernetes
-profiles. For the backend lifecycle, ownership and deployment policy, see
+profiles. This is the operator workflow and common configuration reference.
+For authoritative backend semantics, lifecycle, ownership, and edge cases, see
 [Labctl design](labctl-design.md). Creating a new Compose stack and its service
 README is covered by [Compose architecture and patterns](../docker/guidelines.md).
 

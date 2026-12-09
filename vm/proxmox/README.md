@@ -48,6 +48,12 @@ Note: a page is 4096 bytes.
 
 If Proxmox is stuck terminating a VM, as last resort, the `kvm` process can be forcefully terminated.
 
+Note: Force-killing the QEMU process can corrupt guest filesystems and lose in-flight
+writes. Use the normal Proxmox shutdown/stop workflow first. Only consider
+force termination as a last resort after confirming the exact VM and process,
+and accepting the guest-data risk. Do not select a process with a broad `grep`
+and kill it without independently verifying its VM ID.
+
 ```sh
 # Get the PID of the `kvm` process of the VM:
 ps -auwx | grep <VMID>
@@ -76,56 +82,22 @@ Setup the scheduling, like:
 
 ## LXC Containers
 
-Connect to terminal: `pct enter <CTID>`
+The repository's managed provisioning workflow targets QEMU virtual machines,
+not LXC containers. For current LXC creation options, use the
+[Proxmox `pct` manual](https://pve.proxmox.com/pve-docs/pct.1.html). To open an
+existing container console, run `pct enter <CTID>` on the Proxmox host.
 
-### Create a container
+### SMB/NFS mounts in LXC
 
-proxmox_lxc_pct_provisioner.sh
-[Create and provision Proxmox LXC by pct command](https://gist.github.com/tinoji/7e066d61a84d98374b08d2414d9524f2)
-`pct create <id> /var/lib/vz/template/cache/centos-7-default_20170504_amd64.tar.xz ...`
-
-CLI examples (TODO cleanup):
-
-```sh
-pct create <id> /data/template/cache/debian-11-standard_11.3-1_amd64.tar.zst \
- -ostype <debian|centos|etc> \ \
- -hostname <hostname> \
- -cores <cores>  \
- -memory <memory(MB)> \
- -swap <swap(MB)> \
- -rootfs volume=main:<sizeInGB> \
- -net0 name=eth0,bridge=<bridge>,ip=dhcp,hwaddr=<macaddr format 00:00:00:00:00:00> \
- -ssh-public-keys ~/.ssh/authorized_keys
-
-pct start <id>
-```
-
-```sh
-pct create <id> /var/lib/vz/template/cache/centos-7-default_20170504_amd64.tar.xz \
-    -arch amd64 \
-    -ostype <centos|ubuntu|etc> \
-    -hostname <hostname> \
-    -cores <cores> \
-    -memory <memory(MB)> \
-    -swap <swap(MB)> \
-    -storage local-lvm \
-    -password \
-    -net0 name=eth0,bridge=<bridge>,gw=<gateway>,ip=<cidr>,type=veth  &&\
-pct start <id> &&\
-sleep 10 &&\
-pct resize <id> rootfs <storage(ex: +4G)> &&\
-pct exec <id> -- bash -c "yum update -y &&\
-    yum install -y openssh-server &&\
-    systemctl start sshd &&\
-    useradd -mU hogeuser &&\
-    echo "password" | passwd --stdin hogeuser"
-```
-
-### Issue: Cannot mount a SMB share
-
+Issue:
 ```
 mount error(1): Operation not permitted
 Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
 ```
 
-> You can't mount any SMB/NFS share inside a unprivileged LXC. Thats only possible with the unsecure privileged LXCs after enabling the CIFS or NFS features under your LXC -> Options -> Features. If you want to use shares with a unprivileged LXC you need to mount the shares on your host and then use bind-mounts to bring the mounted share from your host into your LXC.
+Direct CIFS/NFS mounts from an unprivileged container can be restricted by
+Proxmox and the host kernel. Prefer mounting the share on the Proxmox host and
+passing only the required path into the container when that matches the
+security model. Do not make a container privileged or enable extra features
+merely to bypass a mount error; review current Proxmox guidance and the
+container's threat model first.

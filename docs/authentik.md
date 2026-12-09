@@ -5,6 +5,19 @@ This guide deploys Authentik as the identity provider for a new homelab.
 For the separate labctl-managed Kubernetes instance, use
 [Authentik on Kubernetes](authentik-kubernetes.md).
 
+- [What This Provides](#what-this-provides)
+- [Before You Start](#before-you-start)
+- [Deploy the Stack](#deploy-the-stack)
+- [Create the Break-Glass Administrator](#create-the-break-glass-administrator)
+- [Enroll MFA and Recovery](#enroll-mfa-and-recovery)
+- [Back Up Before Adding Users or Applications](#back-up-before-adding-users-or-applications)
+- [Create Groups](#create-groups)
+- [Add Google Login](#add-google-login)
+- [Pilot Native OIDC with Grafana](#pilot-native-oidc-with-grafana)
+- [Add Applications Safely](#add-applications-safely)
+- [Ongoing Operations](#ongoing-operations)
+- [References](#references)
+
 ## What This Provides
 
 - Local administrator accounts for break-glass recovery.
@@ -340,10 +353,11 @@ login path, not the emergency recovery path.
 
 ## Add Applications Safely
 
-The canonical end-to-end onboarding procedure is
-`docker/core/authentik/app-onboarding.md`. This section provides deployment
-history and additional Authentik-specific context; keep operational steps
-aligned with the canonical application onboarding guide.
+Follow the [canonical application onboarding procedure](../docker/core/authentik/app-onboarding.md)
+for application selection, OIDC/ForwardAuth configuration, rollout, and
+acceptance. This section documents only this deployment's managed application
+manifest and the Authentik helper account/token prerequisites; do not maintain a
+second copy of the onboarding procedure here.
 
 ### Managed Application Manifest
 
@@ -400,64 +414,8 @@ environment, Compose label, tracked file, or command line. The host
 The Grafana client ID is declared in the stack's manifest settings and its
 secret remains in the private file described above.
 
-Validate the resolved configuration first:
-
-```bash
-scripts/authentik-apps.py --host YOUR_PROFILE
-```
-
-Review the output, back up Authentik, then create the missing resources:
-
-```bash
-scripts/authentik-apps.py --host YOUR_PROFILE --apply
-```
-
-The helper defaults to the `config/profiles/localhost` symlink. It resolves
-`services.yaml` settings separately for each application's stack. Replace
-`YOUR_PROFILE` with the intended profile; `--host` is also required if the
-`localhost` alias is absent, including for the local host. Explicit profile or
-config applies and single-service commands do not create that alias. It rejects
-unsafe slugs, non-HTTPS Authentik URLs, and unresolved manifest variables before
-it reads the token or makes an API request. Plan mode then uses read-only API
-requests to report the actual create/no-change actions.
-
-For each ForwardAuth application, the helper plans and, with `--apply`, adds its
-callback hostname to `docker/core/traefik/config/dynamic/authentik-outposts.yml`.
-Traefik watches that file-provider directory and applies the route without
-restarting Authentik. The helper never deletes or rewrites existing callback
-routes.
-
-For OIDC it creates the provider with Authorization Code, exact redirect URIs,
-and Authentik's managed `openid`, `profile`, and `email` mappings. For
-ForwardAuth it creates a `forward_single` proxy provider, creates the
-application, binds the declared group, and adds that provider to the named
-embedded proxy outpost. Existing objects are treated as authoritative: the
-helper reports no error for a compatible repeated run but does not reconcile
-drift. Change existing objects through the Authentik admin UI (or after
-reviewing a future, schema-tested update implementation).
-
-Use one of these patterns per application:
-
-| Application capability | Use |
-|---|---|
-| Native OIDC/OAuth2 | Create a dedicated Authentik OAuth2/OIDC provider and application |
-| Browser-only app without OIDC | Use an Authentik proxy provider and Traefik ForwardAuth |
-| Trusted header support | Use a proxy provider only after direct access and spoofed headers are blocked |
-| API, CLI, device, or non-HTTP protocol | Use the application's API key, app password, mTLS, SSH key, or native credentials |
-
-Prefer native OIDC. Do not place interactive ForwardAuth in front of an API
-that needs machine clients, mobile clients, or WebSocket callbacks unless those
-clients have been tested.
-
-For every new application:
-
-1. Use exact redirect URIs.
-2. Bind access to the smallest necessary group.
-3. Keep a local application administrator initially.
-4. Test private-browser login, logout, access removal, and direct-port bypass.
-5. Test mobile, desktop, CLI, API, and device clients where applicable.
-6. Back up the application before changing identity linking or disabling local
-   login.
+For helper invocation, profile selection, plan/apply behavior, and ForwardAuth
+callback handling, follow the canonical onboarding guide linked above.
 
 ## Ongoing Operations
 

@@ -67,6 +67,32 @@ class DocsSiteTests(unittest.TestCase):
                 if not processor.is_valid_link(source, url):
                     self.fail(f"Missing service documentation target: {url}")
 
+    def test_operator_guides_are_published_and_links_exist(self) -> None:
+        published_sources = {item[0] for item in self.config["locations"]}
+        expected = {
+            "docs/bootstrap-aws.md",
+            "docs/bootstrap-dns.md",
+            "docs/authentik-kubernetes.md",
+            "docs/labctl-design.md",
+            "kubernetes/README.md",
+            "docker/core/authentik/app-onboarding.md",
+        }
+        self.assertTrue(expected.issubset(published_sources), expected - published_sources)
+
+        processor = link_processor.LinkProcessor(
+            logging.getLogger(__name__),
+            self.config["locations"],
+            REPOSITORY,
+            REPOSITORY / "docs/web/src/content",
+            self.config["repository_url"],
+        )
+        for relative in expected:
+            source = REPOSITORY / relative
+            for text, url in processor.extract_relative_links(source.read_text()):
+                with self.subTest(source=relative, text=text, url=url):
+                    if not processor.is_valid_link(source, url):
+                        self.fail(f"Missing operator documentation target: {url}")
+
 
 if __name__ == "__main__":
     unittest.main()

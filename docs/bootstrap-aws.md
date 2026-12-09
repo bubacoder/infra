@@ -75,8 +75,11 @@ subsequent command. Always use the original directory/backend to resume resource
 
 ## Edit and inspect configuration
 
-Privately edit only `config/bootstrap-aws/bootstrap.yaml`, including `secrets`.
-Native Ansible and Terraform inputs are generated under `state/generated/` when commands run.
+Privately edit only `config/bootstrap-aws/bootstrap.yaml`. Put credential values
+in owner-private files and reference them under `dns` using the documented
+`{file: path}` form; do not add a `secrets` section or put credentials inline.
+Native Ansible and Terraform inputs are generated under `state/generated/` when
+commands run.
 Never edit those generated files.
 Follow [inputs and safety](bootstrap-configuration.md), then review:
 
