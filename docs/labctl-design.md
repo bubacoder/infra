@@ -11,6 +11,33 @@ resulting, explicitly owned Kubernetes resources.
 This document defines the boundary between the two tools and their lifecycle
 and ownership contracts.
 
+It is the authoritative reference for backend behavior, lifecycle, ownership,
+and edge cases. For the operator workflow and common configuration examples,
+start with [Service configuration and management](services-configuration.md).
+
+## Contents
+
+- [Live application deployments](#live-application-deployments)
+- [Existing Compose contract](#existing-compose-contract)
+- [Implementation and backend selection](#implementation-and-backend-selection)
+  - [Capability matrix](#capability-matrix)
+  - [Routine single-stack operations](#routine-single-stack-operations)
+  - [Read-only status](#read-only-status)
+  - [Offline deployment preview](#offline-deployment-preview)
+- [Sharing Go code with Konverter](#sharing-go-code-with-konverter)
+- [Kubernetes backend](#kubernetes-backend)
+  - [Kubernetes services configuration](#kubernetes-services-configuration)
+  - [Managed secrets](#managed-secrets)
+  - [Homepage catalog](#homepage-catalog)
+  - [Commands](#commands)
+  - [Operation semantics](#operation-semantics)
+  - [Uninstall](#uninstall)
+  - [Ownership and namespace decisions](#ownership-and-namespace-decisions)
+  - [State layout](#state-layout)
+  - [Conversion boundaries](#conversion-boundaries)
+  - [Logging acceptance for each migration](#logging-acceptance-for-each-migration)
+- [Validation](#validation)
+
 ## Live application deployments
 
 Use labctl as the normal entry point for supported live application deployments:

@@ -11,13 +11,19 @@ locations:
   # Setup
   - ["docs/setup.md", "setup/_index.md", 5]
   - ["docs/bootstrap-configuration.md", "setup/bootstrap-configuration.md", 10]
+  - ["docs/bootstrap-aws.md", "setup/bootstrap-aws.md", 15]
+  - ["docs/bootstrap-dns.md", "setup/bootstrap-dns.md", 16]
   - ["docs/manual-setup.md", "setup/manual-setup.md", 20]
   - ["docs/authentik.md", "setup/authentik.md", 30]
+  - ["docker/core/authentik/app-onboarding.md", "setup/authentik-app-onboarding.md", 34]
+  - ["docs/authentik-kubernetes.md", "setup/authentik-kubernetes.md", 35]
   - ["docs/usage.md", "usage.md", 20]
 
   - ["docker/README.md", "docker/_index.md", 25]
   - ["docs/services-configuration.md", "docker/services-configuration.md", 30]
+  - ["docs/labctl-design.md", "docker/labctl-design.md", 35]
   - ["vm/proxmox/", "proxmox/", 30]
+  - ["kubernetes/README.md", "kubernetes/_index.md", 35]
   - ["docs/ai/", "ai/", 35]
   - ["docs/tools/", "tools/", 40]
 

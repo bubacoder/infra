@@ -138,9 +138,11 @@ identity headers, and only trusted proxy networks may reach the application.
 
 ## Security Prerequisites
 
-The [security-hardening roadmap](security-hardening.md) owns exposure and network
-boundaries on Docker and Kubernetes. Keep administrative services private even
-when SSO is available; authentication does not justify public management access.
+Use the [Docker Compose security patterns](../../docker/guidelines.md#authentication--security)
+and the [K3s Traefik role guide](../../ansible/roles/k3s_traefik/README.md) for
+platform-specific exposure and network controls. Keep administrative services
+private even when SSO is available; authentication does not justify public
+management access.
 
 Before disabling a service's own browser login or trusting proxy identity
 headers:
