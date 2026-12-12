@@ -44,7 +44,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 	if err := b.verifyCatalogSources(ctx, objects); err != nil {
 		return err
 	}
-	newSecrets := map[string]bool{}
+	newResources := map[string]bool{}
 	if len(b.receipt.Resources) != 0 {
 		expected := map[string]resourceRecord{}
 		for _, r := range b.receipt.Resources {
@@ -54,10 +54,8 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			r := reference(object)
 			if _, ok := expected[r.key()]; ok {
 				delete(expected, r.key())
-			} else if r.Kind == "Secret" {
-				newSecrets[r.key()] = true
 			} else {
-				return errors.New("generated resource set changed; pruning/adoption is unsupported")
+				newResources[r.key()] = true
 			}
 		}
 		if len(expected) != 0 {
@@ -114,11 +112,11 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			b.receipt.Resources[i].UID = text(object.metadata(), "uid")
 		}
 	}
-	// Newly declared Secrets are create-only additions, never adoption, even if
+	// Newly declared resources are create-only additions, never adoption, even if
 	// an existing object happens to carry matching ownership labels.
 	for _, object := range objects {
 		r := reference(object)
-		if !newSecrets[r.key()] {
+		if !newResources[r.key()] {
 			continue
 		}
 		current, err := b.get(ctx, r)
@@ -126,7 +124,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			return err
 		}
 		if current != nil {
-			return errors.New("new managed Secret already exists; adoption is unsupported")
+			return fmt.Errorf("%s newly declared resource already exists; adoption is unsupported", r.key())
 		}
 		b.receipt.Resources = append(b.receipt.Resources, r)
 		live[r.key()] = nil
@@ -439,8 +437,8 @@ func (b *kubernetesBackend) stop(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if r.Kind == "Secret" && r.UID == "" && object != nil {
-			return errors.New("Secret exists without a recorded UID; retain receipt and review identity")
+		if r.Kind != "Namespace" && r.UID == "" && object != nil {
+			return fmt.Errorf("%s exists without a recorded UID; retain receipt and review identity", r.key())
 		}
 		if err := b.verify(r, object); err != nil {
 			return err

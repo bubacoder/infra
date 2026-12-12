@@ -288,7 +288,7 @@ older than its Go sources, so Go is required on the host. It can also be built
 explicitly:
 
 ```sh
-task labctl:build
+task dev:labctl-build
 scripts/labctl config apply
 scripts/labctl service recreate ai/ollama
 ```
@@ -610,8 +610,11 @@ The command retains an archived receipt in `history/` after completion and
 verifies it before a subsequent fresh install. Only verified empty catalog
 records can currently be withdrawn; nonempty records block uninstall for review.
 
-`up` applies configuration changes only when the resource identity set is
-unchanged. Renames/additions/removals fail without pruning. Storage and namespaces
+`up` can add generated resources after checking they do not already exist. It
+records their creation intent before conditional creation and records each UID
+afterwards; foreign objects are never adopted. Removing or renaming recorded
+resources still fails rather than silently discarding ownership or pruning them.
+Storage and namespaces
 are create-only: existing generated PVs/PVCs are retained unchanged, not resized
 or reconciled. External Secret/claim references remain external. The generated
 allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPolicy,
@@ -637,8 +640,8 @@ ConfigMaps, subject to Konverter's limits and labctl's existing ownership checks
 this is not arbitrary manifest patching or an additional lifecycle operation.
 
 RBAC changes are server-preflighted; immutable binding role references are not
-deleted/recreated to bypass validation. Resource identity changes still fail
-without pruning. `down` scales workloads only, retaining accounts, roles and
+deleted/recreated to bypass validation. Resource removals still fail without
+pruning. `down` scales workloads only, retaining accounts, roles and
 bindings: it is not credential revocation or uninstall. Replaced resources,
 foreign owners and manually deployed test resources are never adopted.
 
@@ -796,7 +799,7 @@ their tradeoffs without implying they are implemented.
 
 ## Validation
 
-`task test:labctl` tests both backends with fake executors; it does not contact
+`task dev:test-labctl` tests both backends with fake executors; it does not contact
 Docker or Kubernetes. To also exercise an explicitly selected real Konverter
 binary against synthetic inputs and the tracked CyberChef, OpenSpeedTest,
 Mosquitto and Navidrome stacks, with all cluster operations still fake:
