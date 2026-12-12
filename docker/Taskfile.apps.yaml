@@ -1,8 +1,48 @@
 version: '3'
 
 tasks:
+  command:
+    internal: true
+    cmds:
+      - scripts/labctl service {{.COMMAND}} {{.SERVICE}}
+
+  apply:
+    desc: Apply the default Compose profile or a selected profile with PROFILE
+    vars:
+      PROFILE: '{{.PROFILE | default ""}}'
+    cmds:
+      - scripts/labctl config apply {{if .PROFILE}}--profile '{{.PROFILE}}'{{end}}
+
+  pull-all:
+    desc: Compose-only - pull all images for registered applications, including disabled ones
+    cmds:
+      - scripts/labctl config apply --mode=pull
+
+  update:
+    desc: Compose-only - pull images before applying configured application states
+    cmds:
+      - scripts/labctl config apply --pull-before-start
+
+  apply-update:
+    desc: Compose-only - update applications without Docker-specific cleanup
+    cmds:
+      - task: update
+
+  stop:
+    desc: Stop the default Compose profile or a selected profile with PROFILE
+    vars:
+      PROFILE: '{{.PROFILE | default ""}}'
+    cmds:
+      - scripts/labctl config apply {{if .PROFILE}}--profile '{{.PROFILE}}'{{end}} --mode=down
+
+  update-example-profile:
+    desc: Regenerate the Docker and Kubernetes service profile examples
+    cmds:
+      - python3 scripts/update-example-profile.py config/profiles/localhost/services.yaml config-example/profiles/docker-host/services.yaml
+      - python3 scripts/update-example-profile.py config/profiles/k3s/services.yaml config-example/profiles/kubernetes/services.yaml
+
   ollama-port-forward:
-    desc: Forward remote Ollama port to localhost
+    desc: Docker-host only - forward remote Ollama port to localhost
     env:
       REMOTE_PORT: 11444
       LOCAL_PORT: 11434

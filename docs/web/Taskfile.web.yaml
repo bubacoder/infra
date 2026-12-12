@@ -7,7 +7,7 @@ tasks:
       - scripts/labctl service {{.COMMAND}} {{.SERVICE}}
 
   collect:
-    desc: Collect markdown and yaml files for the documentation site, copy them to docs/web/public/content
+    desc: Docker-only - collect Markdown and YAML files for the documentation site
     cmds:
       - |
         scripts/labctl config exec --profile localhost \
@@ -15,21 +15,21 @@ tasks:
 
   # Add parameters to 'docker build' for debugging: --progress=plain --no-cache
   build:
-    desc: Build documentation site nginx container
+    desc: Docker-only - build the documentation site image
     cmds:
       - |
         scripts/labctl config exec --profile localhost \
           --stack tools/homelab-docs --name MYDOMAIN -- scripts/docs-site.sh build
 
   export:
-    desc: Copy documentation site content from container to docs/web/public/site
+    desc: Docker-only - export the built documentation site from its image
     cmds:
       - |
         scripts/labctl config exec --profile localhost \
           --stack tools/homelab-docs --name MYDOMAIN -- scripts/docs-site.sh export
 
   deploy:
-    desc: Build and deploy documentation site as an nginx container
+    desc: Compose-only - build and recreate the documentation site container
     cmds:
       - task: build
       - task: docker-command

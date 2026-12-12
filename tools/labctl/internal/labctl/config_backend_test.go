@@ -122,7 +122,7 @@ func TestTrackedServicesExamples(t *testing.T) {
 	for _, path := range []string{
 		filepath.Join(root, "profiles", "docker-host", "services.yaml"),
 		filepath.Join(root, "profiles", "local-core", "services.yaml"),
-		filepath.Join(root, "profiles", "k3s", "services.yaml"),
+		filepath.Join(root, "profiles", "kubernetes", "services.yaml"),
 	} {
 		t.Run(path, func(t *testing.T) {
 			backend, err := ConfigBackend(path, "")

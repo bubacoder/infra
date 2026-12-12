@@ -33,7 +33,7 @@ Man sshd -> `GatewayPorts`:
 
 Task to start port forwarding (execute on the machine hosting Ollama):
 ```sh
-task app:ollama-port-forward
+task apps:ollama-port-forward
 ```
 
 ### Access Ollama with OpenAI compatible API

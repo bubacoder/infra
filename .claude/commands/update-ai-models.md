@@ -13,7 +13,7 @@ docker exec litellm cat /app/config.yaml
 
 Source files:
 - `docker/ai/litellm/config/config.yaml` — LiteLLM model list
-- `Taskfile.yaml` — Ollama models are listed in the `get-offline-data-ollama` task
+- `Taskfile.offline.yaml` — Ollama models are listed in the `offline:ollama` task
 
 ## Step 1: Look up latest models per provider (run searches in parallel)
 
@@ -51,14 +51,15 @@ Preserve without changes:
 - The overall YAML structure, comments, and provider groupings
 - `api_key` and `api_base` references
 
-### Ollama local models (`Taskfile.yaml` → `get-offline-data-ollama` task)
+### Ollama local models (`Taskfile.offline.yaml` → `offline:ollama` task)
 
 The task must always include exactly:
 - **One model ≤3B** — best benchmark performer in this size class; verify its published parameter count (for example, `phi4-mini` is 3.8B and does not qualify)
 - **One model ≤8B** — best benchmark performer in this size class (e.g. `qwen3:8b`)
 - **Embedding models** — keep as-is unless a clearly better alternative exists
 
-Update both the `docker exec ollama ollama pull <model>` lines and the inline comments with model size.
+Update the model arguments in the `offline:ollama` task in `Taskfile.offline.yaml`;
+the task passes them to `scripts/ollama-models.py` for Compose and Kubernetes.
 
 ### LiteLLM Ollama entries sync
 
@@ -71,7 +72,11 @@ After updating the Taskfile, make the `ollama-local-*` entries in `config.yaml` 
 
 ## Step 3: Update the files
 
-Edit `docker/ai/litellm/config/config.yaml` and `Taskfile.yaml` with the **Edit tool**, making targeted, minimal changes — one edit per model entry added/removed/renamed. Do **not** rewrite either file wholesale (a full-file rewrite risks silently dropping comments, provider groupings, or the inline doc links).
+Edit `docker/ai/litellm/config/config.yaml` and `Taskfile.offline.yaml` with the
+**Edit tool**, making targeted, minimal changes — one edit per model entry
+added/removed/renamed. Do **not** rewrite either file wholesale (a full-file
+rewrite risks silently dropping comments, provider groupings, or the inline doc
+links).
 
 Also update `router_settings.fallbacks` in `config.yaml`:
 - Reflect any **renamed** model names, and
@@ -79,7 +84,7 @@ Also update `router_settings.fallbacks` in `config.yaml`:
 
 ## Step 4: Verify
 
-1. Lint the changed files: `pre-commit run --files docker/ai/litellm/config/config.yaml Taskfile.yaml` and fix any issues (the repo lints YAML with yamllint).
+1. Lint the changed files: `pre-commit run --files docker/ai/litellm/config/config.yaml Taskfile.offline.yaml` and fix any issues.
 2. Restart LiteLLM so it re-reads and **parses** the new config, then confirm it came up cleanly (a YAML or unknown-model error surfaces here, not from re-reading the file):
    ```bash
    scripts/labctl service restart ai/litellm

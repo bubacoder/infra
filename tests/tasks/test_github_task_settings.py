@@ -20,7 +20,7 @@ class GitHubTaskTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "scripts").mkdir()
-            task = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]["star-github-repos"]
+            task = yaml.safe_load((ROOT / "Taskfile.repo.yaml").read_text())["tasks"]["star-github-repos"]
             (root / "Taskfile.yaml").write_text(yaml.safe_dump({"version": "3", "tasks": {"star-github-repos": task}}))
             extract = root / "scripts/github-extract-links.py"
             extract.write_text("#!/bin/sh\nprintf '%s\\n' https://example.invalid/repo https://example.invalid/repo\n")

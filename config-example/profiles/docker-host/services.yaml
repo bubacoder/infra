@@ -36,8 +36,6 @@ defaults:
     ADMIN_DISPLAYNAME: "AdminUser"
     ADMIN_HOME: "/home/example"
 
-    INFRA_CONFIG_PATH: "${ADMIN_HOME}/repos/infra/config"
-
     ### Storage - Located on main node
     DOCKER_VOLUMES: "/srv/docker-volumes"
     DB_BACKUP_ROOT: "/srv/example-storage/backup/db-backups"

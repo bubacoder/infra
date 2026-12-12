@@ -249,15 +249,15 @@ For data-heavy applications, like database servers, use named volumes instead of
 
 ## Deployment Workflow
 
-For host-wide deploy, update, pull and stop commands, see
-[Service operations](README.md#service-operations).
+For application deploy, update, pull and stop commands, see
+[Application operations](README.md#service-operations).
 
 Labctl resolves the manifest and passes values in the Compose child environment,
 with an explicit empty interpolation file to disable implicit `.env` loading.
 
 ### Service Registration
 
-For host-wide `task docker:apply`, register the service in `config/profiles/<hostname>/services.yaml` under its `<category>` with `state: up` (or `down`). Direct `labctl service` commands can also operate on unregistered Compose files.
+For host-wide `task apps:apply`, register the service in `config/profiles/<hostname>/services.yaml` under its `<category>` with `state: up` (or `down`). Direct `labctl service` commands can also operate on unregistered Compose files.
 
 When adding or modifying a service:
 
@@ -266,7 +266,7 @@ When adding or modifying a service:
 3. Document required variables and put operator-supplied values in the appropriate
    host manifest, following [environment-variable precedence](#environment-variables-management).
 4. After authorization, deploy that service with `scripts/labctl service up <category>/<service-name>`, or apply
-   the full host configuration with `task docker:apply`.
+   the full host configuration with `task apps:apply`.
 
 ### Managing Individual Services (`labctl`)
 

@@ -1,0 +1,9 @@
+version: 1
+
+# CPU-first model cache. The GPU Compose override is not selected for Kubernetes.
+storage:
+  createClaims: true
+  defaultSize: 20Gi
+  storageClass: local-path
+  bindClaims:
+    /srv/docker-volumes/ollama: ollama-models

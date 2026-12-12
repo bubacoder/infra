@@ -1,6 +1,7 @@
 # Docker Services
 
-All the user-facing services in this lab setup are deployed using Docker Containers.
+Applications in this lab setup can use Docker Compose or Kubernetes. Docker Compose
+stack definitions are organized here by category.
 
 > [Docker](https://www.docker.com/) helps developers build, share, run, and verify applications anywhere — without tedious environment configuration or management.
 
@@ -28,23 +29,33 @@ Traefik labels and network/volume conventions, follow the
 
 ## Service operations
 
-Run these tasks from the repository root on the intended Docker host. Host-wide
-commands use `config/profiles/<hostname>/services.yaml`:
+Run these tasks from the repository root. Profile-level task shortcuts use the
+default host profile:
 
 | Command | Purpose |
 | --- | --- |
-| `task docker:apply` | Apply the registered service states |
-| `task docker:update` | Pull images before applying configured service states |
-| `task docker:pull-all` | Pull images for all registered services, including disabled ones |
-| `task docker:stop` | Bring down registered services |
-| `task docker:apply-update` | Update services, prune old unused images and show restart events |
-| `task docker:update-example-profile` | Regenerate Docker and Kubernetes examples from the localhost and k3s profiles |
+| `task apps:apply` | Apply the default application profile |
+| `task apps:update` | Pull Compose images before applying configured application states |
+| `task apps:pull-all` | Pull Compose images for all registered applications, including disabled ones |
+| `task apps:stop` | Bring down applications selected by the default profile |
+| `task apps:apply-update` | Update Compose applications without Docker-specific cleanup |
+| `task apps:update-example-profile` | Regenerate Docker and Kubernetes examples from the localhost and k3s profiles |
 
 The generator masks selected variable names but preserves secret paths, Compose
 secret names, other values, comments and notes. Review generated profiles privately
 for credentials and identifying information before sharing or committing them.
 Review Compose secret names against the stack definitions and provide private
 files before deployment.
+
+Docker-specific maintenance remains under `docker:`. For example,
+`task docker:prune` removes old unused images, and `task docker:show-restarts`
+shows container restart events. These can be run separately from application
+updates.
+
+The Compose pull/update shortcuts are not supported for Kubernetes. Kubernetes
+profile selection and target options must be explicit; use
+[`labctl`](../docs/services-configuration.md#validate-and-operate-services) for
+those operations. See the [backend capability matrix](../docs/labctl-design.md#capability-matrix).
 
 Updating the container image tags is automated with [Renovate](https://docs.renovatebot.com/).
 Check mutable image tags with `task docker:check-updates`.

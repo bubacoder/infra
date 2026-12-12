@@ -1,0 +1,51 @@
+version: '3'
+
+tasks:
+  all:
+    desc: Download offline data for Docker-host applications and Proxmox
+    cmds:
+      - task: ollama
+        vars:
+          PROFILE: localhost
+      - task: kiwix
+        vars:
+          PROFILE: localhost
+      - task: proxmox
+
+  ollama:
+    desc: Pull Ollama models through the selected profile's API (default localhost)
+    vars:
+      PROFILE: '{{.PROFILE | default "localhost"}}'
+    env:
+      SELECTED_PROFILE: '{{.PROFILE}}'
+    cmds:
+      - |
+        scripts/labctl config exec --profile "$SELECTED_PROFILE" \
+          --stack ai/ollama --name MYDOMAIN -- sh -ec '
+            exec python3 scripts/ollama-models.py "https://ollama.${MYDOMAIN}" \
+              qwen3.5:2b qwen3:8b nomic-embed-text
+          '
+
+  kiwix:
+    desc: Download Kiwix data to the selected profile's backing storage (default localhost)
+    vars:
+      PROFILE: '{{.PROFILE | default "localhost"}}'
+    env:
+      SELECTED_PROFILE: '{{.PROFILE}}'
+    cmds:
+      # Browse library: https://lb.download.kiwix.org/zim/
+      - |
+        scripts/labctl config exec --profile "$SELECTED_PROFILE" \
+          --stack media/ebook/kiwix-serve --name STORAGE_KIWIX -- scripts/get-offline-data-kiwix.sh
+
+  proxmox:
+    desc: Download data files for offline use (files stored on proxmox host)
+    env:
+      PROXMOX: "root@proxmox"
+    cmds:
+      - rsync -a vm/ config-example/vm/ ${PROXMOX}:/tmp/vm/
+      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-openwrt-vm.sh --download-only
+      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-ubuntu-server-vm.sh --download-only
+      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-ubuntu-cloud-vm.sh --download-only
+      # TODO Add Proxmox ISO
+      # TODO Add Linux Mint ISO

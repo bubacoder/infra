@@ -193,9 +193,38 @@ uninstalling workloads; do not replace ownership receipts with empty state.
 `down` and removal have different effects, and storage deletion requires
 separate review.
 
-For Compose host-wide task shortcuts, including apply, pull, update and stop,
-see [Docker service operations](../docker/README.md#service-operations). Image
-updates, backups and recovery have their own documented procedures.
+For task shortcuts, including apply and stop, see
+[application operations](../docker/README.md#service-operations). `task apps:apply`
+and `task apps:stop` retain the default Compose profile when `PROFILE` is omitted;
+set `PROFILE` to select another configured services profile, including one that
+declares `backend: kubernetes`:
+
+```sh
+task apps:apply PROFILE=my-kubernetes-profile
+task apps:stop PROFILE=my-kubernetes-profile
+```
+
+For these shortcuts, the selected Kubernetes profile must configure the explicit
+cluster target and durable ownership state required by labctl. To supply target
+options directly instead, use the explicit `scripts/labctl` commands above. The
+image pull/update shortcuts remain Compose-only.
+Image updates, backups and recovery have their own documented procedures.
+Other host-oriented shortcuts are also intentionally not Kubernetes-generic:
+`apps:ollama-port-forward`, `obsidian:*`, `docs:collect`, `docs:build`,
+`docs:export`, `docs:deploy`, `repo:star-github-repos`, and the combined
+`backup` task use Docker-host paths, Docker commands, Compose-only operations, or
+Compose-only `config exec --defaults`. Their task descriptions identify these
+boundaries; use explicit labctl operations for other Kubernetes workloads.
+
+The offline Ollama task uses the same Ollama HTTP helper for Compose and
+Kubernetes. `PROFILE` defaults to `localhost`; the selected profile must register
+`ai/ollama` and its `https://ollama.<MYDOMAIN>` route must be reachable from the
+task host. The tracked
+[Kubernetes profile](../config-example/profiles/kubernetes/services.yaml)
+prepares Ollama for CPU-only use with a persistent model claim configured in
+[`converter/ollama.yaml`](../config-example/profiles/kubernetes/converter/ollama.yaml).
+This does not deploy the workload; review the generated conversion and target
+before an authorized apply. GPU Compose overrides are not applied by this path.
 
 For offline inspection, `scripts/labctl config env --profile myhost --defaults`
 or `--stack CATEGORY/NAME` returns non-secret environment values. It cannot

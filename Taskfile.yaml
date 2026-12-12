@@ -6,11 +6,16 @@ version: '3'
 
 includes:
   ansible: ./ansible/Taskfile.ansible.yaml
+  backup: ./Taskfile.backup.yaml
   bootstrap: ./ansible/Taskfile.bootstrap.yaml
+  dev: ./Taskfile.dev.yaml
   docker: ./docker/Taskfile.docker.yaml
-  app: ./docker/Taskfile.apps.yaml
+  apps: ./docker/Taskfile.apps.yaml
   crowdsec: ./docker/Taskfile.crowdsec.yaml
+  offline: ./Taskfile.offline.yaml
   obsidian: ./docker/Taskfile.obsidian.yaml
+  repo: ./Taskfile.repo.yaml
+  utils: ./Taskfile.utils.yaml
   docs: ./docs/web/Taskfile.web.yaml
   devcontainer: ./.devcontainer/Taskfile.dev.yaml
   azure-vm:
@@ -42,68 +47,20 @@ tasks:
   lint:
     desc: Run linting tools on all files (via pre-commit)
     cmds:
-      - pre-commit run --all-files
-
-  lint-app:
-    desc: Run linting tools on all files skipping infrastructure-related checks
-    env:
-      SKIP: "renovate-config-validator,terraform_fmt,terraform_docs,terraform_validate,terraform_tflint,ansible-lint,kics-scan"
-    cmds:
-      - pre-commit run --all-files
+      - task: dev:lint
 
   test:
     desc: Run Go and Python unit tests
     cmds:
-      - go -C tools/labctl test ./...
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests --top-level-directory .
-
-  test:go:
-    desc: Run all labctl Go tests
-    cmds:
-      - go -C tools/labctl test ./...
-
-  test:labctl:
-    desc: Run labctl Go tests and validate the example profile
-    cmds:
-      - go -C tools/labctl test ./cmd/labctl ./internal/labctl
-      - scripts/labctl config validate --config config-example/profiles/docker-host/services.yaml
-
-  test:compose:
-    desc: Run Docker service tests
-    cmds:
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests/docker --top-level-directory .
-
-  test:backup:
-    desc: Run backup tooling tests
-    cmds:
-      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.backup
-
-  labctl:build:
-    desc: Build the labctl Go binary
-    sources:
-      - tools/labctl/cmd/labctl/**/*.go
-      - tools/labctl/internal/labctl/**/*.go
-      - tools/labctl/go.mod
-      - tools/labctl/go.sum
-    generates:
-      - tools/labctl/bin/labctl
-    cmds:
-      - mkdir -p tools/labctl/bin
-      - go -C tools/labctl build -o bin/labctl ./cmd/labctl
-
-  git-rebase-fixup:
-    desc: Interactively rebase current branch to origin/main (stash, rebase, pop)
-    aliases: [rebase]
-    cmds:
-      - scripts/git-rebase-to-main.sh
+      - task: dev:test
 
   build:
     desc: Run all linting and build tasks
     cmds:
-      - task: test
+      - task: dev:test
       - task: bootstrap:test-shell
-      - task: lint
-      - task: docker:update-example-profile
+      - task: dev:lint
+      - task: apps:update-example-profile
       - task: docs:build
 
   prepare-to-push:
@@ -112,17 +69,7 @@ tasks:
     cmds:
       - clear
       - task: build
-      - task: git-rebase-fixup
-
-  update-pre-commit:
-    desc: Update pre-commit repositories
-    cmds:
-      - pre-commit autoupdate
-
-  renovate:
-    desc: Run Renovatebot locally
-    cmds:
-      - docker run --rm -v .:/usr/src/app -e LOG_LEVEL=debug renovate/renovate --platform local
+      - task: repo:rebase-fixup
 
   clean:
     desc: Clear generated files and cache data
@@ -130,54 +77,7 @@ tasks:
       - task: docs:clean
       - task: azure-vm:clean
       - task: aws-vm:clean
-      - task: clean-venvs
-
-  clean-venvs:
-    desc: Remove Python virtual environments (.venv directories)
-    cmds:
-      - find . -type d -name '.venv' -exec rm -rf {} +
-
-  system-cleanup:
-    desc: Report regenerable system cache usage; does not delete data
-    cmds:
-      - scripts/system-cleanup.sh
-
-  system-cleanup-apply:
-    desc: Clear regenerable system caches, retaining JOURNAL_SIZE of journal logs (default 1G)
-    vars:
-      JOURNAL_SIZE: '{{default "1G" .JOURNAL_SIZE}}'
-    cmds:
-      - scripts/system-cleanup.sh --apply --journal-size {{.JOURNAL_SIZE}}
-
-  btrfs-compsize:
-    desc: Show btrfs compression statistics
-    silent: true
-    cmds:
-      - |
-        if ! command -v compsize >/dev/null 2>&1; then
-          echo "Error: compsize is not installed. Please install it first."
-          exit 1
-        fi
-        if ! findmnt -n -o FSTYPE / | grep -q "btrfs"; then
-          echo "Error: Root filesystem is not btrfs"
-          exit 1
-        fi
-        echo "Analyzing btrfs compression stats (this may take a while)..."
-        sudo compsize -x /
-
-  star-github-repos:
-    desc: Add star to all GitHub repositories referenced in documentation/configuration
-    cmds:
-      - |
-        scripts/github-extract-links.py . | sort | uniq |
-          scripts/labctl config exec --profile localhost \
-            --defaults --name GITHUB_API_TOKEN -- sh -c '
-              if [ -z "$GITHUB_API_TOKEN" ]; then
-                echo "Error: GITHUB_API_TOKEN is empty" >&2
-                exit 1
-              fi
-              exec scripts/github-star-repo.py
-            '
+      - task: dev:clean-venvs
 
   ### Operations-related tasks
 
@@ -186,128 +86,21 @@ tasks:
     cmds:
       - scripts/labctl service {{.COMMAND}} {{.SERVICE}}
 
-  get-public-ip:
-    desc: Display the public IP of the server (using ipinfo.io)
-    cmds:
-      - curl -s https://ipinfo.io/ip
-
-  versions:
-    desc: Show version numbers of the installed software
-    cmds:
-      - lsb_release -a
-      - uname -a
-      - 'ansible --version || echo "ansible: not installed"'
-      - 'terraform --version || echo "terraform: not installed"'
-      - 'docker --version || echo "docker: not installed"'
-
-  backup-config:
-    desc: Create a compressed backup of the configuration directory
-    cmds:
-      - mkdir -p ../infra-config-backup
-      - cd config && tar -cjf "../../infra-config-backup/infra-config-$(date +%Y-%m-%d_%H-%M-%S).tar.bz2" --exclude=.git .
-      - echo "Recent backups:"
-      - ls -lh ../infra-config-backup/infra-config-*.tar.bz2 | tail -n 5
-      # Remove old backups (they are still kept in the repository - see the push-config-repo task)
-      - ls -t ../infra-config-backup/infra-config-*.tar.bz2 | tail -n +31 | xargs -r rm
-
-  push-config-repo:
-    desc: Commit and push changes in the config git repository
-    silent: true
-    cmds:
-      - |
-        CONFIG_PATH="config"
-        cd "${CONFIG_PATH}" || { echo "Failed to cd to '${CONFIG_PATH}'"; exit 1; }
-        if [ ! -d ".git" ]; then
-          echo "Error: .git folder not found in '${CONFIG_PATH}'"
-          exit 1
-        fi
-
-        git add --all
-        if git diff --cached --quiet; then
-          echo "No changes to commit."
-        else
-          git commit -m "Automatic sync"
-        fi
-        if ! git remote get-url origin 2>/dev/null; then
-          echo "No remote origin URL is configured. Skipping push."
-        else
-          echo "$(git remote get-url origin)"
-          git pull --rebase --autostash
-          git push
-        fi
-
-  pull-config-repo:
-    desc: Fast-forward the private configuration repository
-    cmds:
-      - |
-        if [ ! -d "config/.git" ]; then
-          echo "Error: .git folder not found in 'config'"
-          exit 1
-        fi
-        git -C config pull --ff-only
-
-  # Run `task setup-crontab` to install the cron schedule automatically.
+  # Run `task backup:setup-crontab` to install the cron schedule automatically.
   backup:
-    desc: Create backup of the configuration directory and the Obsidian vault
+    desc: Back up configuration and the Docker-host Obsidian vault
     silent: true
     cmds:
       - echo "=== Backup started at $(date) ==="
-      - task: backup-config
-      - task: push-config-repo
+      - task: backup:config
+      - task: backup:push-config-repo
       - task: obsidian:backup-vault-repo
       - |
         if [ -f "config/sync-backup-to-remote.sh" ]; then
             bash "config/sync-backup-to-remote.sh"
         fi
 
-  setup-crontab:
-    desc: Install or update the daily backup cron job
-    cmds:
-      - |
-        MARKER="# managed:infra-backup"
-        CRON_ENTRY="0 1 * * * cd \"$(pwd)\" && PATH=\"/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:\$PATH\" task backup >> $HOME/infra-backup.log 2>&1  $MARKER"
-        (crontab -l 2>/dev/null | grep -vF "$MARKER"; echo "$CRON_ENTRY") | crontab -
-        echo "Crontab entry installed/updated."
-
   get-offline-data:
-    desc: Download data files for offline use (stored both local and on Proxmox)
+    desc: Download offline data for Docker-host applications and Proxmox
     cmds:
-      - task: get-offline-data-ollama
-      - task: get-offline-data-kiwix
-      - task: get-offline-data-proxmox
-
-  get-offline-data-ollama:
-    desc: Pull Ollama LLM and embedding models into the running Ollama container
-    cmds:
-      - docker ps --filter name=^ollama$ --filter status=running --quiet | grep -q . || { echo "Error - Ollama container is not running" >&2; exit 1; }
-      # Large Language Models - https://ollama.com/search
-      - docker exec ollama ollama pull qwen3.5:2b # 2B   - current capable model in the <=3B class; 256K ctx
-      - docker exec ollama ollama pull qwen3:8b   # 8B   - best-in-class 7-8B; hybrid thinking, top HumanEval
-      # Embedding Models - https://ollama.com/search?c=embedding
-      - docker exec ollama ollama pull nomic-embed-text
-      - docker exec ollama ollama list
-
-  get-offline-data-kiwix:
-    desc: Download Kiwix ZIM files and apps for offline use
-    cmds:
-      # Browse library: https://lb.download.kiwix.org/zim/
-      - |
-        scripts/labctl config exec --profile localhost \
-          --stack media/ebook/kiwix-serve --name STORAGE_KIWIX -- scripts/get-offline-data-kiwix.sh
-
-  get-offline-data-proxmox:
-    desc: Download data files for offline use (files stored on proxmox host)
-    env:
-      PROXMOX: "root@proxmox"
-    cmds:
-      - rsync -a vm/ config-example/vm/ ${PROXMOX}:/tmp/vm/
-      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-openwrt-vm.sh --download-only
-      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-ubuntu-server-vm.sh --download-only
-      - ssh ${PROXMOX} bash /tmp/vm/proxmox/create-ubuntu-cloud-vm.sh --download-only
-      # TODO Add Proxmox ISO
-      # TODO Add Linux Mint ISO
-
-  show-remote-mounts:
-    desc: Display mounted SMB network shares
-    cmds:
-      - findmnt -t cifs
+      - task: offline:all
