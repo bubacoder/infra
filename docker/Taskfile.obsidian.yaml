@@ -8,7 +8,7 @@ tasks:
   # Reference: https://git-scm.com/docs/git-clone#Documentation/git-clone.txt---separate-git-dirgit-dir
   # Clone command: `git clone --separate-git-dir`
   push-vault-repo:
-    desc: Run improvement tasks on the Obsidian Vault git repository, commit and push changes
+    desc: Docker-host only - run Obsidian vault improvement tasks, then commit and push
     silent: true
     cmds:
       - |
@@ -20,17 +20,17 @@ tasks:
           '
 
   stop-obsidian:
-    desc: Stop Obsidian service
+    desc: Compose-only - stop Obsidian on the Docker host
     cmds:
       - scripts/labctl service down tools/obsidian
 
   start-obsidian:
-    desc: Start Obsidian service
+    desc: Compose-only - start Obsidian on the Docker host
     cmds:
       - scripts/labctl service up tools/obsidian
 
   backup-vault-repo:
-    desc: Stop Obsidian, commit and push changes to git, then start the service
+    desc: Docker-host only - stop Obsidian, commit and push vault changes, then start it
     cmds:
       - task: stop-obsidian
       - defer: { task: start-obsidian }

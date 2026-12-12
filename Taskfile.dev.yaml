@@ -1,0 +1,69 @@
+version: '3'
+
+tasks:
+  lint:
+    desc: Run linting tools on all files (via pre-commit)
+    cmds:
+      - pre-commit run --all-files
+
+  lint-app:
+    desc: Run linting tools on all files skipping infrastructure-related checks
+    env:
+      SKIP: "renovate-config-validator,terraform_fmt,terraform_docs,terraform_validate,terraform_tflint,ansible-lint,kics-scan"
+    cmds:
+      - pre-commit run --all-files
+
+  test:
+    desc: Run Go and Python unit tests
+    cmds:
+      - go -C tools/labctl test ./...
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests --top-level-directory .
+
+  test-go:
+    desc: Run all labctl Go tests
+    cmds:
+      - go -C tools/labctl test ./...
+
+  test-labctl:
+    desc: Run labctl Go tests and validate the example profile
+    cmds:
+      - go -C tools/labctl test ./cmd/labctl ./internal/labctl
+      - scripts/labctl config validate --config config-example/profiles/docker-host/services.yaml
+
+  test-compose:
+    desc: Run Docker service tests
+    cmds:
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests/docker --top-level-directory .
+
+  test-backup:
+    desc: Run backup tooling tests
+    cmds:
+      - uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.backup
+
+  labctl-build:
+    desc: Build the labctl Go binary
+    sources:
+      - tools/labctl/cmd/labctl/**/*.go
+      - tools/labctl/internal/labctl/**/*.go
+      - tools/labctl/go.mod
+      - tools/labctl/go.sum
+    generates:
+      - tools/labctl/bin/labctl
+    cmds:
+      - mkdir -p tools/labctl/bin
+      - go -C tools/labctl build -o bin/labctl ./cmd/labctl
+
+  update-pre-commit:
+    desc: Update pre-commit repositories
+    cmds:
+      - pre-commit autoupdate
+
+  renovate:
+    desc: Run Renovatebot locally
+    cmds:
+      - docker run --rm -v .:/usr/src/app -e LOG_LEVEL=debug renovate/renovate --platform local
+
+  clean-venvs:
+    desc: Remove Python virtual environments (.venv directories)
+    cmds:
+      - find . -type d -name '.venv' -exec rm -rf {} +

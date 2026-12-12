@@ -131,6 +131,10 @@ services:
       secrets:
         SEARXNG_SECRET: {file: "secrets/searxng/SEARXNG_SECRET"}
 
+  - ai/ollama:
+      state: up
+      converterConfig: converter/ollama.yaml
+
   - ai/open-webui:
       state: up
       converterConfig: converter/open-webui.yaml

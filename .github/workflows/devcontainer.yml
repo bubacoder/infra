@@ -63,7 +63,7 @@ jobs:
       - name: Load and test the image
         run: |
           docker load --input /tmp/image-${{ matrix.distribution.tag }}.tar
-          docker run --rm -v .:/home/admin/repos/infra infra-devcontainer:${{ matrix.distribution.tag }} bash --login -c "cd /home/admin/repos/infra; task versions"
+          docker run --rm -v .:/home/admin/repos/infra infra-devcontainer:${{ matrix.distribution.tag }} bash --login -c "cd /home/admin/repos/infra; task utils:versions"
 
       - name: Log in to the Container registry
         uses: docker/login-action@6862ffc5ab2cdb4405cf318a62a6f4c066e2298b

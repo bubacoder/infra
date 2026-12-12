@@ -116,9 +116,9 @@ Run commands from the repository root:
 | `task --list-all` | Discover the available tasks |
 | `task ui` | Open the TaskUI task selector |
 | `task test` | Run the Go and Python unit tests |
-| `task test:labctl` | Run focused labctl and Compose-rendering checks |
-| `task test:compose` | Run Docker Compose and service integration tests |
-| `task test:backup` | Run backup tooling tests |
+| `task dev:test-labctl` | Run focused labctl and Compose-rendering checks |
+| `task dev:test-compose` | Run Docker Compose and service integration tests |
+| `task dev:test-backup` | Run backup tooling tests |
 | `task bootstrap:test` | Run only bootstrap Python and Proxmox shell tests |
 | `task lint` | Run all pre-commit checks |
 | `task build` | Run tests/lint, regenerate Docker examples and build the documentation image |
@@ -128,6 +128,10 @@ Inspect [Taskfile.yaml](Taskfile.yaml) and its included task files before runnin
 build, cleanup or operational tasks: they can modify files and require Docker or
 host-specific inputs. For focused changes, run the relevant tests and
 `pre-commit run --files <changed-files>` instead of the full build.
+
+Less-frequent utilities and task families are namespaced, such as
+`task utils:system-cleanup` and `task backup:pull-config-repo`; the root commands
+above remain the short entrypoints for common workflows.
 
 For a single bootstrap check, use
 `uv run --with-requirements scripts/requirements.txt python3 -m unittest tests.bootstrap.test_native.<Class>.<test_method>`.

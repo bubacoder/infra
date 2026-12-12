@@ -1,0 +1,22 @@
+version: '3'
+
+tasks:
+  rebase-fixup:
+    desc: Interactively rebase current branch to origin/main (stash, rebase, pop)
+    aliases: [rebase]
+    cmds:
+      - scripts/git-rebase-to-main.sh
+
+  star-github-repos:
+    desc: Compose-profile only - star GitHub repositories referenced in the repository
+    cmds:
+      - |
+        scripts/github-extract-links.py . | sort | uniq |
+          scripts/labctl config exec --profile localhost \
+            --defaults --name GITHUB_API_TOKEN -- sh -c '
+              if [ -z "$GITHUB_API_TOKEN" ]; then
+                echo "Error: GITHUB_API_TOKEN is empty" >&2
+                exit 1
+              fi
+              exec scripts/github-star-repo.py
+            '

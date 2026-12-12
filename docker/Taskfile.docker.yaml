@@ -42,38 +42,6 @@ tasks:
       - docker run --rm alpine:3.21 sh -ec 'nslookup dl-cdn.alpinelinux.org >/dev/null; wget -q --spider https://dl-cdn.alpinelinux.org/'
       - echo "Docker bridge networking is working."
 
-  command:
-    internal: true
-    cmds:
-      - scripts/labctl service {{.COMMAND}} {{.SERVICE}}
-
-  apply:
-    desc: Deploy configured containers
-    cmds:
-      - scripts/labctl config apply
-
-  pull-all:
-    desc: Pull all (even not enabled) container images
-    cmds:
-      - scripts/labctl config apply --mode=pull
-
-  update:
-    desc: Update containers (pull before start)
-    cmds:
-      - scripts/labctl config apply --pull-before-start
-
-  apply-update:
-    desc: Update containers (pull before start), then prune old images and show restart events
-    cmds:
-      - task: update
-      - task: prune
-      - task: show-restarts
-
-  stop:
-    desc: Stop configured containers
-    cmds:
-      - scripts/labctl config apply --mode=down
-
   stop-all:
     desc: Stop all running containers
     cmds:
@@ -111,9 +79,3 @@ tasks:
     desc: Run Watchtower to get updated container images
     cmds:
       - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtower --run-once --cleanup --monitor-only
-
-  update-example-profile:
-    desc: Regenerate the Docker and Kubernetes services profile examples
-    cmds:
-      - python3 scripts/update-example-profile.py config/profiles/localhost/services.yaml config-example/profiles/docker-host/services.yaml
-      - python3 scripts/update-example-profile.py config/profiles/k3s/services.yaml config-example/profiles/kubernetes/services.yaml

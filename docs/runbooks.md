@@ -57,6 +57,6 @@ Optional: copy **Server Host Key**, an RSA, ED25519, or ECDSA private key
 - OLD: Shutdown, then start the VM
 
 - OLD: Create symlink to repos: `ln -s /mnt/local/storage/repos ~/repos`
-- OLD: Start services using `task docker:apply`
+- OLD: Start services using `task apps:apply`
 
 - PVE: After verification, delete the temporary VM

@@ -1,0 +1,57 @@
+version: '3'
+
+tasks:
+  config:
+    desc: Create a compressed backup of the configuration directory
+    cmds:
+      - mkdir -p ../infra-config-backup
+      - cd config && tar -cjf "../../infra-config-backup/infra-config-$(date +%Y-%m-%d_%H-%M-%S).tar.bz2" --exclude=.git .
+      - echo "Recent backups:"
+      - ls -lh ../infra-config-backup/infra-config-*.tar.bz2 | tail -n 5
+      # Remove old backups (they are still kept in the repository - see backup:push-config-repo)
+      - ls -t ../infra-config-backup/infra-config-*.tar.bz2 | tail -n +31 | xargs -r rm
+
+  push-config-repo:
+    desc: Commit and push changes in the config git repository
+    silent: true
+    cmds:
+      - |
+        CONFIG_PATH="config"
+        cd "${CONFIG_PATH}" || { echo "Failed to cd to '${CONFIG_PATH}'"; exit 1; }
+        if [ ! -d ".git" ]; then
+          echo "Error: .git folder not found in '${CONFIG_PATH}'"
+          exit 1
+        fi
+
+        git add --all
+        if git diff --cached --quiet; then
+          echo "No changes to commit."
+        else
+          git commit -m "Automatic sync"
+        fi
+        if ! git remote get-url origin 2>/dev/null; then
+          echo "No remote origin URL is configured. Skipping push."
+        else
+          echo "$(git remote get-url origin)"
+          git pull --rebase --autostash
+          git push
+        fi
+
+  pull-config-repo:
+    desc: Fast-forward the private configuration repository
+    cmds:
+      - |
+        if [ ! -d "config/.git" ]; then
+          echo "Error: .git folder not found in 'config'"
+          exit 1
+        fi
+        git -C config pull --ff-only
+
+  setup-crontab:
+    desc: Install or update the daily backup cron job
+    cmds:
+      - |
+        MARKER="# managed:infra-backup"
+        CRON_ENTRY="0 1 * * * cd \"$(pwd)\" && PATH=\"/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:\$PATH\" task backup >> $HOME/infra-backup.log 2>&1  $MARKER"
+        (crontab -l 2>/dev/null | grep -vF "$MARKER"; echo "$CRON_ENTRY") | crontab -
+        echo "Crontab entry installed/updated."

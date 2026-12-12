@@ -86,7 +86,7 @@ Deploy Mattermost using the standard workflow:
 
 ```bash
 # Deploy the service
-task docker:apply
+task apps:apply
 
 # Or use labctl directly
 scripts/labctl service up tools/mattermost

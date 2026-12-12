@@ -244,19 +244,19 @@ For central authentication and SSO, see [Authentik Getting Started](authentik.md
 Select services in `config/profiles/<hostname>/services.yaml` with `state: up`
 
 ```bash
-task docker:apply
+task apps:apply
 ```
 
 When `config` is a private Git repository, synchronize it before deploying:
 
 ```bash
-task pull-config-repo
-task docker:apply
+task backup:pull-config-repo
+task apps:apply
 ```
 
-`task pull-config-repo` accepts only fast-forward updates, keeping configuration
+`task backup:pull-config-repo` accepts only fast-forward updates, keeping configuration
 updates and deployments as separate actions. For a local-only `config`
-directory, run `task docker:apply` directly.
+directory, run `task apps:apply` directly.
 
 ### Verify Core Services
 
@@ -278,8 +278,8 @@ curl --fail --show-error --output /dev/null https://traefik.<domain>/dashboard/
 ```
 
 Use `docker logs traefik` and `docker logs homepage` when either check fails.
-`task docker:stop` stops the configured containers without deleting their
-persistent data. Run `task docker:apply` to start them again.
+`task apps:stop` stops the configured applications without deleting their
+persistent data. Run `task apps:apply` to start them again.
 
 ## Phase 5: Configure Networking
 
