@@ -227,9 +227,36 @@ For config checks with the exact images, pull the digests in chart values first:
 ```bash
 RUN_OBSERVABILITY_RUNTIME_TESTS=1 \
   python3 -m unittest tests.observability.test_observability_runtime
+RUN_RELAY_E2E=1 KONVERTER_BIN=/absolute/path/to/konverter \
+  python3 -m unittest tests.observability.test_relay_e2e -v
 python3 scripts/observability/smoke.py --context k3s \
   --cluster-uid 11111111-1111-1111-1111-111111111111
 ```
+
+The relay test also requires the converter's pinned relay image to be available
+locally. It creates a private Docker network and disposable synthetic containers,
+without accessing Kubernetes or application data. It generates CRI frames and
+preloads synthetic Pod metadata, exercising the chart's CRI parser, Kubernetes
+filter, normalization and Loki output. It tests sampled delivery, a brief Loki
+outage and resource limits; it does not establish live API authentication,
+actual runtime framing, queue exhaustion, losslessness or production performance.
+
+For an authorized live synthetic relay check, use a separate evidence directory:
+
+```bash
+python3 scripts/observability/relay_synthetic.py --context CONTEXT \
+  --cluster-uid KUBE_SYSTEM_UID --konverter /absolute/path/to/konverter \
+  --evidence-dir /absolute/path/to/private-evidence
+```
+
+This direct PoC uses a disposable `emptyDir` log source, which the converter's
+PVC-only file relay contract and labctl do not support as an application source.
+It preserves the generated sidecar and collector configuration, creates a
+uniquely owned namespace and deny-egress policy, and queries only synthetic
+markers through the reader. It records creation intent and UIDs before continuing.
+Failures retain the namespace and receipt for inspection. On success it requests
+namespace deletion with UID and resourceVersion preconditions and retains the
+receipt. It does not validate application permissions, PVCs or live-pilot privacy.
 
 The opt-in smoke creates only the absent `observability-smoke` namespace and
 synthetic source, checks plain-text/JSON logs, reader denial and native scrapes,

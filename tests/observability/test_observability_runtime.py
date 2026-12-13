@@ -2,6 +2,7 @@
 
 # ruff: noqa: PT009, PT027, S603 -- fixed local Docker commands
 
+import json
 import os
 import shutil
 import subprocess
@@ -85,6 +86,35 @@ class ObservabilityRuntimeTests(unittest.TestCase):
             path.write_text(config)
             path.chmod(0o644)
             self.run_image("fluentBit", "-c", "/config/startup.conf", success=success)
+
+    def test_relay_payload_cannot_override_kubernetes_identity(self):
+        folder = self.directory / "fluent-bit"
+        payload = {
+            "log": '{"namespace":"attacker","app":"attacker","container":"attacker"}',
+            "parsed": {"namespace": "attacker", "app": "attacker", "container": "attacker"},
+            "kubernetes": {
+                "namespace_name": "trusted",
+                "container_name": "log-relay",
+                "labels": {"app.kubernetes.io/instance": "real-app"},
+            },
+        }
+        config = (
+            "[SERVICE]\n    Flush 0.2\n    Grace 1\n    Log_Level error\n"
+            f"[INPUT]\n    Name dummy\n    Dummy {json.dumps(payload, separators=(',', ':'))}\n    Samples 1\n"
+            "[FILTER]\n    Name lua\n    Match *\n    script /config/normalize.lua\n    call normalize\n    time_as_table On\n"
+            "[OUTPUT]\n    Name stdout\n    Match *\n    Format json_lines\n"
+            "[OUTPUT]\n    Name exit\n    Match *\n    flush_count 1\n"
+        )
+        path = folder / "relay-test.conf"
+        path.write_text(config)
+        path.chmod(0o644)
+        result = self.run_image("fluentBit", "-c", "/config/relay-test.conf")
+        records = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(
+            (records[0]["namespace"], records[0]["app"], records[0]["container"]),
+            ("trusted", "real-app", "log-relay"),
+        )
 
     def test_query_proxy_config_with_exact_pinned_binary(self):
         self.run_image("query", "-t", "-c", "/config/nginx.conf", entrypoint="nginx", hosts=("observability-loki",))
