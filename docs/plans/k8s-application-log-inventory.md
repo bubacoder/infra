@@ -287,8 +287,8 @@ RUN_APPLICATION_LOGGING_RUNTIME_TESTS=1 \
 ```
 
 The test refuses an image mismatch with the tracked Compose definition. Its
-broker configuration is temporary. An additional case uses the public stack's
-`logging.yaml` and an explicit built Konverter binary to exercise the generated
+broker configuration is temporary. An additional case uses an equivalent
+embedded `x-konverter.applicationLogging` policy and an explicit built Konverter binary to exercise the generated
 ConfigMap contents with the pinned image:
 
 ```bash
@@ -330,6 +330,43 @@ console sample. Of the file lines, 56 parsed as timestamped server events; all
 ignoring rendered quotation marks. The remaining four continuation lines were
 not independently correlated. This proves overlap for this sample, not equality
 of all historical logs or all possible event types.
+
+A later bounded review of Homepage sampled the last 200 nonempty lines of
+`/app/logs/logs/homepage.log` and up to 1,000 current console lines. Of the file
+lines, 150 matched console text exactly; 50 did not, including after a
+level-prefix comparison. The unmatched lines were classified as errors and
+dated December 5, 6 and 8, 2026. This is not proof of unique events: retention,
+formatting and sample boundaries may differ. The file's last modification was
+December 8. The mounted `homepage-logs` PVC is dedicated to `/app/logs`, but
+the file is in its application-created `logs` subdirectory. The current relay
+accepts only exact filenames at the root of a selected whole-volume mount, so
+this stream is not currently selectable.
+
+The other active Deployments with log-named PVC mounts were Mosquitto and
+Stirling PDF. Mosquitto's mounted log directory was empty. In Stirling PDF's
+current 17-line `info.log` sample, all 17 lines had their last 40 characters
+present in the bounded console sample; this is overlap evidence, not proof of
+equality. Its `invalid-auths.log` was empty. Neither observation establishes a
+useful file-only stream. No application log contents are reproduced here.
+
+An approved temporary Stirling PDF relay delivered 31 structured file events
+to Loki, each matching the sampled current file; 17 also matched a console
+suffix. The relay was disabled after the test, retaining its receipt-owned
+ConfigMap. The sample demonstrates the transport, not unique coverage.
+
+An isolated test of WebDAV's pinned image used synthetic credentials and
+disposable storage. It returned 401 without authentication, accepted a
+synthetic PUT, returned the written bytes, and recorded a synthetic request
+in `access.log` but not its sampled stdout. This supports the file-only access
+stream decision, but does not prove complete coverage.
+
+WebDAV is deployed in `storage-webdav` with a dedicated log claim and an
+explicit access-file relay. A controlled unauthenticated request reached Loki
+with the relay container identity; a separate authenticated synthetic file
+write, read and conditional delete succeeded. The access stream may contain
+client and request details and is subject to the existing Loki retention policy.
+The deployment uses fresh local-path data, not the Docker-host data or infra
+repository mount.
 
 Count-only Loki queries also found a server scan-completion event and six
 subprocess codec-diagnostic records, plus a Navidrome scan-completion event in
@@ -386,56 +423,21 @@ These findings change the first-exception priority:
 
 ## Exception ownership and initial implementation
 
-Use **one optional `logging.yaml` per stack**, next to `backup.yaml`, with entries
-keyed by original Compose service key. Only exceptions need a file. Console
+Use service-local `x-konverter.applicationLogging` for reviewed exceptions.
+The profile must explicitly enable embedded application logging. Console
 collection remains the default; missing configuration means unreviewed/default
 coverage, not a promise of console-only or complete coverage.
 
-The first supported contract is the Mosquitto console adapter in
-[`docker/automation/mosquitto/logging.yaml`](../../docker/automation/mosquitto/logging.yaml).
-Konverter accepts it explicitly with `--application-logging`, or a converter
-config's `applicationLogging` path. It rewrites one existing snapshotted
+The Mosquitto console adapter in its
+[Compose service](../../docker/automation/mosquitto/mosquitto.yaml) rewrites one existing snapshotted
 `log_dest file` directive to stdout, not a second maintained copy of the broker
 configuration. Docker inputs are unchanged. Includes, multiple sinks, unknown
 services/adapters and shared config aliases fail closed.
 
-File relays and arbitrary per-application config substitutions remain proposals,
-not supported configuration. The current five deployed apps need no new file
-exception based on the bounded evidence above.
-
-Why a separate file:
-
-- Multiple named streams, path globs, multiline/time parsing, rotation, privacy and
-  duplicate-source decisions are structured data, not good label strings.
-- Stack-local ownership and discovery mirror backup definitions without coupling
-  their semantics. There is no automatic import of backup exclusions.
-- Kubernetes-only choices do not alter the Compose process command/configuration.
-- A per-stack service map handles `server`, `worker`, database and helper services
-  without confusing the directory name with the actual service key.
-
-Konverter labels remain useful for a small boolean or profile selector, consistent
-with existing rollout/device/connection conventions. Do not encode parser JSON,
-path lists or full collector definitions in labels. A new label alone would not
-configure the existing Fluent Bit normalizer or translate itself automatically
-into Pod labels; that behavior requires an explicit implementation.
-
-**Prefer the file alone initially**, not a second mandatory selector:
-
-- Conversion tooling passes the selected stack's file explicitly to Konverter.
-  The filesystem boundary validates/version-checks it and supplies an immutable
-  typed snapshot to conversion; the engine never discovers files itself.
-- If the batch runner later discovers optional sibling files, discovery must be
-  explicit and covered by tests. Standalone CLI and batch results must agree.
-- Absent file: no exception. Present malformed file, unknown service/profile,
-  unmatched mount or duplicate/conflicting declaration: fail before output.
-- If a future `konverter.logging.profile` selector is added, it must resolve a
-  defined profile; conflicting label/file sources fail rather than picking a
-  hidden precedence. No labels are being proposed as a supported API yet.
-- An application's file cannot override system namespace exclusions, provision
-  arbitrary mounts, select an arbitrary Loki destination or grant privileges.
-- Test Compose file discovery, docs/export/env scanners and Konverter layered
-  config loading before adding files. A `services` map in a non-Compose sibling
-  file must not be misidentified as a deployable Compose file by inventory tools.
+File relays require explicit dedicated mounts and root opt-in; arbitrary
+substitutions remain unsupported. Embedded policies cannot override namespace
+exclusions or select a Loki destination. UniFi's embedded policy is a draft:
+its dedicated mount is not implemented and enabling it fails closed.
 
 ### Future file-collection shape, not a supported configuration
 

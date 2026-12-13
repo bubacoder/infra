@@ -20,44 +20,57 @@ Do not auto-tail everything named `log`, inject a sidecar into every Pod, mount
 all application volumes into the node collector, or modify generated YAML by hand.
 Backup exclusions provide candidates, not collector configuration.
 
+For the first relay implementation, select only an existing dedicated log
+volume mounted at its root. Do not select subdirectories of shared application
+data or configuration volumes. The reviewed source must be readable by the relay
+without changing ownership or adding privileges.
+
+The relay writes only to stdout and receives no Loki destination or credentials.
+This does not independently isolate it from Loki: containers in the same Pod
+share networking. Where network isolation is required, review and verify a
+Pod-wide egress policy separately; do not silently change application networking.
+
 ## Implementation plan: generic file relay
 
 The desired implementation is opt-in and application-neutral: Konverter
 generates a file-tailing sidecar in the selected application Pod, and that
 sidecar writes to stdout for the existing node Fluent Bit collector and Loki.
-Do not grant direct Loki access or add application-specific adapters.
+Do not configure the relay with a Loki output or credentials, or add
+application-specific adapters.
 
 1. **Labctl additions.** The working tree supports create-only additions to
    an existing stack: verify all recorded identities, reject foreign collisions,
    save creation intent before writing, and record each returned UID. Removing
    or renaming recorded resources still fails; it does not prune or abandon
-   ownership. Offline Go and race tests pass. This change has not been validated
-   through a live deployment.
+   ownership. Live create-only addition and disabling the relay while retaining
+   its ConfigMap have been exercised through labctl.
 2. **Konverter contract.** Extend the existing explicit `applicationLogging`
    input with generic file-source declarations keyed by Compose service. Each
-   source names an existing application volume mount and a restricted active-file
-   pattern. Treat the following as a proposed shape, not an existing API:
+   source names an existing dedicated PVC mount and an explicit active filename:
 
    ```yaml
    version: 1
    services:
      app:
+       relayRunAsRoot: true
        files:
          - name: events
            mount: /app/logs
-           include: "*.log"
+           dedicated: true
+           include: events.log
    ```
 
    Validate service, source name, path and mount identity; reject ambiguity,
-   unsupported volume types, overlapping sources, unsafe patterns and generated
+   unsupported volume types, overlapping sources, wildcards and generated
    name collisions. Preserve existing behavior without a file contract and
    retain deterministic output. Never discover files or volumes implicitly.
 3. **Bounded relay.** Use a digest-pinned Fluent Bit image, an explicitly
-   selected read-only log-directory mount, no Kubernetes API token or direct
-   backend access, dropped capabilities, no privilege escalation, a read-only
+   selected read-only log-directory mount, no Kubernetes API token or configured
+   backend output, dropped capabilities, no privilege escalation, a read-only
    root filesystem and bounded resources. Use a separate size-limited `emptyDir`
-   for offsets. Prefer non-root execution and verify source permissions; do not
-   change ownership or grant privileges automatically. Reject a source if its
+   for offsets. The first implementation requires explicit approval for UID 0
+   with all capabilities dropped; verify source permissions and do not change
+   ownership or grant privileges automatically. Reject a source if its
    directory cannot be exposed safely without mounting unrelated sensitive data.
    Handle absent subdirectories explicitly: a subPath that requires an app-created
    directory must not create a startup deadlock or silently broaden access.
@@ -82,10 +95,12 @@ Do not grant direct Loki access or add application-specific adapters.
    receipts, claims and local data; do not bypass a failed safety check.
    Expand only after acceptance, and document remaining unsupported streams.
 
-The relay is not yet implemented or deployed. Code-server's editor logs and
-n8n's event logs are candidates, not automatic approvals to ingest all their
-content. Stirling PDF's sampled file messages duplicated stdout; do not enable
-that stream without evidence of useful unique events.
+WebDAV's explicitly approved access-file relay is deployed. A controlled
+request reached Loki with the relay container identity. The dedicated log PVC
+and access-log privacy policy remain specific to that application; this does not
+approve additional streams. Code-server's editor logs and n8n's event logs remain
+candidates. Stirling PDF's temporary relay is disabled because sampled file
+messages overlapped stdout; its inert ConfigMap remains receipt-owned.
 
 ## Current evidence
 
@@ -142,9 +157,9 @@ Paths below are candidates; file existence does not prove unique events or forma
   file stream. Gitea's checked `/data/gitea/log` directory was empty.
 
 These are point-in-time observations, not proof of complete coverage. File-only
-or unmatched events remain gaps; the current converter has no supported general
-file relay. Do not mount entire application data claims or enable historical
-backfill to close them without an explicit, reviewed collection design.
+or unmatched events remain gaps; the converter's opt-in relay requires a
+dedicated log claim and runtime acceptance. Do not mount entire application data
+claims or enable historical backfill without an explicit, reviewed design.
 
 ### Backup clues and container-path mapping
 
@@ -186,16 +201,13 @@ and Gitea action temporary data must not become collection sources.
 ## Ownership and reproducibility
 
 The [per-service inventory](k8s-application-log-inventory.md) covers all 69 tracked
-stacks and 87 distinct services. It recommends an optional stack-local
-`logging.yaml`, keyed by original Compose service, rather than a large set of
-logging labels. The initial implementation supports only the explicit Mosquitto
-console adapter. File-collector settings below remain a proposed contract.
+stacks and 87 distinct services. Reviewed policies live in the service-local
+`x-konverter.applicationLogging` extension, not logging labels. Konverter supports the explicit Mosquitto console adapter and a
+limited opt-in file relay. Its configuration documentation is the contract.
 
-Keep one reviewed logging contract per Compose stack/service, keyed by its
-stable repository-relative path and original Compose service key. Keep it in an
-infra-owned Kubernetes migration profile beside the existing conversion inputs;
-settle its exact schema/location before implementation. Avoid a namespace-sized
-central list or a second independently maintained PVC/path mapping.
+Keep one reviewed logging contract per Compose service in its extension, and
+select it explicitly in the Kubernetes profile. Avoid a namespace-sized central
+list or a second independently maintained PVC/path mapping.
 
 Each service contract records:
 
@@ -328,8 +340,8 @@ promise exactly-once delivery.
   compare event categories, not bulk raw logs.
 - Review Jellyfin's exact logging configuration and image defaults privately:
   server events may already reach stdout; FFmpeg diagnostics may be additional.
-- Use Mosquitto as a simple console-setting fixture before its migration.
-  Preserve Docker behavior and validate the change with its exact image.
+- Mosquitto uses the explicit console adapter. Preserve Docker behavior and
+  validate any future image/configuration changes against the exact image.
 
 ### 3. Isolated file-relay prototype
 
@@ -338,8 +350,8 @@ promise exactly-once delivery.
 - Add Konverter fixtures for schema errors, deterministic output, unchanged
   no-contract conversions and storage/security boundaries.
 - Add infra tests for relay normalization and hostile application JSON.
-- If accepted, use Jellyfin's unique file stream as the first real pilot, only
-  after its storage scope, permissions, privacy and rollback are reviewed.
+- Do not infer a Jellyfin file stream from the existence of files; a future
+  exception needs unique events and reviewed scope, permissions and privacy.
 
 ### 4. Migration gate and rollout
 
@@ -366,14 +378,16 @@ Use synthetic markers where possible. Private verification should report counts,
 categories and pass/fail, not export raw private logs. Inspect exact app settings
 through an approved redacted boundary and never query entire config directories.
 
-Rollback regenerates the previous application profile and reapplies through the
-normal ownership guards. Do not delete application claims, collector state or
-Loki history. Keep backup exclusions unchanged: central collection is not a
-substitute for app recovery, and backup policy is not a logging API.
+For a previously enabled relay, use `relayDisabled: true` and reapply through
+normal ownership guards. This retains an inert ConfigMap but removes the
+sidecar and its Pod-local offsets; replacement can lose buffered events. Do not
+delete application claims or Loki history. Keep backup exclusions unchanged:
+central collection is not a substitute for app recovery, and backup policy is
+not a logging API.
 
-The first approved file stream and its exposure boundaries remain to be selected.
-CrowdSec acquisition, Docker collection and historical backfill are outside the
-initial implementation.
+WebDAV access logs can include client and request details and are subject to
+the existing Loki retention policy. CrowdSec acquisition, Docker collection
+and historical backfill are outside the initial implementation.
 
 ## References
 
