@@ -2046,16 +2046,17 @@ class BootstrapStructureTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("task"), "Task is not installed")
     def test_bootstrap_test_task_is_focused_and_build_keeps_full_coverage(self) -> None:
         taskfile = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())
-        self.assertEqual(taskfile["tasks"]["build"]["cmds"][:2], [{"task": "test"}, {"task": "bootstrap:test-shell"}])
+        self.assertEqual(taskfile["tasks"]["build"]["cmds"][:2], [{"task": "dev:test"}, {"task": "bootstrap:test-shell"}])
         with tempfile.TemporaryDirectory(dir=TEST_TEMP_ROOT if TEST_TEMP_ROOT.is_dir() else None) as temporary:
             root = Path(temporary)
             (root / "ansible").mkdir()
             shutil.copy(ROOT / "ansible/Taskfile.bootstrap.yaml", root / "ansible/Taskfile.bootstrap.yaml")
+            shutil.copy(ROOT / "Taskfile.dev.yaml", root / "Taskfile.dev.yaml")
             (root / "Taskfile.yaml").write_text(
                 yaml.safe_dump(
                     {
                         "version": "3",
-                        "includes": {"bootstrap": "./ansible/Taskfile.bootstrap.yaml"},
+                        "includes": {"bootstrap": "./ansible/Taskfile.bootstrap.yaml", "dev": "./Taskfile.dev.yaml"},
                         "tasks": {"test": taskfile["tasks"]["test"]},
                     }
                 )
