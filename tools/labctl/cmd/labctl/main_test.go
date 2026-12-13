@@ -43,6 +43,8 @@ func TestKubernetesCLIRejectsImplicitTargetsAndMixedFlags(t *testing.T) {
 		message string
 	}{
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes"}, 1, "requires explicit"},
+		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--embedded-application-logging"}, 1, "requires explicit"},
+		{[]string{"service", "up", "tools/demo", "--embedded-application-logging"}, 2, "--embedded-application-logging is not supported"},
 		{[]string{"service", "up", "tools/demo", "--backend", "unknown"}, 2, "--backend must"},
 		{[]string{"service", "up", "tools/demo", "--context", "not-a-compose-option"}, 2, "--context is not supported"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--pull-before-start"}, 2, "--pull-before-start is not supported"},

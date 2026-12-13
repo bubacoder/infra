@@ -28,6 +28,14 @@ services:
       homepage.icon: nginx.png
       homepage.href: https://webdav.${MYDOMAIN}/
       homepage.description: Nginx WebDAV Server
+    x-konverter:
+      applicationLogging:
+        relayRunAsRoot: true
+        files:
+          - name: access
+            mount: /var/log/nginx
+            dedicated: true
+            include: access.log
 
 networks:
   proxy:

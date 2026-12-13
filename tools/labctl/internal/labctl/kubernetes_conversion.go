@@ -21,6 +21,9 @@ import (
 func (b *kubernetesBackend) convert(ctx context.Context, compose, dir string) ([]kubeObject, error) {
 	output := filepath.Join(dir, "generated.yaml")
 	args := []string{"--compose", compose, "--output", output}
+	if b.options.EmbeddedApplicationLogging {
+		args = append(args, "--embedded-application-logging")
+	}
 	names := make([]string, 0, len(b.options.SecretMounts))
 	for name := range b.options.SecretMounts {
 		names = append(names, name)
@@ -47,7 +50,6 @@ func (b *kubernetesBackend) convert(ctx context.Context, compose, dir string) ([
 	for _, option := range []struct{ flag, value string }{
 		{"--cluster-env-path", b.options.ClusterEnvPath},
 		{"--env-overlay-path", b.options.EnvOverlayPath},
-		{"--application-logging", b.options.ApplicationLogging},
 		{"--logging-policy", b.options.LoggingPolicy},
 		{"--dependency-policy", b.options.DependencyPolicy},
 	} {

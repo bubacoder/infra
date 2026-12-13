@@ -49,8 +49,19 @@ services:
       homepage.widget.username: ${UNIFI_LOCAL_VIEWONLY_USERNAME}
       homepage.widget.password: ${UNIFI_LOCAL_VIEWONLY_PASSWORD}
       # - homepage.widget.site: Site Name # optional
-      konverter.connect.mongodb.service: "mongodb/mongodb"
-      konverter.connect.mongodb.ports: "27017/tcp"
+    x-konverter:
+      connections:
+        mongodb:
+          service: "mongodb/mongodb"
+          ports: "27017/tcp"
+      # Draft only: no dedicated /config/logs mount exists yet.
+      applicationLogging:
+        relayRunAsRoot: true
+        files:
+          - name: server
+            mount: /config/logs
+            dedicated: true
+            include: server.log
 
 networks:
   proxy:

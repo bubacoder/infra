@@ -327,7 +327,7 @@ func invokeKube(t *testing.T, c *Controller, f *fakeKubernetes, o KubernetesOpti
 func TestKubernetesUpDownUp(t *testing.T) {
 	c, f, o := kubeFixture(t)
 	o.ConverterConfigs = []string{"platform.yaml", "stack.yaml"}
-	o.ClusterEnvPath, o.EnvOverlayPath, o.ApplicationLogging = "cluster-env", "overlay", "logging.yaml"
+	o.ClusterEnvPath, o.EnvOverlayPath = "cluster-env", "overlay"
 	o.Environment = []string{"EXPLICIT=synthetic"}
 	o.LoggingPolicy, o.DependencyPolicy = "cluster", "app-retry"
 	invokeKube(t, c, f, o, "up")
@@ -336,7 +336,7 @@ func TestKubernetesUpDownUp(t *testing.T) {
 	if first.executable != "converter" || !slices.Equal(first.args[:2], want) {
 		t.Fatalf("wrong conversion: %+v", first)
 	}
-	for _, value := range []string{"platform.yaml", "stack.yaml", "cluster-env", "overlay", "logging.yaml", "EXPLICIT=synthetic", "cluster", "app-retry"} {
+	for _, value := range []string{"platform.yaml", "stack.yaml", "cluster-env", "overlay", "EXPLICIT=synthetic", "cluster", "app-retry"} {
 		if !slices.Contains(first.args, value) {
 			t.Fatalf("missing explicit input %s", value)
 		}
@@ -412,6 +412,29 @@ func TestKubernetesUpDownUp(t *testing.T) {
 			(!slices.Contains(call.args, "--server-side") || !slices.Contains(call.args, "--field-manager=labctl")) {
 			t.Fatal("update must avoid implicit kubectl migration")
 		}
+	}
+}
+
+func TestEmbeddedLoggingSelection(t *testing.T) {
+	enabled, disabled := true, false
+	defaults := kubernetesSettings{EmbeddedApplicationLogging: &enabled}
+	if !resolveKubernetesSettings(".", defaults, kubernetesSettings{}, KubernetesOptions{}).EmbeddedApplicationLogging {
+		t.Fatal("default selection was not retained")
+	}
+	if resolveKubernetesSettings(".", defaults, kubernetesSettings{EmbeddedApplicationLogging: &disabled}, KubernetesOptions{}).EmbeddedApplicationLogging {
+		t.Fatal("stack cannot explicitly disable the default")
+	}
+	c, f, options := kubeFixture(t)
+	options.EmbeddedApplicationLogging = true
+	invokeKube(t, c, f, options, "up")
+	found := false
+	for _, call := range f.calls {
+		if call.executable == "converter" && slices.Contains(call.args, "--embedded-application-logging") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("explicit embedded logging was not passed to converter")
 	}
 }
 
@@ -900,7 +923,7 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 				if name == "mosquitto" {
 					binds = map[string]string{"/srv/labctl-test/mosquitto/data": "mosquitto-data",
 						"/srv/labctl-test/mosquitto/log": "mosquitto-log"}
-					config["applicationLogging"] = filepath.Join(c.DockerStacks, stack, "logging.yaml")
+					options.EmbeddedApplicationLogging = true
 					config["workloadOverrides"] = map[string]any{name: map[string]any{"omitPublishedPorts": true}}
 				}
 				config["storage"] = map[string]any{"createClaims": true, "defaultSize": "256Mi",

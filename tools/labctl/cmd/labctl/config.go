@@ -73,15 +73,32 @@ func runConfigMigrate(controller *labctl.Controller, args []string, stderr io.Wr
 	selector.register(flags, true)
 	var backend string
 	flags.StringVar(&backend, "backend", "", "optional manifest backend assertion")
+	var embeddedStacks []string
+	flags.Func("embedded-logging-stack", "migrate one stack after verifying its embedded logging matches the external policy (repeatable)", func(value string) error {
+		if value == "" {
+			return fmt.Errorf("stack name is required")
+		}
+		embeddedStacks = append(embeddedStacks, value)
+		return nil
+	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 2
 	}
-	filename, _, err := selector.resolveBackend(controller.Root, backend)
+	filename, selectedBackend, err := selector.resolveBackend(controller.Root, backend)
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		return 2
 	}
-	backup, err := labctl.MigrateServicesConfig(filename)
+	var backup string
+	if len(embeddedStacks) != 0 {
+		if selectedBackend != "kubernetes" {
+			fmt.Fprintln(stderr, "Error: embedded logging migration requires a Kubernetes profile")
+			return 2
+		}
+		backup, err = labctl.MigrateEmbeddedLogging(filename, controller.DockerStacks, embeddedStacks)
+	} else {
+		backup, err = labctl.MigrateServicesConfig(filename)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "Error:", err)
 		if backup != "" {

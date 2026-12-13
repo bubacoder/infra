@@ -17,7 +17,9 @@ services:
       homepage.icon: uptime-kuma.png
       homepage.href: https://uptime-kuma.${MYDOMAIN}/
       homepage.description: "Monitoring tool"
-      konverter.rollout.strategy: recreate
+    x-konverter:
+      rollout:
+        strategy: recreate
 
 networks:
   proxy:

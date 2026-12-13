@@ -17,16 +17,16 @@ import (
 // Target/ownership settings cannot vary by entry. Conversion settings are the
 // same bounded inputs supported by KubernetesService, never arbitrary flags.
 type kubernetesSettings struct {
-	ConverterConfig    string                         `yaml:"converterConfig"`
-	ClusterEnvPath     string                         `yaml:"clusterEnvPath"`
-	EnvOverlayPath     string                         `yaml:"envOverlayPath"`
-	ApplicationLogging string                         `yaml:"applicationLogging"`
-	LoggingPolicy      string                         `yaml:"loggingPolicy"`
-	DependencyPolicy   string                         `yaml:"dependencyPolicy"`
-	Environment        map[string]string              `yaml:"environment"`
-	Secrets            map[string]secretFileReference `yaml:"secrets"`
-	HelperSecrets      map[string]secretFileReference `yaml:"helperSecrets"`
-	RetireSecretKeys   map[string][]string            `yaml:"retireSecretKeys"`
+	ConverterConfig            string                         `yaml:"converterConfig"`
+	ClusterEnvPath             string                         `yaml:"clusterEnvPath"`
+	EnvOverlayPath             string                         `yaml:"envOverlayPath"`
+	EmbeddedApplicationLogging *bool                          `yaml:"embeddedApplicationLogging"`
+	LoggingPolicy              string                         `yaml:"loggingPolicy"`
+	DependencyPolicy           string                         `yaml:"dependencyPolicy"`
+	Environment                map[string]string              `yaml:"environment"`
+	Secrets                    map[string]secretFileReference `yaml:"secrets"`
+	HelperSecrets              map[string]secretFileReference `yaml:"helperSecrets"`
+	RetireSecretKeys           map[string][]string            `yaml:"retireSecretKeys"`
 }
 
 type secretFileReference struct {
@@ -142,7 +142,7 @@ var secretNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-
 var secretKeyPattern = regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
 
 func (s kubernetesSettings) validate() error {
-	for _, path := range []string{s.ConverterConfig, s.ClusterEnvPath, s.EnvOverlayPath, s.ApplicationLogging} {
+	for _, path := range []string{s.ConverterConfig, s.ClusterEnvPath, s.EnvOverlayPath} {
 		if strings.ContainsAny(path, "\x00\r\n") {
 			return errors.New("invalid Kubernetes conversion input path")
 		}
@@ -210,7 +210,12 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 	}
 	target.ClusterEnvPath = resolve(selectValue(defaults.ClusterEnvPath, stack.ClusterEnvPath))
 	target.EnvOverlayPath = resolve(selectValue(defaults.EnvOverlayPath, stack.EnvOverlayPath))
-	target.ApplicationLogging = resolve(selectValue(defaults.ApplicationLogging, stack.ApplicationLogging))
+	if defaults.EmbeddedApplicationLogging != nil {
+		target.EmbeddedApplicationLogging = *defaults.EmbeddedApplicationLogging
+	}
+	if stack.EmbeddedApplicationLogging != nil {
+		target.EmbeddedApplicationLogging = *stack.EmbeddedApplicationLogging
+	}
 	target.LoggingPolicy = selectValue(defaults.LoggingPolicy, stack.LoggingPolicy)
 	target.DependencyPolicy = selectValue(defaults.DependencyPolicy, stack.DependencyPolicy)
 	environment := map[string]string{}
@@ -425,7 +430,7 @@ func containsComposeVariableReference(value, key string) bool {
 
 func conversionInputsSpecified(o KubernetesOptions) bool {
 	return len(o.ConverterConfigs) > 0 || o.ClusterEnvPath != "" || o.EnvOverlayPath != "" ||
-		o.ApplicationLogging != "" || o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.SecretMounts) > 0 || len(o.RetireSecretKeys) > 0
+		o.EmbeddedApplicationLogging || o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.SecretMounts) > 0 || len(o.RetireSecretKeys) > 0
 }
 
 // loadKubernetesConfig validates the complete list and up-input existence before
@@ -534,7 +539,7 @@ func expandKubernetesInputPaths(options *KubernetesOptions) error {
 		}
 		options.ConverterConfigs[i] = value
 	}
-	for _, path := range []*string{&options.ClusterEnvPath, &options.EnvOverlayPath, &options.ApplicationLogging} {
+	for _, path := range []*string{&options.ClusterEnvPath, &options.EnvOverlayPath} {
 		value, err := expand(*path)
 		if err != nil {
 			return err
@@ -552,11 +557,15 @@ func ValidateKubernetesConfig(filename string) error {
 }
 
 func loadKubernetesManifest(filename string) (kubernetesServicesConfig, error) {
-	var config kubernetesServicesConfig
 	data, err := os.ReadFile(filename)
 	if err != nil {
-		return config, errors.New("cannot read Kubernetes services configuration")
+		return kubernetesServicesConfig{}, errors.New("cannot read Kubernetes services configuration")
 	}
+	return parseKubernetesManifest(data)
+}
+
+func parseKubernetesManifest(data []byte) (kubernetesServicesConfig, error) {
+	var config kubernetesServicesConfig
 	if err := decodeServicesYAML(data, &config); err != nil {
 		return config, err
 	}
@@ -597,9 +606,6 @@ func loadKubernetesManifest(filename string) (kubernetesServicesConfig, error) {
 func (c *Controller) validateKubernetesConfigInputs(stack string, options KubernetesOptions) error {
 	category, service, _ := splitStack(stack)
 	files := append([]string{filepath.Join(c.DockerStacks, category, service, service+".yaml")}, options.ConverterConfigs...)
-	if options.ApplicationLogging != "" {
-		files = append(files, options.ApplicationLogging)
-	}
 	seen := map[string]bool{}
 	for _, path := range files {
 		path = filepath.Clean(path)

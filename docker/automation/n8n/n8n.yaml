@@ -15,8 +15,6 @@ services:
     networks:
       - n8n-backend
     restart: unless-stopped
-    labels:
-      konverter.rollout.strategy: recreate
     environment:
       POSTGRES_USER: ${N8N_POSTGRES_USER}
       POSTGRES_PASSWORD: ${N8N_POSTGRES_PASSWORD}
@@ -31,6 +29,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    x-konverter:
+      rollout:
+        strategy: recreate
 
   n8n-init:
     image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
@@ -71,7 +72,6 @@ services:
         condition: service_healthy
     labels:
       traefik.enable: true
-      konverter.rollout.strategy: recreate
       traefik.http.routers.n8n.middlewares: localaccess@file
       traefik.http.services.n8n.loadbalancer.server.port: 5678
       homepage.group: Automation
@@ -79,6 +79,9 @@ services:
       homepage.icon: n8n.png
       homepage.href: https://n8n.${MYDOMAIN}/
       homepage.description: Workflow automation platform
+    x-konverter:
+      rollout:
+        strategy: recreate
 
 networks:
   n8n-backend:

@@ -16,10 +16,7 @@ class PrometheusEndlesshTests(unittest.TestCase):
         service = compose["services"]["prometheus"]
         if service["command"] != ["--config.file=/etc/prometheus/${PROMETHEUS_CONFIG_FILE:-prometheus.yaml}"]:
             self.fail("Docker must keep its default while Kubernetes selects an explicit config file")
-        if (
-            service["labels"].get("konverter.connect.endlessh.service") != "endlessh/endlessh"
-            or service["labels"].get("konverter.connect.endlessh.ports") != "2112/tcp"
-        ):
+        if service["x-konverter"]["connections"]["endlessh"] != {"service": "endlessh/endlessh", "ports": "2112/tcp"}:
             self.fail("Retain the caller-owned metrics-only grant")
 
     def test_kubernetes_config_changes_only_the_endlessh_target(self):

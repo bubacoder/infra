@@ -64,9 +64,13 @@ services:
       homepage.icon: open-webui.png
       homepage.href: https://open-webui.${MYDOMAIN}/
       homepage.description: "${OPEN_WEBUI_HOMEPAGE_DESCRIPTION:-[SSO] User-friendly WebUI for LLMs}"
-      konverter.rollout.strategy: recreate
-      konverter.connect.ollama.service: "ollama/ollama"
-      konverter.connect.ollama.ports: "11434/tcp"
+    x-konverter:
+      rollout:
+        strategy: recreate
+      connections:
+        ollama:
+          service: "ollama/ollama"
+          ports: "11434/tcp"
 
 networks:
   proxy:

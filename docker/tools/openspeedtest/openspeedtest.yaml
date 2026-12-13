@@ -16,7 +16,9 @@ services:
       homepage.icon: librespeed.png # 404: openspeedtest.png
       homepage.href: https://speedtest.${MYDOMAIN}/
       homepage.description: "Network Performance Estimation"
-      konverter.rollout.strategy: rolling
+    x-konverter:
+      rollout:
+        strategy: rolling
 
 networks:
   proxy:

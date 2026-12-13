@@ -66,7 +66,7 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
                 "converterConfig",
                 "clusterEnvPath",
                 "envOverlayPath",
-                "applicationLogging",
+                "embeddedApplicationLogging",
                 "loggingPolicy",
                 "dependencyPolicy",
                 "helperSecrets",
@@ -75,6 +75,10 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
         if not isinstance(value, dict) or not set(value) <= allowed:
             raise ValueError("Unsupported services settings")
         result: dict = {}
+        if "embeddedApplicationLogging" in value:
+            if not isinstance(value["embeddedApplicationLogging"], bool):
+                raise ValueError("Invalid embedded application logging selection")
+            result["embeddedApplicationLogging"] = value["embeddedApplicationLogging"]
         if stack and "state" in value:
             state = value["state"]
             if not isinstance(state, str) or state not in {"up", "down", "pull", "restart", "recreate", "config", "logs"}:
@@ -85,7 +89,7 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
                 if value[field] not in choices:
                     raise ValueError("Unsupported conversion policy")
                 result[field] = value[field]
-        for field in ("converterConfig", "clusterEnvPath", "envOverlayPath", "applicationLogging"):
+        for field in ("converterConfig", "clusterEnvPath", "envOverlayPath"):
             if field in value:
                 if not isinstance(value[field], str) or not value[field]:
                     raise ValueError("Invalid conversion path")
@@ -93,7 +97,6 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
                     "converterConfig": f"converter/{stack_name.rsplit('/', 1)[-1] if stack else 'common'}.yaml",
                     "clusterEnvPath": "example-cluster-env",
                     "envOverlayPath": "example-overlay",
-                    "applicationLogging": "example-logging.yaml",
                 }[field]
         for field in ("environment", "secrets", "helperSecrets"):
             if field not in value:

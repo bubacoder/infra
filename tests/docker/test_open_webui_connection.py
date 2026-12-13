@@ -19,9 +19,8 @@ class OpenWebUIConnectionTests(unittest.TestCase):
 
     def test_ollama_connection_is_limited_to_the_exact_service_and_tcp_port(self):
         project = yaml.safe_load((ROOT / "docker/ai/open-webui/open-webui.yaml").read_text())
-        labels = project["services"]["open-webui"]["labels"]
-        connections = {key: value for key, value in labels.items() if key.startswith("konverter.connect.")}
-        if connections != {"konverter.connect.ollama.service": "ollama/ollama", "konverter.connect.ollama.ports": "11434/tcp"}:
+        connections = project["services"]["open-webui"]["x-konverter"]["connections"]
+        if connections != {"ollama": {"service": "ollama/ollama", "ports": "11434/tcp"}}:
             self.fail("Grant only Open WebUI to the explicit Ollama workload on TCP 11434")
 
 
