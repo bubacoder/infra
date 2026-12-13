@@ -24,7 +24,7 @@ type KubernetesOptions struct {
 	Kubeconfig, Context, StateDir, Konverter string
 	ConverterConfigs                         []string
 	ClusterEnvPath, EnvOverlayPath           string
-	ApplicationLogging                       string
+	EmbeddedApplicationLogging               bool
 	LoggingPolicy, DependencyPolicy          string
 	Environment                              []string
 	SecretFiles                              map[string]map[string]string

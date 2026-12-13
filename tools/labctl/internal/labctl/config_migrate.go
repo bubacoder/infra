@@ -14,6 +14,10 @@ import (
 // flattenServicesYAML changes only the services-list shape. YAML nodes preserve
 // scalar styles, settings, notes and comments instead of round-tripping via maps.
 func flattenServicesYAML(data []byte) ([]byte, bool, error) {
+	return flattenServicesYAMLForMigration(data, false)
+}
+
+func flattenServicesYAMLForMigration(data []byte, deferValidation bool) ([]byte, bool, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if decoder.Decode(&doc) != nil {
@@ -111,6 +115,12 @@ func flattenServicesYAML(data []byte) ([]byte, bool, error) {
 	if err := encoder.Close(); err != nil {
 		return nil, false, err
 	}
+	if deferValidation {
+		if !changed {
+			return data, false, nil
+		}
+		return out.Bytes(), true, nil
+	}
 	// Validate the destination format, including duplicate stacks and settings.
 	var dockerConfig servicesConfig
 	if err := decodeServicesYAML(out.Bytes(), &dockerConfig); err == nil && dockerConfig.Backend != "kubernetes" {
@@ -181,6 +191,10 @@ func flattenServicesYAML(data []byte) ([]byte, bool, error) {
 // MigrateServicesConfig is offline: no Docker, converter, cluster or receipt
 // access. Every changed source gets a private, non-clobbering backup.
 func MigrateServicesConfig(filename string) (string, error) {
+	return migrateServicesConfig(filename, flattenServicesYAML)
+}
+
+func migrateServicesConfig(filename string, transform func([]byte) ([]byte, bool, error)) (string, error) {
 	if filename == "" {
 		return "", errors.New("config migrate requires explicit --config")
 	}
@@ -195,7 +209,7 @@ func MigrateServicesConfig(filename string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	converted, changed, err := flattenServicesYAML(original)
+	converted, changed, err := transform(original)
 	if err != nil || !changed {
 		return "", err
 	}

@@ -345,7 +345,7 @@ or security setting may be inferred from the shell environment.
 ### Kubernetes services configuration
 
 Start from the placeholder
-[services example](../config-example/profiles/k3s/services.yaml) and
+[services example](../config-example/profiles/kubernetes/services.yaml) and
 [structural schema](../config-example/profiles/services-schema.yaml).
 The example is not a ready-to-deploy profile: its converter configurations
 must be created and reviewed separately.
@@ -390,12 +390,21 @@ operator-only `note`, and the same settings available under `defaults`:
 | Setting | Merge and meaning |
 | --- | --- |
 | `converterConfig` | One path per scope; default config first, then stack config |
-| `clusterEnvPath`, `envOverlayPath`, `applicationLogging` | Nonempty per-stack value overrides the default path |
+| `clusterEnvPath`, `envOverlayPath` | Nonempty per-stack value overrides the default path |
+| `embeddedApplicationLogging` | Explicitly activate `x-konverter.applicationLogging`; per-stack true or false overrides the default. |
 | `loggingPolicy` | Explicit `reject` or `cluster`; no automatic relaxation |
 | `dependencyPolicy` | Explicit `reject` or `app-retry`; no automatic relaxation |
 | `environment` | String-valued interpolation inputs, merged by key; per-stack wins |
 | `secrets` | Private file references, merged by key; see managed secrets below |
 | `retireSecretKeys` | Map of original Compose service keys to key lists; per-service stack list replaces its default |
+
+To migrate selected external logging policies to embedded policies, use
+`labctl config migrate --profile NAME --embedded-logging-stack category/name`
+(repeat the stack option as needed). The migration requires each external
+policy to match the corresponding Compose extension, refuses a default external
+policy, and preserves a private backup of the original profile. It does not
+delete external policy files, read credential files or contact the cluster.
+Review the converted plan before applying.
 
 Relative paths in these settings and secret references resolve beside the
 services manifest; relative paths *inside* converter configs keep Konverter's
@@ -541,7 +550,7 @@ provided converter inputs:
 
 - Repeatable `--converter-config` becomes Konverter's repeatable `--config`.
   Relative paths inside those configs retain Konverter's declaring-file rules.
-- `--cluster-env-path`, `--env-overlay-path`, `--application-logging` and
+- `--cluster-env-path`, `--env-overlay-path`, `--embedded-application-logging` and
   repeatable `--env KEY=VALUE` pass through explicitly.
 - `--logging-policy` and `--dependency-policy` are optional explicit Konverter
   policies, not automatic relaxations. For example, `--logging-policy cluster`
@@ -617,6 +626,12 @@ resources still fails rather than silently discarding ownership or pruning them.
 Storage and namespaces
 are create-only: existing generated PVs/PVCs are retained unchanged, not resized
 or reconciled. External Secret/claim references remain external. The generated
+claim size therefore describes a fresh claim, not necessarily the size of an
+existing claim. In the current k3s profile, Mosquitto and Stirling PDF each
+generate 10 GiB claims while their retained claims request 1 GiB. Review the
+intended fresh-install and recovery sizes before changing those settings; do not
+force ownership conflicts or resize existing claims merely to align a preview.
+The generated
 allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPolicy,
 Traefik IngressRoute and validated stack-generated ServiceAccounts and read-only
 Role/RoleBinding or ClusterRole/ClusterRoleBinding resources. DaemonSets, Jobs,
@@ -771,12 +786,11 @@ Before converting a stack:
 3. Identify consumers such as CrowdSec separately: Loki ingestion does not
    automatically preserve their acquisition or detection. Keep the existing
    Docker source and its consumers until their replacements are accepted.
-4. Prefer an application-supported console setting in explicit Kubernetes-only
-   converter inputs. Use a supported, reviewed stack-local `logging.yaml` only
-   when necessary; pass it explicitly with `--application-logging` or the
-   converter's `applicationLogging` configuration. The currently supported
-   adapter is Mosquitto; an absent file is not proof of complete coverage.
-   File relays and arbitrary substitutions are not currently supported.
+4. Prefer an application-supported console setting. Activate a reviewed
+   service-local `x-konverter.applicationLogging` policy explicitly when needed.
+   The supported console adapter is Mosquitto; file relays require dedicated
+   mounts and explicit root approval. An absent policy does not prove complete
+   coverage, and arbitrary substitutions are unsupported.
 5. Review Compose logging-driver settings separately. `loggingPolicy: cluster`
    explicitly accepts the loss of Docker rotation settings; it neither configures
    kubelet rotation nor enables collection of application log files.

@@ -36,19 +36,19 @@ type planTarget struct {
 }
 
 type stackPlan struct {
-	Stack                  string              `json:"stack"`
-	ConfiguredState        string              `json:"configuredState"`
-	Operation              string              `json:"operation"`
-	ComposeFiles           []string            `json:"composeFiles"`
-	SourceServices         []string            `json:"sourceServices,omitempty"`
-	ConverterConfigs       []string            `json:"converterConfigs,omitempty"`
-	ApplicationLogging     string              `json:"applicationLogging,omitempty"`
-	LoggingPolicy          string              `json:"loggingPolicy,omitempty"`
-	DependencyPolicy       string              `json:"dependencyPolicy,omitempty"`
-	ManagedSecretVariables []string            `json:"managedSecretVariables,omitempty"`
-	RetireSecretKeys       map[string][]string `json:"retireSecretKeys,omitempty"`
-	ResourcesEvaluated     bool                `json:"resourcesEvaluated"`
-	Resources              []resourceRecord    `json:"resources,omitempty"`
+	Stack                      string              `json:"stack"`
+	ConfiguredState            string              `json:"configuredState"`
+	Operation                  string              `json:"operation"`
+	ComposeFiles               []string            `json:"composeFiles"`
+	SourceServices             []string            `json:"sourceServices,omitempty"`
+	ConverterConfigs           []string            `json:"converterConfigs,omitempty"`
+	EmbeddedApplicationLogging bool                `json:"embeddedApplicationLogging,omitempty"`
+	LoggingPolicy              string              `json:"loggingPolicy,omitempty"`
+	DependencyPolicy           string              `json:"dependencyPolicy,omitempty"`
+	ManagedSecretVariables     []string            `json:"managedSecretVariables,omitempty"`
+	RetireSecretKeys           map[string][]string `json:"retireSecretKeys,omitempty"`
+	ResourcesEvaluated         bool                `json:"resourcesEvaluated"`
+	Resources                  []resourceRecord    `json:"resources,omitempty"`
 }
 
 // PlanConfig is offline. Conversion is explicitly opt-in and its raw output and
@@ -133,7 +133,7 @@ func (c *Controller) PlanConfig(ctx context.Context, commands Commands, filename
 				return fmt.Errorf("%s: %w", entry.stack, err)
 			}
 			item.ConverterConfigs = conversion.ConverterConfigs
-			item.ApplicationLogging = conversion.ApplicationLogging
+			item.EmbeddedApplicationLogging = conversion.EmbeddedApplicationLogging
 			item.LoggingPolicy, item.DependencyPolicy = conversion.LoggingPolicy, conversion.DependencyPolicy
 			item.RetireSecretKeys = conversion.RetireSecretKeys
 			if item.LoggingPolicy == "" {

@@ -45,7 +45,9 @@ services:
       homepage.icon: gitea.png
       homepage.href: https://gitea.${MYDOMAIN}/
       homepage.description: "Self-hosted Git service"
-      konverter.rollout.strategy: recreate
+    x-konverter:
+      rollout:
+        strategy: recreate
 
 networks:
   proxy:

@@ -28,7 +28,7 @@ class UniFiMongoDBTests(unittest.TestCase):
             != "${UNIFI_TRAEFIK_SERVERS_TRANSPORT:-insecureTransport@file}"
         ):
             self.fail("Keep the Docker transport default while permitting an explicit bootstrap-owned reference")
-        if labels["konverter.connect.mongodb.service"] != "mongodb/mongodb" or labels["konverter.connect.mongodb.ports"] != "27017/tcp":
+        if self.unifi["x-konverter"]["connections"]["mongodb"] != {"service": "mongodb/mongodb", "ports": "27017/tcp"}:
             self.fail("Keep caller trust limited to MongoDB TCP 27017")
 
     def test_database_has_explicit_internal_exposure_and_unchanged_publication(self):

@@ -74,7 +74,7 @@ services:
   - automation/mosquitto:
       state: up
       converterConfig: converter/mosquitto.yaml
-      applicationLogging: example-logging.yaml
+      embeddedApplicationLogging: true
 
   - media/video/jellyfin:
       state: up

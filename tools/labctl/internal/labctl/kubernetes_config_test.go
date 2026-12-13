@@ -329,16 +329,15 @@ func TestKubernetesBatchExpandsHomeInputs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	writeFile(t, filepath.Join(home, "converter.yaml"), "version: 1\n")
-	writeFile(t, filepath.Join(home, "logging.yaml"), "version: 1\n")
 	if err := os.Mkdir(filepath.Join(home, "overlay"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, config, "version: 1\ndefaults:\n  converterConfig: ~/converter.yaml\n  clusterEnvPath: '~'\n  envOverlayPath: ~/overlay\n  applicationLogging: ~/logging.yaml\nservices:\n  - tools/first: {}\n")
+	writeFile(t, config, "version: 1\ndefaults:\n  converterConfig: ~/converter.yaml\n  clusterEnvPath: '~'\n  envOverlayPath: ~/overlay\nservices:\n  - tools/first: {}\n")
 	if err := c.ApplyKubernetesConfig(context.Background(), commands, config, "", o); err != nil {
 		t.Fatal(err)
 	}
 	args := commands.conversions[0]
-	for _, path := range []string{filepath.Join(home, "converter.yaml"), home, filepath.Join(home, "overlay"), filepath.Join(home, "logging.yaml")} {
+	for _, path := range []string{filepath.Join(home, "converter.yaml"), home, filepath.Join(home, "overlay")} {
 		if !slices.Contains(args, path) {
 			t.Fatalf("missing expanded path %s in %v", path, args)
 		}

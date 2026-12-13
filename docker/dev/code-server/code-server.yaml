@@ -32,7 +32,9 @@ services:
       homepage.icon: code.png
       homepage.href: https://code.${MYDOMAIN}/
       homepage.description: "Visual Studio Code"
-      konverter.rollout.strategy: recreate
+    x-konverter:
+      rollout:
+        strategy: recreate
 
 networks:
   dev-code-server:

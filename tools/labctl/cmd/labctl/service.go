@@ -77,7 +77,7 @@ func runService(
 	kubeFlags := map[string]bool{
 		"kubeconfig": true, "context": true, "state-dir": true, "konverter": true,
 		"converter-config": true, "cluster-env-path": true, "env-overlay-path": true,
-		"application-logging": true, "env": true,
+		"embedded-application-logging": true, "env": true,
 		"logging-policy": true, "dependency-policy": true, "timeout": true,
 	}
 	invalid, timeoutProvided := false, false

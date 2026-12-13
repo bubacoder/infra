@@ -23,7 +23,7 @@ func registerKubernetesFlags(flags *flag.FlagSet, backend *string, options *labc
 	})
 	flags.StringVar(&options.ClusterEnvPath, "cluster-env-path", "", "explicit Konverter cluster environment directory")
 	flags.StringVar(&options.EnvOverlayPath, "env-overlay-path", "", "explicit Konverter environment overlay directory")
-	flags.StringVar(&options.ApplicationLogging, "application-logging", "", "explicit stack logging policy")
+	flags.BoolVar(&options.EmbeddedApplicationLogging, "embedded-application-logging", false, "activate service-local x-konverter application logging")
 	flags.StringVar(&options.LoggingPolicy, "logging-policy", "", "explicit Konverter Docker logging policy (reject or cluster)")
 	flags.StringVar(&options.DependencyPolicy, "dependency-policy", "", "explicit Konverter dependency policy (reject or app-retry)")
 	flags.Func("env", "explicit Konverter interpolation KEY=VALUE (repeatable)", func(value string) error {

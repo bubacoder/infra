@@ -65,6 +65,44 @@ the tracked source; use the existing reviewed provisioning procedure above.
 Root credentials and ping readiness do not prove the UniFi account is usable.
 Real secrets must be managed privately, never copied into regression fixtures.
 
+### Kubernetes file-log preparation
+
+The draft `x-konverter.applicationLogging` in the Compose service selects only
+`server.log`. It is activated when `embeddedApplicationLogging` is enabled,
+including by an inherited profile default; set `embeddedApplicationLogging:
+false` for this stack until its mount is ready. The current
+Compose service has no separate `/config/logs` mount, so this draft cannot be
+used with it. A future design needs a dedicated log PVC while retaining the
+application configuration claim at `/config`; the relay must not mount that
+configuration claim. Konverter does not currently generate that extra mount.
+
+The log claim replaces the application's view of the existing `/config/logs`
+subdirectory. Existing files in the configuration claim are not copied or
+deleted, but are hidden at that mount point. Do not copy historical logs into
+Loki. Before migration, validate the nested mount and its first-start behavior
+with both a missing and existing mountpoint; the container runtime might create
+a mountpoint in the parent volume. An isolated Docker test did create a missing
+mountpoint in its synthetic parent volume; that does not establish Kubernetes
+behavior. Resolve the ownership/startup design before enabling generation.
+Confirm ownership and readability on the actual claim, and do not change them
+implicitly. The relay can see the entire dedicated log claim even though it
+tails only `server.log`.
+
+The currently observed server log contains multiline stack traces. The relay
+ships individual lines, not assembled exceptions, and uses the collector time
+rather than an embedded event time. Validate that this is acceptable before
+enabling the stream. `access.log`, `tasks.log` and other files are not selected;
+they require separate volume, duplication, privacy and retention review.
+The sidecar receives no Loki destination or credentials, but shares the Pod
+network; any required network restriction must apply to the whole Pod.
+
+In a bounded comparison, none of 150 sampled `server.log` lines matched the
+sampled container stdout by full line or 40-character suffix; 143 looked like
+stack-trace continuations. Rotated `server.log.1` and older copies also exist.
+These observations support further review, not a guarantee of unique events
+or complete coverage. Select only the exact active file; do not ingest rotated
+copies or historical logs by default.
+
 No production stack, controller transport, Mongo user or adoption setting is
 changed by these source preparations. Fresh synthetic startup/authentication and
 database-backed readiness remain separate live checks before migration.
