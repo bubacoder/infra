@@ -125,7 +125,7 @@ func MigrateEmbeddedLogging(filename, stacksRoot string, stacks []string) (strin
 				Services map[string]struct {
 					Extension struct {
 						Logging any `yaml:"applicationLogging"`
-					} `yaml:"x-konverter"`
+					} `yaml:"x-kubernetes"`
 				} `yaml:"services"`
 			}
 			decoder := yaml.NewDecoder(bytes.NewReader(policyData))
@@ -140,6 +140,11 @@ func MigrateEmbeddedLogging(filename, stacksRoot string, stacks []string) (strin
 			for name, service := range project.Services {
 				embedded := service.Extension.Logging
 				existing, ok := policy.Services[name]
+				if fields, valid := embedded.(map[string]any); valid {
+					if _, old := fields["console"]; old {
+						return nil, false, errors.New("console adapters are unsupported; use a config file replacement before migrating")
+					}
+				}
 				if (embedded != nil || ok) && (!ok || !reflect.DeepEqual(existing, embedded)) {
 					return nil, false, errors.New("embedded logging does not match the selected external policy")
 				}
@@ -149,11 +154,10 @@ func MigrateEmbeddedLogging(filename, stacksRoot string, stacks []string) (strin
 					return nil, false, errors.New("external logging references an unknown service")
 				}
 			}
-			field.Value = "embeddedApplicationLogging"
 			for i := 0; i+1 < len(settings.Content); i += 2 {
 				if settings.Content[i] == field {
-					value := settings.Content[i+1]
-					value.Kind, value.Tag, value.Value, value.Style = yaml.ScalarNode, "!!bool", "true", 0
+					settings.Content = append(settings.Content[:i], settings.Content[i+2:]...)
+					break
 				}
 			}
 			found[stack] = true

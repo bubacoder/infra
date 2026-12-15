@@ -83,12 +83,14 @@ class HomepageAcceptanceTests(unittest.TestCase):
         self.assertEqual(icon.read_text(), "existing work")
 
     def test_labctl_owns_operation_timeout(self):
-        args = SimpleNamespace(state_dir=self.state, labctl="labctl", kubeconfig="config", context="test", konverter="konverter")
+        args = SimpleNamespace(state_dir=self.state, labctl="labctl", kubeconfig="config", context="test")
         for operation in ("up", "down"):
             with self.subTest(operation=operation), patch("scripts.homepage_acceptance.run") as run:
                 labctl(args, {}, operation, STACKS[0])
-                self.assertIn("--timeout", run.call_args.args[0])
-                self.assertEqual(run.call_args.args[0][run.call_args.args[0].index("--timeout") + 1], "4m")
+                argv = run.call_args.args[0]
+                self.assertNotIn("--konverter", argv)
+                self.assertIn("--timeout", argv)
+                self.assertEqual(argv[argv.index("--timeout") + 1], "4m")
                 self.assertIsNone(run.call_args.kwargs["timeout"])
 
     def test_timeout_diagnostics_are_private(self):
@@ -109,8 +111,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
             "192.0.2.1",
             "--labctl",
             "labctl",
-            "--konverter",
-            "konverter",
         ]
         error = subprocess.TimeoutExpired("synthetic", 240, output=b"private stdout\xff", stderr=b"private stderr")
         with (
@@ -145,8 +145,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
             "192.0.2.1",
             "--labctl",
             "labctl",
-            "--konverter",
-            "konverter",
         ]
         with (
             patch("scripts.homepage_acceptance.ROOT", self.root),
@@ -240,7 +238,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
         args = SimpleNamespace(
             state_dir=self.state,
             labctl=tool,
-            konverter=tool,
             kubeconfig=tool,
             ingress_ip="192.0.2.1",
             context="test",

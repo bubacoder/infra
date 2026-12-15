@@ -20,6 +20,10 @@ services:
       homepage.icon: adminer.png
       homepage.href: https://adminer.${MYDOMAIN}/
       homepage.description: "Full-featured database management tool"
+    x-kubernetes:
+      workload:
+        routerMiddlewares:
+          adminer: localaccess@file
 
 networks:
   proxy:

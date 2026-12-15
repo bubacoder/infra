@@ -60,13 +60,13 @@ class RelayE2ETest(unittest.TestCase):
             compose = directory / "compose.yaml"
             compose.write_text(
                 "name: synthetic\nservices:\n  app:\n    image: example.invalid/app:1\n    volumes: ['logs:/logs']\n"
-                "    x-konverter:\n      applicationLogging:\n        relayRunAsRoot: true\n        files:\n"
+                "    x-kubernetes:\n      applicationLogging:\n        relayRunAsRoot: true\n        files:\n"
                 "          - name: events\n            mount: /logs\n            include: events.log\n            dedicated: true\n"
                 "volumes:\n  logs: {}\n"
             )
             output = directory / "output.yaml"
             subprocess.run(
-                [os.environ["KONVERTER_BIN"], "--compose", str(compose), "--output", str(output), "--embedded-application-logging"],
+                [os.environ["KONVERTER_BIN"], "--compose", str(compose), "--output", str(output)],
                 check=True,
                 capture_output=True,
                 timeout=60,

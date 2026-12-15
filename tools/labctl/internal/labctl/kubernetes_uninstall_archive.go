@@ -58,15 +58,15 @@ func (b *kubernetesBackend) validatedCompletedReceiptFile(path string) (os.FileI
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > catalogRecordLimit {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > stateRecordLimit {
 		return nil, errors.New("receipt must be a private bounded regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, catalogRecordLimit+1))
-	if err != nil || len(data) > catalogRecordLimit {
+	data, err := io.ReadAll(io.LimitReader(f, stateRecordLimit+1))
+	if err != nil || len(data) > stateRecordLimit {
 		return nil, errors.New("cannot read completed receipt")
 	}
 	var receipt stackReceipt
-	if strictCatalogJSON(data, &receipt) != nil || !reflect.DeepEqual(receipt, b.receipt) {
+	if strictStateJSON(data, &receipt) != nil || !reflect.DeepEqual(receipt, b.receipt) {
 		return nil, errors.New("completed receipt changed; preserve recovery files")
 	}
 	current, err := os.Lstat(path)
@@ -99,20 +99,13 @@ func (b *kubernetesBackend) prepareReinstall(ctx context.Context) error {
 	if err := syncDirectory(dir); err != nil {
 		return err
 	}
-	catalog, err := b.checkCatalogDestination()
-	if err != nil {
-		return err
-	}
-	if catalog != nil {
-		return errors.New("catalog still exists for completed uninstall; preserve receipt")
-	}
 	retained := map[string]resourceRecord{}
 	for _, r := range b.receipt.Resources {
 		object, err := b.get(ctx, r)
 		if err != nil {
 			return err
 		}
-		if uninstallSelected(r, b.receipt.Uninstall.DeleteData) {
+		if _, selected := b.receipt.Uninstall.Selected[r.key()]; selected {
 			if object != nil {
 				return fmt.Errorf("%s reappeared after uninstall; refusing adoption", r.key())
 			}

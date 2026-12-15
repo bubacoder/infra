@@ -16,7 +16,7 @@ func TestSaveRejectsOversizedReceiptWithoutReplacingState(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &kubernetesBackend{options: KubernetesOptions{StateDir: dir}, stateFile: path,
-		receipt: stackReceipt{Stack: strings.Repeat("x", catalogRecordLimit)}}
+		receipt: stackReceipt{Stack: strings.Repeat("x", stateRecordLimit)}}
 	if err := b.save(); err == nil {
 		t.Fatal("oversized receipt accepted")
 	}

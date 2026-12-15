@@ -1,8 +1,10 @@
 package labctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,14 +63,11 @@ func TestStopRejectsLiveUIDLessDeployment(t *testing.T) {
 func (c *configMapCollision) Run(ctx context.Context, executable string, in Invocation) error {
 	if executable == "kubectl" && len(in.Args) > 5 && in.Args[5] == "create" &&
 		!c.injected && !slices.Contains(in.Args, "--dry-run=server") {
-		i := slices.Index(in.Args, "-f")
-		if i < 0 || in.Args[i+1] == "-" {
-			return c.fakeKubernetes.Run(ctx, executable, in)
-		}
-		data, err := os.ReadFile(in.Args[i+1])
+		data, err := io.ReadAll(in.Stdin)
 		if err != nil {
 			return err
 		}
+		in.Stdin = bytes.NewReader(data)
 		var object kubeObject
 		if err := json.Unmarshal(data, &object); err != nil {
 			return err

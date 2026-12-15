@@ -137,7 +137,7 @@ def main():  # noqa: PLR0915 -- one ownership-guarded acceptance sequence
         folder = Path(temp)
         (folder / "compose.yaml").write_text(
             "name: synthetic\nservices:\n  app:\n    image: example.invalid/app:1\n    volumes: ['logs:/logs']\n"
-            "    x-konverter:\n      applicationLogging:\n        relayRunAsRoot: true\n        files:\n"
+            "    x-kubernetes:\n      applicationLogging:\n        relayRunAsRoot: true\n        files:\n"
             "          - name: events\n            mount: /logs\n            include: events.log\n            dedicated: true\n"
             "volumes:\n  logs: {}\n"
         )
@@ -149,7 +149,6 @@ def main():  # noqa: PLR0915 -- one ownership-guarded acceptance sequence
                 str(folder / "compose.yaml"),
                 "--output",
                 str(folder / "output.yaml"),
-                "--embedded-application-logging",
                 "--config",
                 str(folder / "converter.yaml"),
             ],

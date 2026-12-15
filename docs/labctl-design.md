@@ -24,11 +24,11 @@ start with [Service configuration and management](services-configuration.md).
   - [Routine single-stack operations](#routine-single-stack-operations)
   - [Read-only status](#read-only-status)
   - [Offline deployment preview](#offline-deployment-preview)
-- [Sharing Go code with Konverter](#sharing-go-code-with-konverter)
+- [Konverter integration](#konverter-integration)
 - [Kubernetes backend](#kubernetes-backend)
   - [Kubernetes services configuration](#kubernetes-services-configuration)
   - [Managed secrets](#managed-secrets)
-  - [Homepage catalog](#homepage-catalog)
+  - [Homepage discovery](#homepage-discovery)
   - [Commands](#commands)
   - [Operation semantics](#operation-semantics)
   - [Uninstall](#uninstall)
@@ -157,8 +157,7 @@ Select one registered stack without applying the rest of the profile:
 
 ```sh
 scripts/labctl service restart tools/cyberchef --profile colony
-scripts/labctl service up tools/cyberchef --profile k3s \
-  --konverter /absolute/path/to/konverter
+scripts/labctl service up tools/cyberchef --profile k3s
 ```
 
 `--config FILE` is an alternative to `--profile NAME`. The manifest selects the
@@ -172,9 +171,9 @@ symlink. Invalid manifest structure still fails even in an unrelated entry.
 For configured Kubernetes commands, conversion settings come only from the
 manifest. Extra `--converter-config`, `--env` and other conversion-policy flags
 are rejected, rather than silently mixing two sources. The target may be set
-explicitly in the manifest; the binary and optional timeout remain arguments.
-`down` needs neither a
-converter nor up-input files, but still requires the original durable receipts.
+explicitly in the manifest; the optional timeout remains an argument.
+`down` needs no conversion or up-input files, but still requires the original
+durable receipts.
 Without a selector, the existing direct single-stack interface remains available;
 Kubernetes then needs its explicit backend and conversion flags.
 
@@ -207,7 +206,7 @@ below still apply. Its JSON separates:
 
 Kubernetes status requires an existing private state directory and receipt. It
 uses the same exclusive stack lock and private pinned-target snapshot, removing
-only those transient files on normal return. Receipts, catalog records, live
+only those transient files on normal return. Receipts, legacy state files, live
 resources and configured state are unchanged. Existing locks are never removed
 to proceed. Missing resources, unrecorded UIDs, foreign ownership, wrong cluster
 or unreadable objects return a failing exit status without adoption. Status may
@@ -254,19 +253,20 @@ rendered manifests. The Docker target is explicitly unresolved offline.
 `--stack` requires registration; `--mode` previews an operation override without
 editing the file. With neither, the complete configured sequence is shown.
 
-By default no Docker, Konverter or Kubernetes command runs, no credential files
-are opened and no receipts, target snapshots or state directories are created.
+By default no Docker or Kubernetes command runs, and no conversion occurs.
+No credential files are opened and no receipts, target snapshots or state
+directories are created.
 Kubernetes target arguments are required for an unambiguous preview but their
 paths are not opened and the cluster is not contacted.
 
 To evaluate generated Kubernetes identity candidates for `up` entries, add
-`--convert --konverter /absolute/path/to/konverter`. Only the trusted converter
-runs, with the same bounded conversion inputs and explicit Secret references;
-labctl still does not read credential contents. Private conversion output is
-removed on return. Errors identify the selected stack; recognized safe converter
-diagnostics are shown, but unrecognized raw output/errors are withheld because
-they may contain private values. The report lists
-API version, kind, namespace and name only, including proposed managed Secrets.
+`--convert`. The embedded converter uses the same bounded conversion inputs and
+explicit Secret references; labctl still does not read credential contents.
+Conversion and manifest validation run in memory, without a conversion YAML or
+secret-reference file. Errors identify the selected stack; typed safe converter
+diagnostics are shown, but other errors are withheld because they may contain
+private values. The report lists API version, kind, namespace and name only,
+including proposed managed Secrets.
 Down entries are never converted. Without conversion, `resourcesEvaluated` is
 false rather than implying an empty resource set.
 
@@ -307,19 +307,15 @@ The implementation supports GPU overrides, external-network creation,
 operations, and log options. Tests use temporary Compose/config fixtures and a
 fake Docker executor; they never contact a Docker daemon.
 
-## Sharing Go code with Konverter
+## Konverter integration
 
-Go shares code through imported packages in modules. Konverter's current
-conversion packages are under `konverter/internal/`. Go intentionally prevents
-this separate infra repository from importing those packages, because they are
-not a public API.
-
-The initial Kubernetes backend will therefore invoke the versioned Konverter
-binary with explicit inputs and a temporary output location. It must not copy
-or fork conversion logic. A future public Konverter Go package is an option
-only if subprocess use becomes a measured limitation and a stable API can be
-designed. A Go workspace or local `replace` directive resolves local modules;
-it does not bypass Go's `internal` visibility rule.
+Labctl uses the private [Konverter packages](../tools/labctl/internal/konverter/README.md)
+in the same `tools/labctl` Go module
+for Kubernetes `up` and opt-in `config plan --convert`. Conversion and manifest
+validation happen in memory; no conversion YAML or secret-reference file is
+created. Other operations do not run conversion. A standalone
+`tools/labctl/cmd/konverter` remains available for direct observability PoCs and
+runtime tests.
 
 ## Kubernetes backend
 
@@ -371,16 +367,14 @@ For a manifest at `config/profiles/k3s/services.yaml`:
 
 ```sh
 scripts/labctl config validate --profile k3s
-scripts/labctl config apply --profile k3s \
-  --konverter /absolute/path/to/konverter
+scripts/labctl config apply --profile k3s
 ```
 
 No backend flag is needed when the file declares `backend: kubernetes`.
 The optional top-level `kubernetes` block selects all three target fields.
 Relative paths resolve against the services file; `~` resolves to the user's
 home. Explicit target flags may repeat matching values but conflicting values
-are rejected. Without the block all three flags remain required. The converter
-binary remains a command argument; `--konverter` is needed for `up`.
+are rejected. Without the block all three flags remain required.
 `--mode down` overrides all registered entries to stop; it is not uninstall.
 
 The manifest requires `version: 1` and a nonempty ordered list of unique stack
@@ -391,8 +385,7 @@ operator-only `note`, and the same settings available under `defaults`:
 | --- | --- |
 | `converterConfig` | One path per scope; default config first, then stack config |
 | `clusterEnvPath`, `envOverlayPath` | Nonempty per-stack value overrides the default path |
-| `embeddedApplicationLogging` | Explicitly activate `x-konverter.applicationLogging`; per-stack true or false overrides the default. |
-| `loggingPolicy` | Explicit `reject` or `cluster`; no automatic relaxation |
+| `loggingPolicy` | Stack-wide `reject` or `cluster`; a service's `x-kubernetes.loggingPolicy` overrides it |
 | `dependencyPolicy` | Explicit `reject` or `app-retry`; no automatic relaxation |
 | `environment` | String-valued interpolation inputs, merged by key; per-stack wins |
 | `secrets` | Private file references, merged by key; see managed secrets below |
@@ -460,8 +453,8 @@ references to a namespaced `<compose-service>-credentials` Secret and creates
 the Secret itself; arbitrary converter-generated Secrets remain forbidden.
 
 Use owner-private, current-user-owned regular credential files (`0400` or `0600`)
-without symlinked path components. Secret content is never included in receipts,
-catalog records or converter arguments. This is not a guarantee that an
+without symlinked path components. Secret content is never included in receipts
+or converter arguments. This is not a guarantee that an
 application or a privileged cluster user cannot expose it.
 
 Secrets participate in UID/ownership checks and are established before
@@ -481,25 +474,14 @@ of the final key retains the owned Secret and receipt. Consumer checks are not
 atomic with concurrent controllers; coordinate changes. Existing foreign Secrets
 or UID-less creation records are not adopted to recover a failed operation.
 
-### Homepage catalog
+### Homepage discovery
 
-In addition to route-based Homepage discovery, labctl understands bounded
-Konverter-generated workload catalog descriptors. After successful application,
-it verifies the live descriptor and receipt UID before atomically publishing a
-private record under `<state-dir>/catalog/`. Records contain reviewed card and
-workload identity metadata, not arbitrary Homepage widgets or credentials.
+The converter supports Homepage discovery for generated routes. Linkless
+Homepage labels are not converted into cards. Legacy catalog files, if present,
+are no longer read or modified; preserve existing recovery evidence.
 
-Generated catalog consumers are bound to a source digest and cluster identity.
-Labctl verifies the source records against receipts, current workload UIDs,
-ownership and live descriptors before mutation; changed or foreign sources fail
-closed. Producers and consumers must use the same durable target state directory.
-Publishing a catalog does not grant discovery RBAC, prove application readiness,
-or adopt workloads. Catalog files are ownership-related state, not hand-edited
-configuration; preserve them alongside receipts.
-
-The existing [Homepage acceptance](homepage-kubernetes-acceptance.md) documents
-synthetic route discovery, RBAC and asset checks. It is not evidence that every
-catalog consumer, widget or production migration has passed live acceptance.
+The [Homepage acceptance](homepage-kubernetes-acceptance.md) documents synthetic
+route discovery, RBAC and asset checks; it does not prove production readiness.
 
 ### Commands
 
@@ -513,7 +495,6 @@ scripts/labctl service up tools/cyberchef \
   --backend kubernetes \
   --kubeconfig /absolute/path/to/kubeconfig --context k3s \
   --state-dir config/profiles/k3s/state \
-  --konverter /absolute/path/to/konverter/bin/konverter \
   --converter-config config/converter/platform.yaml \
   --converter-config config/converter/cyberchef.yaml \
   --cluster-env-path config/profiles/k3s
@@ -524,16 +505,15 @@ scripts/labctl service down tools/cyberchef \
   --state-dir config/profiles/k3s/state
 ```
 
-The paths above are examples, not a supplied deployment profile. Build/pin a
-reviewed Konverter binary separately. `kubectl` must be on `PATH` and compatible
-with the selected cluster. Stack paths are anchored to the repository; explicit
-flag paths are relative to the caller's working directory, as for Compose's
-explicit config path.
+The paths above are examples, not a supplied deployment profile. `kubectl` must
+be on `PATH` and compatible with the selected cluster. Stack paths are anchored
+to the repository; explicit flag paths are relative to the caller's working
+directory, as for Compose's explicit config path.
 
-Single-stack Kubernetes operations accept an optional positive `--timeout` duration
-such as `--timeout 5m`. The deadline covers the entire operation and cancels
-its subprocess when reached, allowing labctl to remove its lock and private
-target snapshot. A timeout does not roll back changes already sent to the
+Single-stack Kubernetes operations accept an optional positive `--timeout`
+duration such as `--timeout 5m`. The deadline covers the entire operation.
+Labctl passes it through to conversion and cancels in-flight `kubectl` commands
+when it is reached. A timeout does not roll back changes already sent to the
 cluster; retain the receipt and retry or investigate the resulting state.
 Without this flag no operation deadline is imposed by labctl. Abrupt termination
 of labctl itself can still leave the lock or snapshot behind.
@@ -544,13 +524,12 @@ upper bound on process exit.
 
 Every Kubernetes operation requires an explicit kubeconfig, context and state
 directory, either in the selected services file or via flags. No current-context
-fallback is used. `up` additionally requires
-`--konverter`; it uses only the stack's base Compose file and the explicitly
+fallback is used. `up` uses only the stack's base Compose file and the explicitly
 provided converter inputs:
 
-- Repeatable `--converter-config` becomes Konverter's repeatable `--config`.
+- Repeatable `--converter-config` selects Konverter configuration files.
   Relative paths inside those configs retain Konverter's declaring-file rules.
-- `--cluster-env-path`, `--env-overlay-path`, `--embedded-application-logging` and
+- `--cluster-env-path`, `--env-overlay-path` and
   repeatable `--env KEY=VALUE` pass through explicitly.
 - `--logging-policy` and `--dependency-policy` are optional explicit Konverter
   policies, not automatic relaxations. For example, `--logging-policy cluster`
@@ -563,11 +542,9 @@ alternatively select `namespace` explicitly there. Without either, Konverter's
 own project-derived namespace behavior applies. Labctl does not invent namespace
 names. Shared namespaces are allowed, but generated objects must not collide.
 
-Conversion diagnostics go to stderr and failures stop the operation. There is
-no automatic partial conversion, arbitrary converter-argument passthrough,
-Docker fallback, image build, platform provisioning or adoption of an existing
-conversion. A stack requiring an unsupported converter CLI feature must fail
-until a deliberate integration is added.
+Conversion diagnostics go to stderr and failures stop the operation. Labctl
+does not enable partial conversion, fall back to Docker, build images,
+provision the platform or adopt an existing conversion.
 
 ### Operation semantics
 
@@ -579,6 +556,7 @@ equivalent:
 | `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported |
 | `down` | Scale verified Deployments to zero | Supported; no conversion required |
 | `uninstall` | Preview or remove receipt-owned resources; optionally delete owned PVCs | Kubernetes only; explicit confirmation |
+| `redeploy` | Preview or replace one stack, deleting only eligible obsolete claims | Kubernetes profile only; explicit data-loss confirmation |
 | `status` | Verify receipt and report observed Deployment state | Read-only; no conversion required |
 | `restart`, `recreate`, `config`, `logs`, `pull` | No implicit equivalent | Not supported |
 
@@ -587,6 +565,47 @@ PVCs and PVs. Routes may still resolve but have no serving Pods. This is not
 uninstallation and does not remove public load balancers or their cost.
 An independent scaler, GitOps controller or operator can start workloads again;
 labctl does not install a persistent stopped-state reconciler.
+
+### Redeploy after claim identity changes
+
+Redeploy operates on one registered Kubernetes stack. It previews by default:
+
+```sh
+scripts/labctl service redeploy core/authentik --profile k3s
+scripts/labctl service redeploy core/authentik --profile k3s --confirm-data-loss
+```
+
+Review the preview immediately before confirming. The confirmed command
+recalculates the selection and repeats the ownership, binding and consumer
+checks; the preview is not a saved plan. It replaces receipt-owned workloads
+and mutable resources. Namespace, PVs, owned Secrets, and PVCs still present in
+generated output are retained with their existing identities and data. An obsolete PVC
+is eligible for deletion only when its owned UID and PV claimRef match, the PV
+is not owned and retained by this stack, and the bound PV is verified as a
+`rancher.io/local-path` provisioned hostPath/local volume using the `local-path`
+StorageClass and `Delete` reclaim policy. NFS, CSI, retained, unbound, unknown
+or ambiguous storage fails closed. A desired workload cannot still reference an
+obsolete claim. Actual node filesystems and external storage are not inspected:
+operators must verify that the local-path backing directory is not shared or
+network-mounted before confirming.
+Secret key retirement is not combined with redeploy; complete that separately.
+
+Claim deletion can permanently destroy data. New desired resource identities
+must not already exist. PVC consumer checks are point-in-time, not a lock
+against other cluster writers; coordinate a quiet window. The operation holds
+the stack lock and pins the target throughout, journals the exact selection
+and desired manifest fingerprint, and uses UID/resourceVersion delete
+preconditions. It does not force conflicts, adopt objects, delete retained PVs
+or preserve data from deleted claims.
+
+Redeploy is not transactional and does not wait for readiness. If deletion is
+pending or interrupted, retry the same confirmed redeploy with unchanged inputs.
+An in-progress redeploy refuses a changed selection or non-secret manifest.
+Secret key names are included, but values are re-read and are not included in
+the fingerprint. Once the
+uninstall has completed and a new active receipt has been written, recover a
+failed reinstall with the normal `service up` operation instead; retain all
+receipts, journals and archives.
 
 ### Uninstall
 
@@ -616,8 +635,7 @@ consumers, finalizers or API errors can require retrying the same command with
 the same data selection. The private receipt records deletion intent before
 each request; preserve it and do not manually delete locks or recovery files.
 The command retains an archived receipt in `history/` after completion and
-verifies it before a subsequent fresh install. Only verified empty catalog
-records can currently be withdrawn; nonempty records block uninstall for review.
+verifies it before a subsequent fresh install.
 
 `up` can add generated resources after checking they do not already exist. It
 records their creation intent before conditional creation and records each UID
@@ -638,9 +656,8 @@ Role/RoleBinding or ClusterRole/ClusterRoleBinding resources. DaemonSets, Jobs,
 StatefulSets, CRDs, generated Secrets and generated cross-namespace network grants
 remain unsupported.
 
-Konverter's common-config `stackProfile` can explicitly load a stack-local
-`kubernetes.yaml` profile and its `kubernetes-access.yaml` declaration. No new
-labctl or Konverter flag is required. Service accounts default to no token mount;
+Service-local `x-kubernetes.access` declares Kubernetes API access. Service
+accounts default to no token mount;
 only selected workloads opt in. Labctl independently checks the supported
 read-only resource surface, rejects aggregation and external binding targets,
 and requires each account and binding to be used within the generated stack.
@@ -648,7 +665,7 @@ Roles and accounts are established before bindings, and bindings before Pods.
 Cluster-scoped resources participate in the same receipt, collision, UID and
 ownership checks as namespaced resources.
 
-The same profile's `configFiles` entries can replace selected already-snapshotted
+Service-local `x-kubernetes.configFiles` can replace selected already-snapshotted
 configuration files for Kubernetes. Replacement sources stay within the stack,
 and original Docker inputs remain unchanged. Generated output is still ordinary
 ConfigMaps, subject to Konverter's limits and labctl's existing ownership checks;
@@ -666,6 +683,12 @@ preflight needs them to exist. A later preflight failure can therefore leave a
 retained namespace and receipt, but no application workload has started.
 All remaining writes are server-dry-run validated before actual writes.
 Storage/config/network resources are established before Deployments.
+
+Deployments default to `Recreate`, causing downtime during updates. A service
+can explicitly select `x-kubernetes.rollout.strategy: rolling` when supported.
+On an existing owned Deployment, a transition from `RollingUpdate` to `Recreate`
+uses guarded UID/resourceVersion checks before applying the new strategy.
+Review rollout and availability impact before deployment.
 
 New objects use conditional `kubectl create` under `labctl-create`, never an
 upsert. The UID returned by creation is checked against subsequent reads; a
@@ -702,8 +725,8 @@ configured directory. Receipt files are `0600` and atomically
 replaced. They contain stack identity, the `kube-system` namespace UID as cluster
 identity, a random owner token and exact resource identities/UIDs; they do not
 contain manifests, environment values, credentials or configuration contents.
-Conversion manifests are written in a private temporary directory and removed
-when the command returns.
+Conversion manifests and Secret references are passed in memory, not written to
+temporary conversion files. Labctl sends resource bodies to `kubectl` on stdin.
 Each operation first snapshots the explicit context using kubectl's minified,
 flattened configuration. All later reads and writes use that same `0600` private
 snapshot, including the initial cluster UID read. The snapshot contains resolved
@@ -728,12 +751,11 @@ Do not delete receipts to retry or to target a different cluster.
 
 ### State layout
 
-Receipts use `receipts/<stack>.json` and catalog records use
-`catalog/<stack>.json`; nested stack categories become directories. Completed
-uninstall records remain in `history/`; withdrawn empty catalog records are
-preserved in `catalog-history/`. Back up the entire private state directory,
-including history and recovery files. Use current labctl and
-Konverter binaries; the state format has no compatibility fallback.
+Receipts use `receipts/<stack>.json`; nested stack categories become directories.
+Completed uninstall records remain in `history/`. Legacy catalog and
+catalog-history files, if present, remain untouched. Back up the entire private state directory,
+including history and recovery files. Use current labctl; the state format has
+no compatibility fallback.
 
 Secret key retirement retains the owned Secret and its receipt, including when
 the last key is removed. Retirement requires permission to list potential
@@ -786,9 +808,10 @@ Before converting a stack:
 3. Identify consumers such as CrowdSec separately: Loki ingestion does not
    automatically preserve their acquisition or detection. Keep the existing
    Docker source and its consumers until their replacements are accepted.
-4. Prefer an application-supported console setting. Activate a reviewed
-   service-local `x-konverter.applicationLogging` policy explicitly when needed.
-   The supported console adapter is Mosquitto; file relays require dedicated
+4. Prefer an application-supported console setting. Declare a reviewed
+   service-local `x-kubernetes.applicationLogging` policy when needed; it is
+   applied automatically.
+   Use application configuration for console output; file relays require dedicated
    mounts and explicit root approval. An absent policy does not prove complete
    coverage, and arbitrary substitutions are unsupported.
 5. Review Compose logging-driver settings separately. `loggingPolicy: cluster`
@@ -813,15 +836,11 @@ their tradeoffs without implying they are implemented.
 
 ## Validation
 
-`task dev:test-labctl` tests both backends with fake executors; it does not contact
-Docker or Kubernetes. To also exercise an explicitly selected real Konverter
-binary against synthetic inputs and the tracked CyberChef, OpenSpeedTest,
-Mosquitto and Navidrome stacks, with all cluster operations still fake:
-
-```sh
-KONVERTER_BIN=/absolute/path/to/konverter/bin/konverter \
-  go -C tools/labctl test ./... -run 'TestKubernetes(RealKonverter|TrackedApplications)' -v
-```
+`task dev:test-labctl` runs the full labctl and Konverter Go suites and validates
+the example profile. Tests use fake executors and do not contact Docker or
+Kubernetes by default. Conversion tests cover
+synthetic inputs and the tracked CyberChef, OpenSpeedTest, Mosquitto and
+Navidrome stacks, with cluster operations still fake.
 
 The tracked-stack tests use explicit synthetic environment values, reserved
 `.invalid` hostnames, local-only middleware overrides, omitted broker host ports

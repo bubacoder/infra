@@ -27,7 +27,7 @@ func TestKubernetesStatusDoesNotMutateOrConvert(t *testing.T) {
 	deployment["status"] = map[string]any{"observedGeneration": 2, "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1, "terminatingReplicas": 0}
 	config := filepath.Join(c.Root, "profile", "services.yaml")
 	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n - tools/demo:\n     state: down\n     converterConfig: missing.yaml\n     secrets: {TOKEN: {file: nonexistent}}\n")
-	target.Konverter = ""
+
 	var out bytes.Buffer
 	c.Out, c.Err = &out, &out
 	f.calls = nil
@@ -76,7 +76,7 @@ func TestKubernetesStatusRejectsUnverifiedState(t *testing.T) {
 		t.Run(condition, func(t *testing.T) {
 			c, f, target := kubeFixture(t)
 			invokeKube(t, c, f, target, "up")
-			target.Konverter = ""
+
 			path := filepath.Join(target.StateDir, "receipts", "tools", "demo.json")
 			object := f.objects["apps/v1/Deployment/tools-demo/demo"]
 			switch condition {
@@ -141,7 +141,7 @@ func TestKubernetesStatusRejectsUnverifiedState(t *testing.T) {
 
 func TestKubernetesStatusDoesNotInitializeState(t *testing.T) {
 	c, f, target := kubeFixture(t)
-	target.Konverter = ""
+
 	if err := c.KubernetesStatus(context.Background(), f, "tools/demo", target); err == nil || len(f.calls) != 0 {
 		t.Fatal("status initialized or contacted a target without receipts")
 	}

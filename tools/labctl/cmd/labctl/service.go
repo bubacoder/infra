@@ -23,7 +23,7 @@ func runService(
 		return 2
 	}
 	operation, name := args[0], args[1]
-	if !labctl.ValidOperation(operation) && operation != "status" && operation != "uninstall" {
+	if !labctl.ValidOperation(operation) && operation != "status" && operation != "uninstall" && operation != "redeploy" {
 		fmt.Fprintf(stderr, "Error: unknown operation %q\n", operation)
 		return 2
 	}
@@ -33,11 +33,12 @@ func runService(
 	var backend string
 	var timeout time.Duration
 	var kubernetes labctl.KubernetesOptions
-	var confirmUninstall, deleteData bool
+	var confirmUninstall, deleteData, confirmDataLoss bool
 	var selector configSelector
 	registerKubernetesFlags(flags, &backend, &kubernetes)
 	flags.BoolVar(&confirmUninstall, "confirm-uninstall", false, "confirm deletion of verified Kubernetes resources")
 	flags.BoolVar(&deleteData, "delete-data", false, "include owned persistent volume claims")
+	flags.BoolVar(&confirmDataLoss, "confirm-data-loss", false, "execute redeploy and delete selected obsolete claims")
 	selector.register(flags, true)
 	flags.DurationVar(&timeout, "timeout", 0, "Kubernetes operation or Compose status timeout (for example 5m)")
 	flags.BoolVar(&options.PullBeforeStart, "pull-before-start", false,
@@ -75,9 +76,9 @@ func runService(
 		}
 	}
 	kubeFlags := map[string]bool{
-		"kubeconfig": true, "context": true, "state-dir": true, "konverter": true,
+		"kubeconfig": true, "context": true, "state-dir": true,
 		"converter-config": true, "cluster-env-path": true, "env-overlay-path": true,
-		"embedded-application-logging": true, "env": true,
+		"env":            true,
 		"logging-policy": true, "dependency-policy": true, "timeout": true,
 	}
 	invalid, timeoutProvided := false, false
@@ -90,6 +91,13 @@ func runService(
 			invalid = true
 			return
 		}
+		if f.Name == "confirm-data-loss" {
+			if operation != "redeploy" || backend != "kubernetes" {
+				fmt.Fprintln(stderr, "Error: --confirm-data-loss is supported only for Kubernetes redeploy")
+				invalid = true
+			}
+			return
+		}
 		if f.Name == "backend" || f.Name == "config" || f.Name == "c" || f.Name == "profile" {
 			return
 		}
@@ -98,7 +106,7 @@ func runService(
 			return
 		}
 		if ((operation == "status" || operation == "uninstall") && !targetFlag) ||
-			(configured && backend == "kubernetes" && !targetFlag && f.Name != "konverter") {
+			(configured && backend == "kubernetes" && !targetFlag) {
 			fmt.Fprintf(stderr, "Error: --%s is not supported; configured conversion settings belong in the services file\n", f.Name)
 			invalid = true
 			return
@@ -116,6 +124,10 @@ func runService(
 	}
 	if operation == "uninstall" && backend != "kubernetes" {
 		fmt.Fprintln(stderr, "Error: uninstall is supported only for Kubernetes")
+		return 2
+	}
+	if operation == "redeploy" && (backend != "kubernetes" || !configured) {
+		fmt.Fprintln(stderr, "Error: redeploy requires a configured Kubernetes profile")
 		return 2
 	}
 	if timeoutProvided && timeout <= 0 {
@@ -138,6 +150,8 @@ func runService(
 		}
 		var err error
 		switch {
+		case operation == "redeploy":
+			err = controller.RedeployConfig(ctx, commandRunner{}, filename, name, kubernetes, confirmDataLoss)
 		case operation == "uninstall" && configured:
 			err = controller.UninstallConfig(ctx, commandRunner{}, filename, name, kubernetes, confirmUninstall, deleteData)
 		case operation == "uninstall":

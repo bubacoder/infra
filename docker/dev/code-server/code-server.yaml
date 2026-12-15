@@ -32,9 +32,11 @@ services:
       homepage.icon: code.png
       homepage.href: https://code.${MYDOMAIN}/
       homepage.description: "Visual Studio Code"
-    x-konverter:
-      rollout:
-        strategy: recreate
+    x-kubernetes:
+      omitEnvironment: [HASHED_PASSWORD, SUDO_PASSWORD, SUDO_PASSWORD_HASH]
+      workload:
+        routerMiddlewares:
+          code: localaccess@file
 
 networks:
   dev-code-server:

@@ -65,8 +65,6 @@ def prepare(directory, namespace, inventory_path):
         destination.mkdir(parents=True)
         shutil.copyfile(source / f"{source.name}.yaml", destination / f"{source.name}.yaml")
     homepage = workspace / "docker/core/homepage"
-    for name in ("kubernetes.yaml", "kubernetes-access.yaml"):
-        shutil.copyfile(ROOT / "docker/core/homepage" / name, homepage / name)
     shutil.copytree(ROOT / "docker/core/homepage/kubernetes-config", homepage / "kubernetes-config")
     shutil.copytree(FIXTURE / "config", homepage / "config")
     shutil.copyfile(FIXTURE / "check.mjs", workspace / "check.mjs")
@@ -89,7 +87,6 @@ def prepare(directory, namespace, inventory_path):
         "version": 1,
         "networkPolicy": "cilium",
         "homepageDiscovery": True,
-        "stackProfile": {"file": "kubernetes.yaml", "missing": "ignore"},
         "nfsInventory": "nfs.yaml",
         "traefik": {
             "namespace": "kube-system",
@@ -160,8 +157,6 @@ def labctl(args, plan, operation, stack):
     ]
     if operation == "up":
         argv += [
-            "--konverter",
-            str(args.konverter),
             "--converter-config",
             str(workspace / "common.yaml"),
             "--cluster-env-path",
@@ -325,7 +320,6 @@ def main():
     parser.add_argument("--cluster-uid", required=True)
     parser.add_argument("--ingress-ip", required=True)
     parser.add_argument("--labctl", required=True, type=Path)
-    parser.add_argument("--konverter", required=True, type=Path)
     args = parser.parse_args()
     try:
         return execute(args)
@@ -358,7 +352,7 @@ def execute(args):
     args.state_dir = args.state_dir.absolute()
     if not args.state_dir.resolve().is_relative_to(ROOT / "config") or args.state_dir.is_symlink():
         raise ValueError("Use a private state directory under config/")
-    for key in ("labctl", "konverter", "kubeconfig"):
+    for key in ("labctl", "kubeconfig"):
         value = getattr(args, key)
         if not value.is_absolute() or not value.is_file():
             raise ValueError("Use explicit absolute tool and kubeconfig paths")

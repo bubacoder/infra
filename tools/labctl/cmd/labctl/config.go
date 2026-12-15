@@ -203,7 +203,7 @@ func validConfigApplyFlags(flags *flag.FlagSet, backend string, stderr io.Writer
 		}
 		composeFlag := f.Name == "pull-before-start" || f.Name == "quiet"
 		targetFlag := f.Name == "kubeconfig" || f.Name == "context" ||
-			f.Name == "state-dir" || f.Name == "konverter"
+			f.Name == "state-dir"
 		if (backend == "compose" && !composeFlag) || (backend == "kubernetes" && !targetFlag) {
 			fmt.Fprintf(stderr, "Error: --%s is not supported for %s config apply; Kubernetes conversion settings belong in the services file\n", f.Name, backend)
 			invalid = true

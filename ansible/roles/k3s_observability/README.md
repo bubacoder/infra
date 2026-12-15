@@ -225,9 +225,10 @@ CrowdSec acquisition and scheduled AI analysis remain separate integrations.
 For config checks with the exact images, pull the digests in chart values first:
 
 ```bash
+go -C tools/labctl build -o bin/konverter ./cmd/konverter
 RUN_OBSERVABILITY_RUNTIME_TESTS=1 \
   python3 -m unittest tests.observability.test_observability_runtime
-RUN_RELAY_E2E=1 KONVERTER_BIN=/absolute/path/to/konverter \
+RUN_RELAY_E2E=1 KONVERTER_BIN="$PWD/tools/labctl/bin/konverter" \
   python3 -m unittest tests.observability.test_relay_e2e -v
 python3 scripts/observability/smoke.py --context k3s \
   --cluster-uid 11111111-1111-1111-1111-111111111111
@@ -245,7 +246,7 @@ For an authorized live synthetic relay check, use a separate evidence directory:
 
 ```bash
 python3 scripts/observability/relay_synthetic.py --context CONTEXT \
-  --cluster-uid KUBE_SYSTEM_UID --konverter /absolute/path/to/konverter \
+  --cluster-uid KUBE_SYSTEM_UID --konverter "$PWD/tools/labctl/bin/konverter" \
   --evidence-dir /absolute/path/to/private-evidence
 ```
 

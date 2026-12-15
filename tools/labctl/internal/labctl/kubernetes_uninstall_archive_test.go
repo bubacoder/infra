@@ -154,9 +154,6 @@ func TestKubernetesUpAfterArchivedUninstall(t *testing.T) {
 	}
 	b.receipt.Uninstalling = true
 	b.receipt.Uninstall = &uninstallJournal{Selected: selected, Completed: true, ArchiveID: "00112233445566778899aabbccddeeff"}
-	if err := os.Remove(b.catalogPath()); err != nil {
-		t.Fatal(err)
-	}
 	if err := b.save(); err != nil {
 		t.Fatal(err)
 	}

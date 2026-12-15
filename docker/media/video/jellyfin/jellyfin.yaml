@@ -36,9 +36,10 @@ services:
       # homepage.widget.url: https://jellyfin.${MYDOMAIN}
       # You can create an API key from inside Jellyfin at Settings > Advanced > API Keys.
       # homepage.widget.key: ${JELLYFIN_API_KEY}
-    x-konverter:
-      rollout:
-        strategy: recreate
+    x-kubernetes:
+      workload:
+        omitReadOnlyMounts: [/family-media]
+        omitPublishedPorts: true
 
 networks:
   proxy:

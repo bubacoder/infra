@@ -103,8 +103,6 @@ definitions:
         type: string
       envOverlayPath:
         type: string
-      embeddedApplicationLogging:
-        type: boolean
       loggingPolicy:
         enum: [reject, cluster]
       dependencyPolicy:

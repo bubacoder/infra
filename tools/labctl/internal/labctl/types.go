@@ -3,6 +3,7 @@ package labctl
 
 import (
 	"context"
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 	"io"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,7 @@ type Docker interface {
 }
 
 type Controller struct {
+	convert      func(context.Context, konverter.Options) (konverter.Result, error)
 	Root         string
 	Hostname     string
 	Docker       Docker

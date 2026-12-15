@@ -1,18 +1,20 @@
 package labctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 )
 
 const generatedFixture = `apiVersion: v1
@@ -68,6 +70,7 @@ type fakeKubernetes struct {
 	failDryRun    bool
 	failCreate    string
 	convertErr    bool
+	conversions   []konverter.Options
 	version       int
 	failOwnership bool
 	applyReplicas []any
@@ -75,19 +78,14 @@ type fakeKubernetes struct {
 	afterPatch    func(kubeObject, string)
 	failSecretGet bool
 	failKindGet   string
+	failDeleteAt  int
+	deleteCount   int
+	afterDelete   func(kubeObject)
 }
 
 func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation) error {
 	f.t.Helper()
 	call := commandCall{executable: executable, args: slices.Clone(in.Args)}
-	if executable == "converter" {
-		f.calls = append(f.calls, call)
-		if f.convertErr {
-			return errors.New("conversion rejected")
-		}
-		i := slices.Index(in.Args, "--output")
-		return os.WriteFile(in.Args[i+1], []byte(f.generated), 0600)
-	}
 	if executable != "kubectl" {
 		f.t.Fatalf("unexpected executable: %s", executable)
 	}
@@ -117,13 +115,10 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	dry := slices.Contains(args, "--dry-run=server")
 	if args[0] == "create" || args[0] == "apply" {
 		i := slices.Index(args, "-f")
-		var data []byte
-		var err error
-		if args[i+1] == "-" {
-			data, err = io.ReadAll(in.Stdin)
-		} else {
-			data, err = os.ReadFile(args[i+1])
+		if i < 0 || i+1 >= len(args) || args[i+1] != "-" || in.Stdin == nil {
+			f.t.Fatal("resource writes must pass the manifest on stdin")
 		}
+		data, err := io.ReadAll(in.Stdin)
 		if err != nil {
 			return err
 		}
@@ -138,6 +133,9 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 	}
 	switch args[0] {
 	case "get":
+		if strings.HasPrefix(args[1], "pods,") {
+			return json.NewEncoder(in.Stdout).Encode(map[string]any{"kind": "List", "items": []any{}})
+		}
 		if f.failKindGet != "" && strings.EqualFold(args[1], f.failKindGet) {
 			f.failKindGet = ""
 			return errors.New("injected post-create GET failure")
@@ -241,6 +239,35 @@ func (f *fakeKubernetes) Run(_ context.Context, executable string, in Invocation
 			f.afterCreate(call.object)
 		}
 		return err
+	case "delete":
+		f.deleteCount++
+		if f.failDeleteAt == f.deleteCount {
+			return errors.New("injected delete failure")
+		}
+		if len(args) < 3 || args[1] != "--raw" || in.Stdin == nil {
+			return errors.New("delete must use raw preconditions")
+		}
+		var body struct {
+			Preconditions struct {
+				UID             string `json:"uid"`
+				ResourceVersion string `json:"resourceVersion"`
+			} `json:"preconditions"`
+		}
+		if err := json.NewDecoder(in.Stdin).Decode(&body); err != nil {
+			return err
+		}
+		for key, object := range f.objects {
+			r := reference(object)
+			if strings.HasSuffix(args[2], "/"+r.Name) && text(object.metadata(), "uid") == body.Preconditions.UID &&
+				text(object.metadata(), "resourceVersion") == body.Preconditions.ResourceVersion {
+				delete(f.objects, key)
+				if f.afterDelete != nil {
+					f.afterDelete(object)
+				}
+				return nil
+			}
+		}
+		return errors.New("delete identity precondition failed")
 	case "patch":
 		namespace := ""
 		if i := slices.Index(args, "--namespace"); i >= 0 {
@@ -313,7 +340,8 @@ func kubeFixture(t *testing.T) (*Controller, *fakeKubernetes, KubernetesOptions)
 	c := New(root, "irrelevant-host", nil, io.Discard, io.Discard)
 	f := &fakeKubernetes{t: t, objects: map[string]kubeObject{}, generated: generatedFixture, cluster: "cluster-one"}
 	o := KubernetesOptions{Kubeconfig: "explicit-config", Context: "explicit-context",
-		StateDir: filepath.Join(root, "state"), Konverter: "converter"}
+		StateDir: filepath.Join(root, "state")}
+	c.convert = f.convert
 	return c, f, o
 }
 
@@ -331,19 +359,12 @@ func TestKubernetesUpDownUp(t *testing.T) {
 	o.Environment = []string{"EXPLICIT=synthetic"}
 	o.LoggingPolicy, o.DependencyPolicy = "cluster", "app-retry"
 	invokeKube(t, c, f, o, "up")
-	first := f.calls[2]
-	want := []string{"--compose", filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml")}
-	if first.executable != "converter" || !slices.Equal(first.args[:2], want) {
-		t.Fatalf("wrong conversion: %+v", first)
+	if len(f.conversions) != 1 {
+		t.Fatal("conversion not invoked")
 	}
-	for _, value := range []string{"platform.yaml", "stack.yaml", "cluster-env", "overlay", "EXPLICIT=synthetic", "cluster", "app-retry"} {
-		if !slices.Contains(first.args, value) {
-			t.Fatalf("missing explicit input %s", value)
-		}
-	}
-	output := first.args[slices.Index(first.args, "--output")+1]
-	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("private conversion artifacts were not cleaned")
+	first := f.conversions[0]
+	if first.ComposeFile != filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml") || !slices.Equal(first.ConfigFiles, o.ConverterConfigs) || !slices.Equal(first.Environment, o.Environment) || first.ClusterEnvPath != o.ClusterEnvPath || first.EnvOverlayPath != o.EnvOverlayPath || first.LoggingPolicy != o.LoggingPolicy || first.DependencyPolicy != o.DependencyPolicy {
+		t.Fatalf("wrong conversion options: %+v", first)
 	}
 	if len(f.objects) != 5 {
 		t.Fatalf("created %d resources", len(f.objects))
@@ -378,7 +399,6 @@ func TestKubernetesUpDownUp(t *testing.T) {
 	}
 	beforeDown := len(f.calls)
 	// Stop uses the receipt, not Compose inputs or even a converter executable.
-	o.Konverter = ""
 	invokeKube(t, c, f, o, "down")
 	for _, call := range f.calls[beforeDown:] {
 		if call.executable != "kubectl" || slices.Contains(call.args, "delete") ||
@@ -391,7 +411,6 @@ func TestKubernetesUpDownUp(t *testing.T) {
 		t.Fatal("down did not scale to zero")
 	}
 	beforeUp := len(f.calls)
-	o.Konverter = "converter"
 	f.generated = strings.ReplaceAll(f.generated, "replicas: 1", "replicas: 3")
 	f.generated = strings.ReplaceAll(f.generated, "public: synthetic", "public: updated")
 	invokeKube(t, c, f, o, "up")
@@ -412,29 +431,6 @@ func TestKubernetesUpDownUp(t *testing.T) {
 			(!slices.Contains(call.args, "--server-side") || !slices.Contains(call.args, "--field-manager=labctl")) {
 			t.Fatal("update must avoid implicit kubectl migration")
 		}
-	}
-}
-
-func TestEmbeddedLoggingSelection(t *testing.T) {
-	enabled, disabled := true, false
-	defaults := kubernetesSettings{EmbeddedApplicationLogging: &enabled}
-	if !resolveKubernetesSettings(".", defaults, kubernetesSettings{}, KubernetesOptions{}).EmbeddedApplicationLogging {
-		t.Fatal("default selection was not retained")
-	}
-	if resolveKubernetesSettings(".", defaults, kubernetesSettings{EmbeddedApplicationLogging: &disabled}, KubernetesOptions{}).EmbeddedApplicationLogging {
-		t.Fatal("stack cannot explicitly disable the default")
-	}
-	c, f, options := kubeFixture(t)
-	options.EmbeddedApplicationLogging = true
-	invokeKube(t, c, f, options, "up")
-	found := false
-	for _, call := range f.calls {
-		if call.executable == "converter" && slices.Contains(call.args, "--embedded-application-logging") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("explicit embedded logging was not passed to converter")
 	}
 }
 
@@ -628,7 +624,7 @@ func TestKubernetesInterruptedStartCanRetryAndStop(t *testing.T) {
 }
 
 func TestKubernetesRejectsIncompleteTargetsAndOperations(t *testing.T) {
-	for _, missing := range []string{"context", "kubeconfig", "state", "converter", "operation", "stack", "down-without-receipt"} {
+	for _, missing := range []string{"context", "kubeconfig", "state", "operation", "stack", "down-without-receipt"} {
 		t.Run(missing, func(t *testing.T) {
 			c, f, o := kubeFixture(t)
 			operation, stack := "up", "tools/demo"
@@ -639,8 +635,6 @@ func TestKubernetesRejectsIncompleteTargetsAndOperations(t *testing.T) {
 				o.Kubeconfig = ""
 			case "state":
 				o.StateDir = ""
-			case "converter":
-				o.Konverter = ""
 			case "operation":
 				operation = "restart"
 			case "stack":
@@ -679,7 +673,6 @@ func TestKubernetesExistingNamespaceRetainedAndStackLock(t *testing.T) {
 // This uses the real converter against public synthetic inputs, while every
 // cluster operation remains fake. No Docker daemon or Kubernetes API is used.
 func TestKubernetesRealKonverter(t *testing.T) {
-	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
 	compose := filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml")
 	writeFile(t, compose, "name: demo\nservices:\n  demo:\n    image: example.invalid/demo:1\n    restart: always\n")
@@ -688,7 +681,8 @@ func TestKubernetesRealKonverter(t *testing.T) {
 	value, _ := json.Marshal(c.DockerStacks)
 	writeFile(t, config, "version: 1\nnamespaceRoot: "+string(value)+"\n")
 	o.ConverterConfigs = []string{config}
-	commands := &realConversion{fake: f, binary: binary}
+	c.convert = nil
+	commands := f
 	for _, operation := range []string{"up", "down", "up"} {
 		if err := c.KubernetesService(context.Background(), commands, operation, "tools/demo", o); err != nil {
 			t.Fatal(err)
@@ -890,7 +884,6 @@ func TestKubernetesRejectsStructurallyIncompleteReceipts(t *testing.T) {
 }
 
 func TestKubernetesTrackedApplications(t *testing.T) {
-	binary := realKonverterBinary(t)
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate repository fixtures")
@@ -923,8 +916,6 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 				if name == "mosquitto" {
 					binds = map[string]string{"/srv/labctl-test/mosquitto/data": "mosquitto-data",
 						"/srv/labctl-test/mosquitto/log": "mosquitto-log"}
-					options.EmbeddedApplicationLogging = true
-					config["workloadOverrides"] = map[string]any{name: map[string]any{"omitPublishedPorts": true}}
 				}
 				config["storage"] = map[string]any{"createClaims": true, "defaultSize": "256Mi",
 					"storageClass": "local-path", "bindClaims": binds}
@@ -936,11 +927,24 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 			}
 			writeFile(t, path, string(data))
 			options.ConverterConfigs = []string{path}
-			commands := &realConversion{fake: f, binary: binary}
+			c.convert = nil
+			commands := f
 			identities := map[string]string{}
 			for i, operation := range []string{"up", "down", "up"} {
 				if err := c.KubernetesService(context.Background(), commands, operation, stack, options); err != nil {
 					t.Fatal(err)
+				}
+				if name == "mosquitto" && i == 0 {
+					found := false
+					for _, object := range f.objects {
+						if reference(object).Kind == "ConfigMap" {
+							encoded, _ := json.Marshal(object["data"])
+							found = found || bytes.Contains(encoded, []byte("log_dest stdout"))
+						}
+					}
+					if !found {
+						t.Fatal("Mosquitto Kubernetes config replacement was not applied")
+					}
 				}
 				for key, object := range f.objects {
 					uid := text(object.metadata(), "uid")
@@ -974,28 +978,10 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 	}
 }
 
-func realKonverterBinary(t *testing.T) string {
-	t.Helper()
-	binary := os.Getenv("KONVERTER_BIN")
-	if binary == "" {
-		t.Skip("set an absolute KONVERTER_BIN to exercise real conversion")
+func (f *fakeKubernetes) convert(_ context.Context, options konverter.Options) (konverter.Result, error) {
+	f.conversions = append(f.conversions, options)
+	if f.convertErr {
+		return konverter.Result{}, errors.New("conversion rejected")
 	}
-	if !filepath.IsAbs(binary) {
-		t.Fatal("KONVERTER_BIN must be absolute")
-	}
-	return binary
-}
-
-type realConversion struct {
-	fake   Commands
-	binary string
-}
-
-func (r *realConversion) Run(ctx context.Context, executable string, invocation Invocation) error {
-	if executable == "converter" {
-		command := exec.CommandContext(ctx, r.binary, invocation.Args...)
-		command.Stdout, command.Stderr = invocation.Stdout, invocation.Stderr
-		return command.Run()
-	}
-	return r.fake.Run(ctx, executable, invocation)
+	return konverter.Result{Manifest: []byte(f.generated)}, nil
 }

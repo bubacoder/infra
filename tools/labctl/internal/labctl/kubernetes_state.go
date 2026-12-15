@@ -22,10 +22,12 @@ type stackReceipt struct {
 }
 
 type uninstallJournal struct {
-	DeleteData bool            `json:"deleteData"`
-	Selected   map[string]bool `json:"selected"`
-	Completed  bool            `json:"completed,omitempty"`
-	ArchiveID  string          `json:"archiveID,omitempty"`
+	DeleteData    bool            `json:"deleteData"`
+	Selected      map[string]bool `json:"selected"`
+	Redeploy      bool            `json:"redeploy,omitempty"`
+	DesiredDigest string          `json:"desiredDigest,omitempty"`
+	Completed     bool            `json:"completed,omitempty"`
+	ArchiveID     string          `json:"archiveID,omitempty"`
 }
 
 // lockStack establishes private recovery state before any target or cluster read.
@@ -143,7 +145,7 @@ func syncDirectory(path string) error {
 func (b *kubernetesBackend) loadReceipt(operation, stack, cluster string) error {
 	data, err := readPrivateStateFile(b.options.StateDir, b.stateFile)
 	if err == nil {
-		if strictCatalogJSON(data, &b.receipt) != nil || b.receipt.Version != 1 ||
+		if strictStateJSON(data, &b.receipt) != nil || b.receipt.Version != 1 ||
 			b.receipt.Stack != stack || b.receipt.Cluster != cluster ||
 			b.receipt.Owner == "" || !validReceiptResources(b.receipt.Resources) ||
 			!validUninstallJournal(b.receipt) {
@@ -199,7 +201,7 @@ func (b *kubernetesBackend) save() error {
 	if err != nil {
 		return err
 	}
-	if len(data)+1 > catalogRecordLimit {
+	if len(data)+1 > stateRecordLimit {
 		return errors.New("receipt exceeds 1 MiB; preserve existing recovery state")
 	}
 	f, err := os.CreateTemp(filepath.Dir(b.stateFile), ".receipt-*")

@@ -22,7 +22,13 @@ services:
       homepage.icon: stirling-pdf.png
       homepage.href: https://stirling-pdf.${MYDOMAIN}/
       homepage.description: PDF operations
-    x-konverter:
+    x-kubernetes:
+      resources:
+        requests:
+          cpu: 100m
+          memory: 512Mi
+        limits:
+          memory: 2Gi
       applicationLogging:
         relayDisabled: true
 

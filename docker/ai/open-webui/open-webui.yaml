@@ -4,6 +4,11 @@ services:
     image: openwebui/open-webui:0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22
     container_name: open-webui
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl --silent --fail http://127.0.0.1:8080/health | jq -ne 'input.status == true'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ${DOCKER_VOLUMES}/open-webui:/app/backend/data
     networks:
@@ -64,9 +69,8 @@ services:
       homepage.icon: open-webui.png
       homepage.href: https://open-webui.${MYDOMAIN}/
       homepage.description: "${OPEN_WEBUI_HOMEPAGE_DESCRIPTION:-[SSO] User-friendly WebUI for LLMs}"
-    x-konverter:
-      rollout:
-        strategy: recreate
+    x-kubernetes:
+      omitEnvironment: [OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, OPENID_PROVIDER_URL, OPENID_REDIRECT_URI]
       connections:
         ollama:
           service: "ollama/ollama"

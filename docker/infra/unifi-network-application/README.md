@@ -67,12 +67,9 @@ Real secrets must be managed privately, never copied into regression fixtures.
 
 ### Kubernetes file-log preparation
 
-The draft `x-konverter.applicationLogging` in the Compose service selects only
-`server.log`. It is activated when `embeddedApplicationLogging` is enabled,
-including by an inherited profile default; set `embeddedApplicationLogging:
-false` for this stack until its mount is ready. The current
-Compose service has no separate `/config/logs` mount, so this draft cannot be
-used with it. A future design needs a dedicated log PVC while retaining the
+The Compose service does not declare `x-kubernetes.applicationLogging`: it has
+no separate `/config/logs` mount. A future design for `server.log` needs a
+dedicated log PVC while retaining the
 application configuration claim at `/config`; the relay must not mount that
 configuration claim. Konverter does not currently generate that extra mount.
 

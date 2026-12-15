@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class EmbeddedRelayPolicyTests(unittest.TestCase):
     def test_webdav_retains_only_the_approved_access_stream(self):
         project = yaml.safe_load((ROOT / "docker/storage/webdav/webdav.yaml").read_text())
-        policy = project["services"]["webdav"]["x-konverter"]["applicationLogging"]
+        policy = project["services"]["webdav"]["x-kubernetes"]["applicationLogging"]
         self.assertEqual(
             policy,
             {
@@ -24,5 +24,5 @@ class EmbeddedRelayPolicyTests(unittest.TestCase):
 
     def test_stirling_retains_the_disabled_relay_receipt(self):
         project = yaml.safe_load((ROOT / "docker/tools/stirling-pdf/stirling-pdf.yaml").read_text())
-        policy = project["services"]["stirling-pdf"]["x-konverter"]["applicationLogging"]
+        policy = project["services"]["stirling-pdf"]["x-kubernetes"]["applicationLogging"]
         self.assertEqual(policy, {"relayDisabled": True})

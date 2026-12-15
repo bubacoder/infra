@@ -61,7 +61,7 @@ services:
 `)
 	var out bytes.Buffer
 	c.Out = &out
-	if err := c.PlanConfig(context.Background(), nil, config, "kubernetes", PlanOptions{}); err != nil {
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var plan deploymentPlan
@@ -72,7 +72,7 @@ services:
 		plan.Target.StateDir != filepath.Join(filepath.Dir(config), "state") {
 		t.Fatalf("unexpected target: %+v", plan.Target)
 	}
-	if err := c.PlanConfig(context.Background(), nil, config, "kubernetes", PlanOptions{Kubernetes: target}); err == nil {
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Kubernetes: target}); err == nil {
 		t.Fatal("conflicting flags were accepted")
 	}
 }

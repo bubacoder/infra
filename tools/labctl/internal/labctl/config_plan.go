@@ -1,16 +1,15 @@
 package labctl
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
-	"strings"
+
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 )
 
 type PlanOptions struct {
@@ -36,24 +35,23 @@ type planTarget struct {
 }
 
 type stackPlan struct {
-	Stack                      string              `json:"stack"`
-	ConfiguredState            string              `json:"configuredState"`
-	Operation                  string              `json:"operation"`
-	ComposeFiles               []string            `json:"composeFiles"`
-	SourceServices             []string            `json:"sourceServices,omitempty"`
-	ConverterConfigs           []string            `json:"converterConfigs,omitempty"`
-	EmbeddedApplicationLogging bool                `json:"embeddedApplicationLogging,omitempty"`
-	LoggingPolicy              string              `json:"loggingPolicy,omitempty"`
-	DependencyPolicy           string              `json:"dependencyPolicy,omitempty"`
-	ManagedSecretVariables     []string            `json:"managedSecretVariables,omitempty"`
-	RetireSecretKeys           map[string][]string `json:"retireSecretKeys,omitempty"`
-	ResourcesEvaluated         bool                `json:"resourcesEvaluated"`
-	Resources                  []resourceRecord    `json:"resources,omitempty"`
+	Stack                  string              `json:"stack"`
+	ConfiguredState        string              `json:"configuredState"`
+	Operation              string              `json:"operation"`
+	ComposeFiles           []string            `json:"composeFiles"`
+	SourceServices         []string            `json:"sourceServices,omitempty"`
+	ConverterConfigs       []string            `json:"converterConfigs,omitempty"`
+	LoggingPolicy          string              `json:"loggingPolicy,omitempty"`
+	DependencyPolicy       string              `json:"dependencyPolicy,omitempty"`
+	ManagedSecretVariables []string            `json:"managedSecretVariables,omitempty"`
+	RetireSecretKeys       map[string][]string `json:"retireSecretKeys,omitempty"`
+	ResourcesEvaluated     bool                `json:"resourcesEvaluated"`
+	Resources              []resourceRecord    `json:"resources,omitempty"`
 }
 
 // PlanConfig is offline. Conversion is explicitly opt-in and its raw output and
 // diagnostics are filtered. It never opens secret references or writes receipts.
-func (c *Controller) PlanConfig(ctx context.Context, commands Commands, filename, backend string, options PlanOptions) error {
+func (c *Controller) PlanConfig(ctx context.Context, filename, backend string, options PlanOptions) error {
 	if filename == "" {
 		return errors.New("config plan requires --config or --profile")
 	}
@@ -133,7 +131,6 @@ func (c *Controller) PlanConfig(ctx context.Context, commands Commands, filename
 				return fmt.Errorf("%s: %w", entry.stack, err)
 			}
 			item.ConverterConfigs = conversion.ConverterConfigs
-			item.EmbeddedApplicationLogging = conversion.EmbeddedApplicationLogging
 			item.LoggingPolicy, item.DependencyPolicy = conversion.LoggingPolicy, conversion.DependencyPolicy
 			item.RetireSecretKeys = conversion.RetireSecretKeys
 			if item.LoggingPolicy == "" {
@@ -143,16 +140,13 @@ func (c *Controller) PlanConfig(ctx context.Context, commands Commands, filename
 				item.DependencyPolicy = "converter-config/default (not evaluated)"
 			}
 			if options.Convert && item.Operation == "up" {
-				if conversion.Konverter == "" {
-					return fmt.Errorf("%s: --convert requires --konverter for up entries", entry.stack)
-				}
 				if err := c.validateKubernetesConfigInputs(entry.stack, conversion); err != nil {
 					return fmt.Errorf("%s: cannot inspect selected conversion inputs", entry.stack)
 				}
 				if err := resolveComposeSecrets(compose, filepath.Dir(filename), nil, entry.secrets, &conversion); err != nil {
 					return fmt.Errorf("%s: %w", entry.stack, err)
 				}
-				resources, err := c.planConversion(ctx, commands, compose, conversion)
+				resources, err := c.planConversion(ctx, compose, conversion)
 				if err != nil {
 					return fmt.Errorf("%s: %w", entry.stack, err)
 				}
@@ -164,22 +158,16 @@ func (c *Controller) PlanConfig(ctx context.Context, commands Commands, filename
 	return writeJSON(c.Out, plan)
 }
 
-func (c *Controller) planConversion(ctx context.Context, commands Commands, compose string, options KubernetesOptions) ([]resourceRecord, error) {
-	dir, err := os.MkdirTemp("", "labctl-plan-*")
-	if err != nil {
-		return nil, errors.New("cannot create private conversion workspace")
-	}
-	defer os.RemoveAll(dir)
+func (c *Controller) planConversion(ctx context.Context, compose string, options KubernetesOptions) ([]resourceRecord, error) {
 	quiet := *c
-	var diagnostics cappedDiagnostic
-	quiet.Out, quiet.Err = io.Discard, &diagnostics
-	b := kubernetesBackend{controller: &quiet, commands: commands, options: options}
-	objects, err := b.convert(ctx, compose, dir)
+	quiet.Out, quiet.Err = io.Discard, io.Discard
+	b := kubernetesBackend{controller: &quiet, options: options}
+	objects, err := b.convert(ctx, compose)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, safePlanConversionError(err, diagnostics.String())
+		return nil, safePlanConversionError(err)
 	}
 	var resources []resourceRecord
 	namespace := ""
@@ -200,51 +188,15 @@ func (c *Controller) planConversion(ctx context.Context, commands Commands, comp
 	return resources, nil
 }
 
-// Do not retain unbounded output from an external process or forward arbitrary
-// diagnostics: environment values and credentials may appear in those messages.
-type cappedDiagnostic struct {
-	buffer bytes.Buffer
-}
-
-func (d *cappedDiagnostic) Len() int       { return d.buffer.Len() }
-func (d *cappedDiagnostic) String() string { return d.buffer.String() }
-
-func (d *cappedDiagnostic) Write(p []byte) (int, error) {
-	const maxBytes = 64 * 1024
-	if remaining := maxBytes - d.Len(); remaining > 0 {
-		if remaining < len(p) {
-			_, _ = d.buffer.Write(p[:remaining])
-		} else {
-			_, _ = d.buffer.Write(p)
-		}
+func safePlanConversionError(cause error) error {
+	if errors.Is(cause, konverter.ErrRequiredStackProfileMissing) {
+		return errors.New("conversion failed: required stack profile was not found")
 	}
-	return len(p), nil
-}
-
-func safePlanConversionError(cause error, diagnostic string) error {
-	for _, line := range strings.Split(diagnostic, "\n") {
-		switch strings.TrimSpace(line) {
-		case "Error: openat kubernetes.yaml: no such file or directory",
-			"Error: open kubernetes.yaml: no such file or directory":
-			return errors.New("conversion failed: required stack profile kubernetes.yaml was not found")
-		}
+	var validation conversionValidationError
+	if errors.As(cause, &validation) {
+		return fmt.Errorf("conversion validation failed: %w", validation)
 	}
-	// Decode errors below are fixed labctl messages, not converter-supplied
-	// output. Preserve those useful validation details without relaying an
-	// arbitrary subprocess error or filesystem path.
-	if cause != nil {
-		switch cause.Error() {
-		case "invalid converter output",
-			"unsupported, unnamed or duplicate generated resource",
-			"expected one non-system stack namespace",
-			"Deployment must have an explicit nonnegative replica count",
-			"converter output requires a namespace and at least one Deployment",
-			"generated resources must use the stack namespace",
-			"cluster-scoped resources must not specify a namespace":
-			return fmt.Errorf("conversion validation failed: %s", cause.Error())
-		}
-	}
-	return errors.New("plan conversion failed; unrecognized diagnostic withheld because it may contain private values")
+	return errors.New("plan conversion failed; diagnostic withheld because it may contain private values")
 }
 
 func writeJSON(out io.Writer, value any) error {

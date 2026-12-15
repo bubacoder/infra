@@ -11,12 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 )
 
 type batchCommands struct {
 	fake        *fakeKubernetes
 	order       []string
-	conversions [][]string
+	conversions []konverter.Options
 	failStack   string
 	target      string
 	targets     []string
@@ -46,20 +48,21 @@ func (b *batchCommands) Run(ctx context.Context, executable string, in Invocatio
 			b.targets = append(b.targets, string(data))
 		}
 	}
-	if executable == "converter" {
-		path := in.Args[slices.Index(in.Args, "--compose")+1]
-		name := strings.TrimSuffix(filepath.Base(path), ".yaml")
-		b.order = append(b.order, name)
-		b.conversions = append(b.conversions, slices.Clone(in.Args))
-		if b.target != "" {
-			b.target = "second-cluster"
-		}
-		if name == b.failStack {
-			return errors.New("synthetic conversion failure")
-		}
-		b.fake.generated = strings.ReplaceAll(generatedFixture, "tools-demo", "batch-"+name)
-	}
 	return b.fake.Run(ctx, executable, in)
+}
+
+func (b *batchCommands) convert(ctx context.Context, options konverter.Options) (konverter.Result, error) {
+	name := strings.TrimSuffix(filepath.Base(options.ComposeFile), ".yaml")
+	b.order = append(b.order, name)
+	b.conversions = append(b.conversions, options)
+	if b.target != "" {
+		b.target = "second-cluster"
+	}
+	if name == b.failStack {
+		return konverter.Result{}, errors.New("synthetic conversion failure")
+	}
+	b.fake.generated = strings.ReplaceAll(generatedFixture, "tools-demo", "batch-"+name)
+	return b.fake.convert(ctx, options)
 }
 
 func batchFixture(t *testing.T) (*Controller, *batchCommands, KubernetesOptions, string) {
@@ -91,7 +94,9 @@ services:
         TIMEZONE: Europe/Budapest
   - tools/third: {}
 `)
-	return c, &batchCommands{fake: f}, o, config
+	commands := &batchCommands{fake: f}
+	c.convert = commands.convert
+	return c, commands, o, config
 }
 
 func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
@@ -103,27 +108,21 @@ func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
 		t.Fatal(commands.order)
 	}
 	dir := filepath.Dir(config)
-	for i, args := range commands.conversions {
-		if !slices.Contains(args, filepath.Join(dir, "common.yaml")) || !slices.Contains(args, filepath.Join(dir, "env")) {
-			t.Fatal("missing file-relative defaults", args)
-		}
-		joined := strings.Join(args, " ")
+	for i, options := range commands.conversions {
+		configFiles := []string{filepath.Join(dir, "common.yaml")}
+		policy, zone := "app-retry", "TIMEZONE=UTC"
 		if i == 1 {
-			common, extra := slices.Index(args, filepath.Join(dir, "common.yaml")), slices.Index(args, filepath.Join(dir, "second.yaml"))
-			if common < 0 || extra <= common || !strings.Contains(joined, "--dependency-policy reject") ||
-				!strings.Contains(joined, "--env TIMEZONE=Europe/Budapest") || strings.Contains(joined, "TIMEZONE=UTC") {
-				t.Fatal(args)
-			}
-		} else if slices.Contains(args, filepath.Join(dir, "second.yaml")) || !strings.Contains(joined, "--dependency-policy app-retry") ||
-			!strings.Contains(joined, "--env TIMEZONE=UTC") {
-			t.Fatal("per-stack settings leaked", args)
+			configFiles = append(configFiles, filepath.Join(dir, "second.yaml"))
+			policy, zone = "reject", "TIMEZONE=Europe/Budapest"
 		}
-		if !strings.Contains(joined, "--env SHARED=common") {
-			t.Fatal(args)
+		if !slices.Equal(options.ConfigFiles, configFiles) ||
+			options.ClusterEnvPath != filepath.Join(dir, "env") ||
+			options.DependencyPolicy != policy ||
+			!slices.Equal(options.Environment, []string{"SHARED=common", zone}) {
+			t.Fatalf("unexpected merged conversion settings: %+v", options)
 		}
 	}
-	// Down needs receipts, not the converter or its input files.
-	o.Konverter = ""
+	// Down needs receipts, not conversion inputs.
 	if err := os.Remove(filepath.Join(dir, "common.yaml")); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +211,6 @@ func TestKubernetesConfigRejectsWholeFileBeforeCommands(t *testing.T) {
 
 func TestKubernetesConfigMissingReceiptStopsDownWithoutConversion(t *testing.T) {
 	c, commands, o, config := batchFixture(t)
-	o.Konverter = ""
 	err := c.ApplyKubernetesConfig(context.Background(), commands, config, "down", o)
 	if err == nil || !strings.Contains(err.Error(), "cannot load stack receipt") {
 		t.Fatal(err)
@@ -336,16 +334,14 @@ func TestKubernetesBatchExpandsHomeInputs(t *testing.T) {
 	if err := c.ApplyKubernetesConfig(context.Background(), commands, config, "", o); err != nil {
 		t.Fatal(err)
 	}
-	args := commands.conversions[0]
-	for _, path := range []string{filepath.Join(home, "converter.yaml"), home, filepath.Join(home, "overlay")} {
-		if !slices.Contains(args, path) {
-			t.Fatalf("missing expanded path %s in %v", path, args)
-		}
+	options := commands.conversions[0]
+	if !slices.Equal(options.ConfigFiles, []string{filepath.Join(home, "converter.yaml")}) ||
+		options.ClusterEnvPath != home || options.EnvOverlayPath != filepath.Join(home, "overlay") {
+		t.Fatalf("unexpected expanded paths: %+v", options)
 	}
 }
 
 func TestKubernetesConfigRealConverter(t *testing.T) {
-	binary := realKonverterBinary(t)
 	c, commands, o, config := batchFixture(t)
 	for _, name := range []string{"first", "second"} {
 		writeFile(t, filepath.Join(c.DockerStacks, "tools", name, name+".yaml"), "name: "+name+"\nservices:\n  worker:\n    image: example.invalid/worker:1\n    restart: always\n")
@@ -360,9 +356,9 @@ services:
   - tools/second:
       converterConfig: second.yaml
 `)
-	real := &realConversion{fake: commands, binary: binary}
+	c.convert = nil
 	for _, mode := range []string{"", "down", "up"} {
-		if err := c.ApplyKubernetesConfig(context.Background(), real, config, mode, o); err != nil {
+		if err := c.ApplyKubernetesConfig(context.Background(), commands, config, mode, o); err != nil {
 			t.Fatal(err)
 		}
 	}

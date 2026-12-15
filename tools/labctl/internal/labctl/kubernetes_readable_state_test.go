@@ -31,7 +31,7 @@ func TestReadableStateLifecycle(t *testing.T) {
 			t.Fatalf("%s: %v", operation, err)
 		}
 	}
-	for _, path := range []string{filepath.Join(options.StateDir, "receipts", "tools", "demo.json"), catalogPath(options)} {
+	for _, path := range []string{filepath.Join(options.StateDir, "receipts", "tools", "demo.json")} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}

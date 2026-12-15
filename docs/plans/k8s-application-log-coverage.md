@@ -202,11 +202,11 @@ and Gitea action temporary data must not become collection sources.
 
 The [per-service inventory](k8s-application-log-inventory.md) covers all 69 tracked
 stacks and 87 distinct services. Reviewed policies live in the service-local
-`x-konverter.applicationLogging` extension, not logging labels. Konverter supports the explicit Mosquitto console adapter and a
-limited opt-in file relay. Its configuration documentation is the contract.
+`x-kubernetes.applicationLogging` extension, not logging labels. A generic file
+relay is available; console output is configured by each application.
 
-Keep one reviewed logging contract per Compose service in its extension, and
-select it explicitly in the Kubernetes profile. Avoid a namespace-sized central
+Keep one reviewed relay contract per Compose service in its extension.
+Avoid a namespace-sized central
 list or a second independently maintained PVC/path mapping.
 
 Each service contract records:
@@ -340,7 +340,7 @@ promise exactly-once delivery.
   compare event categories, not bulk raw logs.
 - Review Jellyfin's exact logging configuration and image defaults privately:
   server events may already reach stdout; FFmpeg diagnostics may be additional.
-- Mosquitto uses the explicit console adapter. Preserve Docker behavior and
+- Mosquitto uses a Kubernetes config replacement. Preserve Docker behavior and
   validate any future image/configuration changes against the exact image.
 
 ### 3. Isolated file-relay prototype

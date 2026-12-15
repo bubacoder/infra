@@ -15,7 +15,7 @@ services:
       homepage.icon: https://httpbin.org/static/favicon.ico
       homepage.href: https://httpbin.${MYDOMAIN}/
       homepage.description: HTTP request & response testing service
-    x-konverter:
+    x-kubernetes:
       rollout:
         strategy: rolling
 

@@ -288,12 +288,13 @@ RUN_APPLICATION_LOGGING_RUNTIME_TESTS=1 \
 
 The test refuses an image mismatch with the tracked Compose definition. Its
 broker configuration is temporary. An additional case uses an equivalent
-embedded `x-konverter.applicationLogging` policy and an explicit built Konverter binary to exercise the generated
-ConfigMap contents with the pinned image:
+embedded `x-kubernetes.applicationLogging` policy and the standalone Konverter
+command to exercise the generated ConfigMap contents with the pinned image:
 
 ```bash
+go -C tools/labctl build -o bin/konverter ./cmd/konverter
 RUN_APPLICATION_LOGGING_RUNTIME_TESTS=1 \
-KONVERTER_BIN=/absolute/path/to/konverter/bin/konverter \
+KONVERTER_BIN="$PWD/tools/labctl/bin/konverter" \
   python3 -m unittest tests.observability.test_application_logging_runtime
 ```
 
@@ -423,21 +424,19 @@ These findings change the first-exception priority:
 
 ## Exception ownership and initial implementation
 
-Use service-local `x-konverter.applicationLogging` for reviewed exceptions.
-The profile must explicitly enable embedded application logging. Console
+Use service-local `x-kubernetes.applicationLogging` for reviewed exceptions.
+Declared logging settings apply automatically. Console
 collection remains the default; missing configuration means unreviewed/default
 coverage, not a promise of console-only or complete coverage.
 
-The Mosquitto console adapter in its
-[Compose service](../../docker/automation/mosquitto/mosquitto.yaml) rewrites one existing snapshotted
-`log_dest file` directive to stdout, not a second maintained copy of the broker
-configuration. Docker inputs are unchanged. Includes, multiple sinks, unknown
-services/adapters and shared config aliases fail closed.
+The [Mosquitto stack](../../docker/automation/mosquitto/README.md) selects a
+Kubernetes-specific config snapshot with stdout logging; Docker inputs remain
+unchanged. An offline test checks the two configurations stay aligned.
 
 File relays require explicit dedicated mounts and root opt-in; arbitrary
 substitutions remain unsupported. Embedded policies cannot override namespace
-exclusions or select a Loki destination. UniFi's embedded policy is a draft:
-its dedicated mount is not implemented and enabling it fails closed.
+exclusions or select a Loki destination. UniFi has no embedded policy until
+its dedicated mount is implemented.
 
 ### Future file-collection shape, not a supported configuration
 

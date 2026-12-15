@@ -11,8 +11,7 @@ source for both backends.
 Use the existing profile and durable state directory:
 
 ```sh
-scripts/labctl service up core/authentik --profile k3s \
-  --konverter /home/buba/repos/konverter/bin/konverter --timeout 5m
+scripts/labctl service up core/authentik --profile k3s --timeout 5m
 scripts/labctl service status core/authentik --profile k3s
 ```
 
@@ -135,7 +134,7 @@ settings. See [managed secrets](labctl-design.md#managed-secrets).
 ## Open WebUI
 
 The Kubernetes profile uses local password authentication; OAuth is disabled.
-The Kubernetes stack profile omits the OIDC client settings, and readiness
+The service's `x-kubernetes` settings omit the OIDC client settings, and readiness
 requires authentication, local login, closed public signup and the retained
 local administrator. This differs from colony's SSO configuration.
 

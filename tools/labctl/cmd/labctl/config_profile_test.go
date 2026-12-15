@@ -88,7 +88,7 @@ func TestLegacyNestedLoggingMigrationCLI(t *testing.T) {
 	for path, content := range map[string]string{
 		profile:                             "version: 1\nbackend: kubernetes\nservices:\n  - storage:\n      - name: webdav\n        applicationLogging: logging.yaml\n",
 		filepath.Join(root, "logging.yaml"): "version: 1\nservices:\n  webdav: {relayDisabled: true}\n",
-		filepath.Join(stack, "webdav.yaml"): "services:\n  webdav:\n    x-konverter:\n      applicationLogging: {relayDisabled: true}\n",
+		filepath.Join(stack, "webdav.yaml"): "services:\n  webdav:\n    x-kubernetes:\n      applicationLogging: {relayDisabled: true}\n",
 	} {
 		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 			t.Fatal(err)

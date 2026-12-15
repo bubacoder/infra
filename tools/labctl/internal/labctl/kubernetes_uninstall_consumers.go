@@ -22,8 +22,19 @@ func (b *kubernetesBackend) checkPVCConsumers(ctx context.Context, afterWorkload
 			deployments[r.UID] = r
 		}
 	}
-	if len(claims) == 0 {
+	if len(claims) == 0 && !afterWorkloads {
 		return nil
+	}
+	if namespace == "" && afterWorkloads {
+		for _, r := range deployments {
+			if namespace != "" && namespace != r.Namespace {
+				return errors.New("workload namespaces do not match")
+			}
+			namespace = r.Namespace
+		}
+		if namespace == "" {
+			return nil
+		}
 	}
 	if namespace == "" {
 		return errors.New("PVC consumer namespace missing")

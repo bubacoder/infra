@@ -8,16 +8,14 @@ TODO: Configure performance tuning for high-throughput environments (max_connect
 
 ## Kubernetes logging
 
-Activate the Compose service's `x-konverter.applicationLogging` explicitly with
-Konverter's `--embedded-application-logging`, or select
-`embeddedApplicationLogging: true` in its labctl profile.
-The Mosquitto adapter changes the snapshotted file destination to stdout in the
-generated ConfigMap; it does not change `config/mosquitto.conf` or Docker.
+The service's `x-kubernetes.configFiles` replaces the snapshotted configuration
+with `kubernetes-config/mosquitto.conf`, which logs to stdout.
+This does not change `config/mosquitto.conf` or Docker.
 The existing node collector then discovers console output in eligible namespaces.
 
 This does not migrate the broker, configure authentication or expose ports.
-Multiple destinations, included configs and shared config files are deliberately
-rejected. The embedded policy is not activated automatically.
+Keep the two configurations in sync; an offline test checks that only the log
+destination differs.
 
 ## References
 

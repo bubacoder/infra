@@ -939,7 +939,6 @@ func TestComposeSecretInputRejectsCompositeExpressions(t *testing.T) {
 }
 
 func TestSecretConventionRealConverter(t *testing.T) {
-	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
 	writeFile(t, filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), `name: demo
 services:
@@ -959,7 +958,8 @@ services:
 	if err := resolveComposeSecrets(filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), c.Root, nil, settings.Secrets, &o); err != nil {
 		t.Fatal(err)
 	}
-	commands := &realConversion{fake: f, binary: binary}
+	c.convert = nil
+	commands := f
 	if err := c.KubernetesService(context.Background(), commands, "up", "tools/demo", o); err != nil {
 		t.Fatal(err)
 	}

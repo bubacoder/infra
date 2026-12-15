@@ -25,9 +25,6 @@ services:
       start_period: 20s
     labels:
       traefik.enable: false
-    x-konverter:
-      rollout:
-        strategy: recreate
 
   server:
     image: authentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
@@ -74,9 +71,6 @@ services:
       homepage.icon: authentik.png
       homepage.href: https://sso.${MYDOMAIN}/
       homepage.description: "Identity provider and SSO platform"
-    x-konverter:
-      rollout:
-        strategy: recreate
 
   worker:
     image: authentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
@@ -114,9 +108,6 @@ services:
         condition: service_healthy
     labels:
       traefik.enable: false
-    x-konverter:
-      rollout:
-        strategy: recreate
 
 networks:
   authentik-backend:

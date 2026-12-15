@@ -37,7 +37,7 @@ services:
       homepage.icon: mattermost.png
       homepage.href: https://mattermost.${MYDOMAIN}/
       homepage.description: "Secure collaboration platform for mission-critical work"
-    x-konverter:
+    x-kubernetes:
       connections:
         postgresql:
           service: "postgresql/postgresql"

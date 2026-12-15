@@ -7,18 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
 )
 
 func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
-	dir, err := os.MkdirTemp("", "labctl-convert-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir) // Only this invocation's private conversion directory.
-	objects, err := b.convert(ctx, compose, dir)
+	objects, err := b.convert(ctx, compose)
 	if err != nil {
 		return err
 	}
@@ -26,24 +18,11 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := catalogDescriptors(objects)
-	if err != nil {
-		return err
-	}
-	// Budget for server-assigned UIDs before any cluster writes.
-	for i := range entries {
-		entries[i].Workload.UID = strings.Repeat("x", 128)
-	}
-	catalogPreview, err := json.MarshalIndent(b.catalogRecord(entries), "", "  ")
-	if err != nil || len(catalogPreview) >= catalogRecordLimit {
-		return errors.New("catalog record exceeds 1 MiB")
-	}
-	if _, err := b.checkCatalogDestination(); err != nil {
-		return err
-	}
-	if err := b.verifyCatalogSources(ctx, objects); err != nil {
-		return err
-	}
+	return b.startPrepared(ctx, objects)
+}
+
+func (b *kubernetesBackend) startPrepared(ctx context.Context, objects []kubeObject) error {
+	var err error
 	newResources := map[string]bool{}
 	if len(b.receipt.Resources) != 0 {
 		expected := map[string]resourceRecord{}
@@ -143,10 +122,10 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 	for _, object := range objects {
 		r := reference(object)
 		if r.Kind == "Namespace" && live[r.key()] == nil {
-			if err := b.writeObject(ctx, dir, object, false, true); err != nil {
+			if err := b.writeObject(ctx, object, false, true); err != nil {
 				return err
 			}
-			if err := b.writeObject(ctx, dir, object, false, false); err != nil {
+			if err := b.writeObject(ctx, object, false, false); err != nil {
 				return err
 			}
 			r.UID = text(object.metadata(), "uid")
@@ -189,7 +168,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			currentSpec, _ := current["spec"].(map[string]any)
 			spec["strategy"] = currentSpec["strategy"]
 		}
-		err := b.writeObject(ctx, dir, object, current != nil, true)
+		err := b.writeObject(ctx, object, current != nil, true)
 		if transition {
 			spec["strategy"] = desiredStrategy
 		}
@@ -221,7 +200,7 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 			object.metadata()["uid"] = text(current.metadata(), "uid")
 		}
 		if !(r.retained() && current != nil) {
-			if err := b.writeObject(ctx, dir, object, current != nil, false); err != nil {
+			if err := b.writeObject(ctx, object, current != nil, false); err != nil {
 				return err
 			}
 			if current == nil {
@@ -259,9 +238,6 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 		if err := b.saveResourceUID(r, text(current.metadata(), "uid")); err != nil {
 			return err
 		}
-	}
-	if err := b.publishCatalog(ctx, objects); err != nil {
-		return fmt.Errorf("desired state applied but catalog publication failed; retain receipt and retry: %w", err)
 	}
 	fmt.Fprintf(b.controller.Out, "Started %s (desired state applied; readiness not awaited)\n", b.receipt.Stack)
 	return nil
@@ -365,7 +341,7 @@ func (b *kubernetesBackend) transitionToRecreate(ctx context.Context, r resource
 	return result, nil
 }
 
-func (b *kubernetesBackend) writeObject(ctx context.Context, dir string, object kubeObject, existing, dry bool) error {
+func (b *kubernetesBackend) writeObject(ctx context.Context, object kubeObject, existing, dry bool) error {
 	// Replicas are managed with guarded JSON patches, not SSA. Otherwise a
 	// scale-to-zero update can conflict with the next apply, even when both
 	// operations use the same textual field-manager name.
@@ -375,16 +351,11 @@ func (b *kubernetesBackend) writeObject(ctx context.Context, dir string, object 
 		delete(spec, "replicas")
 		defer func() { spec["replicas"] = replicas }()
 	}
-	path := filepath.Join(dir, "object.json")
-	secret := reference(object).Kind == "Secret"
-	if secret {
-		path = "-"
-	}
 	// A non-default SSA manager avoids kubectl's implicit, unguarded migration
 	// writes. Existing ownership is transferred explicitly with UID/RV tests.
-	args := []string{"create", "--field-manager=labctl-create", "-o=json", "-f", path}
+	args := []string{"create", "--field-manager=labctl-create", "-o=json", "-f", "-"}
 	if existing {
-		args = []string{"apply", "--server-side", "--field-manager=labctl", "-o=json", "-f", path}
+		args = []string{"apply", "--server-side", "--field-manager=labctl", "-o=json", "-f", "-"}
 		if !dry {
 			if err := b.migrateApplyOwnership(ctx, object); err != nil {
 				return err
@@ -404,17 +375,16 @@ func (b *kubernetesBackend) writeObject(ctx context.Context, dir string, object 
 		return err
 	}
 	var out bytes.Buffer
+	secret := reference(object).Kind == "Secret"
+	diagnostics := b.controller.Err
 	if secret {
-		if err := b.kubectlWithInput(ctx, bytes.NewReader(data), &out, io.Discard, args...); err != nil {
+		diagnostics = io.Discard
+	}
+	if err := b.kubectlWithInput(ctx, bytes.NewReader(data), &out, diagnostics, args...); err != nil {
+		if secret {
 			return errors.New("could not write owned Secret")
 		}
-	} else {
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			return err
-		}
-		if err := b.kubectl(ctx, &out, args...); err != nil {
-			return err
-		}
+		return err
 	}
 	if !dry {
 		var applied kubeObject

@@ -124,6 +124,9 @@ class MosquittoLoggingTests(unittest.TestCase):
             (root / "config").mkdir()
             source = (ROOT / "docker/automation/mosquitto/config/mosquitto.conf").read_text()
             (root / "config/mosquitto.conf").write_text(source)
+            (root / "kubernetes-config").mkdir()
+            replacement = (ROOT / "docker/automation/mosquitto/kubernetes-config/mosquitto.conf").read_text()
+            (root / "kubernetes-config/mosquitto.conf").write_text(replacement)
             compose = {
                 "name": "synthetic-mosquitto",
                 "services": {
@@ -131,7 +134,9 @@ class MosquittoLoggingTests(unittest.TestCase):
                         "image": IMAGE,
                         "restart": "always",
                         "volumes": ["./config:/mosquitto/config"],
-                        "x-konverter": {"applicationLogging": {"console": {"adapter": "mosquitto", "target": "/mosquitto/config/mosquitto.conf"}}},
+                        "x-kubernetes": {
+                            "configFiles": [{"target": "/mosquitto/config/mosquitto.conf", "source": "kubernetes-config/mosquitto.conf"}]
+                        },
                     },
                 },
             }
@@ -141,7 +146,6 @@ class MosquittoLoggingTests(unittest.TestCase):
                     str(binary),
                     "--compose",
                     str(root / "mosquitto.yaml"),
-                    "--embedded-application-logging",
                     "--output",
                     str(root / "generated.yaml"),
                 ],
@@ -155,6 +159,6 @@ class MosquittoLoggingTests(unittest.TestCase):
             maps = [o for o in objects if o["kind"] == "ConfigMap"]
             self.assertEqual(len(maps), 1)
             generated = next(value for value in maps[0]["data"].values() if "log_dest stdout" in value)
-            self.assertEqual(generated, source.replace("log_dest file /mosquitto/log/mosquitto.log", "log_dest stdout"))
+            self.assertEqual(generated, replacement)
             self.assertEqual((root / "config/mosquitto.conf").read_text(), source)
             self.check_destination(console=True, generated_config=generated)

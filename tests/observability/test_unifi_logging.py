@@ -12,14 +12,10 @@ STACK = ROOT / "docker/infra/unifi-network-application"
 
 
 class UnifiLoggingTests(unittest.TestCase):
-    def test_selects_only_explicit_server_file(self):
+    def test_unready_relay_is_not_declared(self):
         compose = yaml.safe_load((STACK / "unifi-network-application.yaml").read_text())
-        service = compose["services"]["unifi-network-application"]["x-konverter"]["applicationLogging"]
-        self.assertTrue(service["relayRunAsRoot"])
-        self.assertEqual(
-            service["files"],
-            [{"name": "server", "mount": "/config/logs", "dedicated": True, "include": "server.log"}],
-        )
+        service = compose["services"]["unifi-network-application"]["x-kubernetes"]
+        self.assertNotIn("applicationLogging", service)
 
     def test_draft_does_not_change_existing_compose_mounts(self):
         compose = yaml.safe_load((STACK / "unifi-network-application.yaml").read_text())
