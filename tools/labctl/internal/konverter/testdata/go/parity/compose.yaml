@@ -1,0 +1,34 @@
+name: parity-demo
+services:
+  metrics:
+    image: busybox:1.37
+    command: ["sleep", "3600"]
+    restart: unless-stopped
+    user: "1000:1001"
+    privileged: true
+    pid: host
+    volumes:
+      - /srv/example:/data:ro,rslave
+      - data-store:/persistent
+      - ./config:/etc/app:ro
+    networks: [backend]
+    labels:
+      traefik.enable: true
+      traefik.http.routers.metrics.rule: Host(`metrics.${MYDOMAIN:?provide MYDOMAIN}`)
+      traefik.http.routers.metrics.middlewares: localaccess@file
+      traefik.http.services.metrics.loadbalancer.server.port: 8080
+  web:
+    image: nginx:stable
+    volumes:
+      - ./config/shared.yaml:/etc/shared.yaml:ro
+    ports: ["30081:80", "30444:443"]
+    networks: [backend, proxy]
+networks:
+  backend:
+    driver: bridge
+  proxy:
+    external: true
+volumes:
+  data-store:
+    driver: local
+    name: existing-parity-data

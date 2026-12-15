@@ -1,0 +1,4 @@
+version: 1
+stackProfile:
+  file: kubernetes.yaml
+  missing: ignore

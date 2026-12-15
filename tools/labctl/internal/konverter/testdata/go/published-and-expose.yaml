@@ -1,0 +1,10 @@
+name: synthetic-tarpit
+services:
+  worker:
+    image: example.invalid/synthetic-tarpit:1
+    ports:
+      - "32222:2222"
+      - "32222:2222/udp"
+    expose:
+      - "2112"
+      - "2112/udp"

@@ -1,0 +1,14 @@
+name: claims-test
+services:
+  app:
+    image: busybox:1.37
+    volumes: [data:/data, external:/external]
+  reader:
+    image: busybox:1.37
+    volumes: [data:/shared]
+volumes:
+  data:
+    name: application-data
+  external:
+    external: true
+  unused: {}

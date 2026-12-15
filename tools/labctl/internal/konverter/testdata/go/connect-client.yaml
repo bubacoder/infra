@@ -1,0 +1,10 @@
+name: connect-client
+services:
+  client:
+    image: busybox:1.37.0
+    command: [sleep, "3600"]
+    x-kubernetes:
+      connections:
+        postgresql:
+          service: connect-database/postgresql
+          ports: "5432/tcp, 5353/udp"

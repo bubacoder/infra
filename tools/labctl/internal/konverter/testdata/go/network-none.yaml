@@ -1,0 +1,12 @@
+name: synthetic-offline
+services:
+  prepare:
+    image: example.invalid/synthetic-init:1
+    command: [sh, -c, "echo synthetic preparation"]
+    network_mode: none
+  worker:
+    image: example.invalid/synthetic-offline:1
+    network_mode: none
+    depends_on:
+      prepare:
+        condition: service_completed_successfully

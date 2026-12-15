@@ -1,0 +1,9 @@
+name: synthetic-groups
+services:
+  worker:
+    image: busybox:1.37.0
+    user: '10001:10002'
+    group_add:
+      - '${SYNTHETIC_GID:?provide synthetic group ID}'
+      - '40002'
+    command: [sleep, '3600']

@@ -1,0 +1,17 @@
+name: synthetic-hosts
+services:
+  frontend:
+    image: example.invalid/synthetic-frontend:1
+    environment:
+      BACKEND_URL: http://backend.synthetic-models.svc:11434
+    extra_hosts:
+      - host.docker.internal:host-gateway
+      - synthetic-host.example.invalid=192.0.2.10
+    networks: [proxy]
+    x-kubernetes:
+      connections:
+        backend:
+          service: synthetic-models/backend
+          ports: 11434/tcp
+networks:
+  proxy: {}

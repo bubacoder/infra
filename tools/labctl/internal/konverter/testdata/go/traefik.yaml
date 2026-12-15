@@ -1,0 +1,17 @@
+# Single-backend routing in map and list label forms.
+name: traefik-example
+services:
+  chef:
+    image: nginx:stable
+    labels:
+      traefik.enable: true
+      traefik.http.routers.chef.middlewares: localaccess@file
+      traefik.http.services.chef.loadbalancer.server.port: 8000
+      homepage.name: Example
+  speed:
+    image: nginx:stable
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.speed.rule=Host(`speed.${MYDOMAIN:?provide MYDOMAIN}`)
+      - traefik.http.routers.speed.middlewares=publicaccess@file, compress
+      - traefik.http.services.speed.loadbalancer.server.port=3000

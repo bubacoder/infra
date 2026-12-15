@@ -1,0 +1,22 @@
+name: multi-backend
+services:
+  library:
+    image: nginx:stable
+    expose: [9090, 8081/udp]
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.desktop.loadbalancer.server.port: "8080"
+      traefik.http.services.catalog.loadbalancer.server.port: "8081"
+      traefik.http.services.catalog.loadbalancer.server.scheme: h2c
+      traefik.http.services.duplicate.loadbalancer.server.port: "8080"
+      traefik.http.services.duplicate.loadbalancer.server.scheme: http
+      traefik.http.services.unused.loadbalancer.server.port: "9999"
+      traefik.http.routers.desktop.service: desktop
+      traefik.http.routers.desktop.rule: Host(`desktop.example.invalid`)
+      traefik.http.routers.catalog.service: catalog
+      traefik.http.routers.catalog.rule: Host(`catalog.example.invalid`)
+      traefik.http.routers.duplicate.service: duplicate
+      traefik.http.routers.duplicate.rule: Host(`duplicate.example.invalid`)
+networks:
+  proxy: {}

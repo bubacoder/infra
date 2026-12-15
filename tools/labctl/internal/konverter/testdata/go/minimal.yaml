@@ -1,0 +1,6 @@
+name: minimal
+services:
+  worker:
+    image: busybox:1.37
+    restart: always
+    command: ["sleep", "3600"]

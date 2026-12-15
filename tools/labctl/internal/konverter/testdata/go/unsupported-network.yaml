@@ -1,0 +1,10 @@
+# Sanitized shape of the small web stacks in the external Compose repository.
+# Expected result: actionable unsupported-feature error; no partial output.
+services:
+  web:
+    image: nginx:stable
+    restart: unless-stopped
+    networks: [proxy]
+networks:
+  proxy:
+    external: true

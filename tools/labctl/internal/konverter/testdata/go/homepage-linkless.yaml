@@ -1,0 +1,10 @@
+name: catalog-test
+services:
+  worker:
+    image: example.invalid/worker:1
+    restart: always
+    labels:
+      homepage.group: Storage
+      homepage.name: MongoDB test
+      homepage.icon: mongodb.png
+      homepage.description: Synthetic linkless workload

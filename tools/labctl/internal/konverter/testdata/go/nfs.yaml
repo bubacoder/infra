@@ -1,0 +1,7 @@
+name: nfs-example
+services:
+  worker:
+    image: example.invalid/worker:1
+    command: "*.dat"
+    volumes:
+      - /srv/media/files:/data:ro

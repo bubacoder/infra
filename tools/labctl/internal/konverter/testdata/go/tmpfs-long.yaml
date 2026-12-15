@@ -1,0 +1,12 @@
+name: tmpfs-long
+services:
+  recorder:
+    image: busybox:1.37.0
+    volumes:
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+      - type: tmpfs
+        target: /scratch
+    tmpfs: [/short:size=4m]

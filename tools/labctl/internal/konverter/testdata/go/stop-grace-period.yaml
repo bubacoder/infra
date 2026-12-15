@@ -1,0 +1,13 @@
+name: synthetic-shutdown
+services:
+  worker:
+    image: busybox:1.37.0
+    command: [sleep, '3600']
+    stop_grace_period: '${SYNTHETIC_GRACE:-12s}'
+  immediate:
+    image: busybox:1.37.0
+    command: [sleep, '3600']
+    stop_grace_period: 0s
+  control:
+    image: busybox:1.37.0
+    command: [sleep, '3600']

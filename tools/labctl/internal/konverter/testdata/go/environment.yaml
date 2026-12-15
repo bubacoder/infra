@@ -1,0 +1,11 @@
+name: environment-example
+services:
+  application:
+    image: busybox:1.37.0
+    environment:
+      APP_MODE: ${APP_MODE:-testing}
+      EMPTY: ""
+      ENABLED: true
+      NUMBER: 42
+      LITERAL: '$$(APP_MODE)/$$HOME'
+      INHERITED:

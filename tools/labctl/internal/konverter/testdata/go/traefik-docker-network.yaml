@@ -1,0 +1,14 @@
+name: synthetic-editor
+services:
+  editor:
+    image: example.invalid/synthetic-editor:1
+    networks: [proxy]
+    expose: ["9090"]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.editor.rule: Host(`editor.example.invalid`)
+      traefik.http.routers.editor.middlewares: reviewed-auth@file
+      traefik.http.services.editor.loadbalancer.server.port: "8080"
+networks:
+  proxy: {}
