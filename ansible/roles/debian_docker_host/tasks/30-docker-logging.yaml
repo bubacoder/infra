@@ -1,0 +1,66 @@
+---
+- name: Check Docker supports daemon configuration validation
+  ansible.builtin.command:
+    argv: [/usr/bin/dockerd, --help]
+  register: debian_docker_host_daemon_help
+  changed_when: false
+  check_mode: false
+
+- name: Require Docker daemon configuration validation
+  ansible.builtin.assert:
+    that: "'--validate' in debian_docker_host_daemon_help.stdout"
+    fail_msg: Docker 23 or newer is required to validate daemon logging changes safely.
+
+- name: Ensure Docker configuration directory exists
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Inspect Docker daemon configuration
+  ansible.builtin.stat:
+    path: /etc/docker/daemon.json
+    follow: false
+  register: debian_docker_host_daemon_config_stat
+
+- name: Reject unsafe Docker daemon configuration paths
+  ansible.builtin.assert:
+    that:
+      - not debian_docker_host_daemon_config_stat.stat.exists or debian_docker_host_daemon_config_stat.stat.isreg
+      - not debian_docker_host_daemon_config_stat.stat.islnk | default(false)
+    fail_msg: Docker daemon configuration must be a regular file, not a symlink.
+
+- name: Read existing Docker daemon configuration
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: debian_docker_host_daemon_config_raw
+  when: debian_docker_host_daemon_config_stat.stat.exists
+  no_log: true
+
+- name: Parse Docker daemon configuration
+  ansible.builtin.set_fact:
+    debian_docker_host_daemon_config: "{{ (debian_docker_host_daemon_config_raw.content | b64decode | from_json) if debian_docker_host_daemon_config_stat.stat.exists else {} }}"
+  no_log: true
+
+- name: Check existing Docker logging configuration
+  ansible.builtin.assert:
+    that:
+      - debian_docker_host_daemon_config is mapping
+      - debian_docker_host_daemon_config.get('log-driver', 'json-file') == 'json-file'
+      - debian_docker_host_daemon_config.get('log-opts', {}) is mapping
+    fail_msg: Existing Docker logging settings require operator review before configuring json-file rotation.
+  no_log: true
+
+- name: Configure Docker json-file rotation
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: '0600'
+    backup: true
+    validate: /usr/bin/dockerd --validate --config-file %s
+  notify: Restart Docker
+  no_log: true

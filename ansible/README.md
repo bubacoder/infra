@@ -77,6 +77,25 @@ main configuration file are skipped; systemd drop-in overrides still require
 review. This host configuration is separate from Kubernetes ServiceLB DNS
 publication; loopback port-53 listeners alone do not establish a LAN-IP conflict.
 
+## Docker log rotation
+
+The `debian_docker_host` role configures Docker's `json-file` driver with
+`10m` per file and three files per container by default. Override
+`debian_docker_host_log_max_size` and `debian_docker_host_log_max_file` in
+inventory if needed. The role preserves unrelated daemon configuration and
+refuses an existing non-`json-file` driver rather than silently switching it.
+It validates the configuration before writing it and restarts Docker when the
+file changes. **That restart can interrupt running workloads**; review the target
+and schedule an approved maintenance window before applying the role.
+Docker 23 or newer is required for daemon configuration validation; the role
+fails without changing the daemon configuration on older engines. The
+Docker 20.10-pinned NAS opts out with
+`debian_docker_host_manage_log_rotation: false` and keeps its existing settings.
+
+Docker applies daemon logging defaults only to newly created containers; existing
+containers need an independently approved recreation. Confirm the new defaults
+before recreating SearXNG, which relies on host-wide rotation.
+
 ## Bootstrapping hosts with authentication
 
 1. Copy public SSH key, e.g.:

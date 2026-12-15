@@ -14,6 +14,7 @@ debian:
       debian_docker_host_docker_ce_cli_version: "5:20.10.24~3-0~debian-bullseye"
       debian_docker_host_containerd_io_version: "1.6.33-1"
       debian_docker_host_hold_docker_packages: true
+      debian_docker_host_manage_log_rotation: false
 
     proxmox:
       ansible_host: 192.168.1.50

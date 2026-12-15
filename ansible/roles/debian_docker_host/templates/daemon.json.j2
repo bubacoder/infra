@@ -1,0 +1,1 @@
+{{ debian_docker_host_daemon_config | combine({'log-driver': 'json-file', 'log-opts': {'max-size': debian_docker_host_log_max_size | string, 'max-file': debian_docker_host_log_max_file | string}}, recursive=true) | to_nice_json }}
