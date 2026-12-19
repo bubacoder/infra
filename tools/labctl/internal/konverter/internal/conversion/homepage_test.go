@@ -137,6 +137,25 @@ func TestHomepageRouteSelection(t *testing.T) {
 	}
 }
 
+func TestHomepageDiscoveryWithAlternativeHosts(t *testing.T) {
+	p := homepageProject(t)
+	rule := "Host(`www.web.example.invalid`) || Host(`web.example.invalid`)"
+	p.Services["web"].Labels["traefik.http.routers.web.rule"] = rule
+	result, err := ConvertWithOptions(p, Options{HomepageDiscovery: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, object := range result.Objects {
+		if route, ok := object.(*ingressRoute); ok {
+			if route.Spec.Routes[0].Match != rule || route.Annotations["gethomepage.dev/enabled"] != "true" {
+				t.Fatal("expected discovery on the unchanged route")
+			}
+			return
+		}
+	}
+	t.Fatal("expected IngressRoute")
+}
+
 func TestHomepageInvalidMetadata(t *testing.T) {
 	for name, mutate := range map[string]func(types.Labels){
 		"ambiguous":         func(l types.Labels) { l["traefik.http.routers.other.rule"] = l["traefik.http.routers.web.rule"] },
@@ -150,6 +169,7 @@ func TestHomepageInvalidMetadata(t *testing.T) {
 		"unknown":           func(l types.Labels) { l["homepage.arbitrary"] = "value" },
 		"selector-override": func(l types.Labels) { l["homepage.pod-selector"] = "" },
 		"negative-rule":     func(l types.Labels) { l["traefik.http.routers.web.rule"] = "!Host(`web.example.invalid`)" },
+		"path-constraint":   func(l types.Labels) { l["traefik.http.routers.web.rule"] += " || Host(`other.example.invalid`) && Path(`/private`)" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := homepageProject(t)

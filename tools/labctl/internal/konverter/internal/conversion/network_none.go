@@ -21,9 +21,17 @@ func validateNetworkNone(name string, service types.ServiceConfig, options Optio
 	if len(service.Networks) > 0 || len(service.Ports) > 0 || len(service.Expose) > 0 {
 		return invalid("network_mode none cannot declare network memberships, published ports or expose")
 	}
+	disabled, enableLabels := false, 0
 	for key, value := range service.Labels {
+		if strings.EqualFold(key, "traefik.enable") {
+			enableLabels++
+			disabled = strings.EqualFold(strings.TrimSpace(value), "false")
+		}
+	}
+	disabled = disabled && enableLabels == 1
+	for key := range service.Labels {
 		key = strings.ToLower(key)
-		if strings.HasPrefix(key, "konverter.connect.") || (strings.HasPrefix(key, "traefik.") && !(key == "traefik.enable" && strings.EqualFold(value, "false"))) {
+		if strings.HasPrefix(key, "konverter.connect.") || (strings.HasPrefix(key, "traefik.") && !disabled) {
 			return invalid("network_mode none cannot declare routing or connection grants")
 		}
 	}

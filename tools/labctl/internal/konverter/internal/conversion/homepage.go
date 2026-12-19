@@ -42,20 +42,24 @@ func homepageURL(value string) (*url.URL, error) {
 	return u, nil
 }
 
-// Discovery selects exactly one positive literal Host rule. Other Traefik
-// expressions need a reviewed future mapping rather than guessed semantics.
+// Discovery accepts positive literal Host rules joined by OR. Other expressions
+// may constrain when the link actually reaches the service.
 func homepageRouteHosts(rule string) ([]string, error) {
-	match := hostMatcher.FindStringSubmatch(strings.TrimSpace(rule))
-	if len(match) == 0 || strings.TrimSpace(rule) != match[0] {
-		return nil, fmt.Errorf("Homepage discovery currently requires literal Host(...) rules; complex route selection is unsupported")
-	}
 	var hosts []string
-	for _, argument := range strings.Split(match[1], ",") {
-		host, err := strconv.Unquote(strings.TrimSpace(argument))
-		if err != nil {
-			return nil, fmt.Errorf("invalid Homepage route hostname")
+	for _, clause := range strings.Split(rule, "||") {
+		clause = strings.TrimSpace(clause)
+		match := hostMatcher.FindStringSubmatch(clause)
+		if len(match) == 0 || clause != match[0] {
+			return nil, fmt.Errorf("Homepage discovery requires positive literal Host(...) rules, optionally joined by ||")
 		}
-		hosts = append(hosts, strings.ToLower(host))
+		for _, argument := range strings.Split(match[1], ",") {
+			host, err := strconv.Unquote(strings.TrimSpace(argument))
+			host = strings.ToLower(host)
+			if err != nil || len(validation.IsDNS1123Subdomain(host)) != 0 {
+				return nil, fmt.Errorf("invalid Homepage route hostname")
+			}
+			hosts = append(hosts, host)
+		}
 	}
 	return hosts, nil
 }

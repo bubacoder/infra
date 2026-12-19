@@ -143,11 +143,22 @@ func buildServicePod(name string, service types.ServiceConfig, pullPolicy corev1
 		diagnostics = append(diagnostics, diagnostic.Diagnostic{Code: "plaintext-environment", Path: path + ".environment", Message: "inline environment values are stored in plaintext in generated manifests; no Secrets are generated; protect output files"})
 	}
 	env = appendSecretEnvironment(env, options.SecretEnvironment[name])
-	probe, err := readinessProbe(name, service.HealthCheck)
+	command := options.WorkloadOverrides[name].ReadinessCommand
+	health := service.HealthCheck
+	inherited := len(command) > 0 && health != nil && !health.Disable && len(health.Test) == 0 &&
+		health.Interval == nil && health.Timeout == nil && health.StartPeriod == nil && health.StartInterval == nil && health.Retries == nil
+	if inherited {
+		health = nil
+		diagnostics = append(diagnostics, diagnostic.Diagnostic{
+			Code: "explicit-omission", Path: path + ".healthcheck",
+			Message: "image-inherited healthcheck and its timing are not inspected or preserved; the explicit Kubernetes readiness command is used instead",
+		})
+	}
+	probe, err := readinessProbe(name, health)
 	if err != nil {
 		return corev1.PodSpec{}, nil, err
 	}
-	if command := options.WorkloadOverrides[name].ReadinessCommand; len(command) > 0 {
+	if len(command) > 0 {
 		if probe != nil {
 			return corev1.PodSpec{}, nil, fmt.Errorf("explicit readiness command cannot replace a Compose healthcheck")
 		}

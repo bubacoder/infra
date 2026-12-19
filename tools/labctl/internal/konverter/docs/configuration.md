@@ -231,7 +231,10 @@ Connection omissions must name unique, otherwise valid connection IDs.
 Middleware replacement requires an existing router label. No replacement
 network grant, endpoint, data migration or security policy is inferred.
 
-A readiness command cannot replace a generated Compose probe. It controls
+A readiness command cannot replace a generated Compose probe. It can replace an
+otherwise unspecified image-inherited healthcheck (`disable: false` without
+other healthcheck settings); the image and inherited timing are not inspected.
+It controls
 traffic, not restarts, with 10s period, 5s timeout and three failures.
 At most 16 nonempty bounded arguments are supported.
 
@@ -265,6 +268,8 @@ Konverter translates explicit numeric UID/GID, boolean privilege, host PID,
 uppercase capabilities and supported mount propagation. Bidirectional propagation
 requires explicit privilege. Pods disable service-link environment injection
 and default API-token mounting; see [API access](#api-access) for opt-in.
+Privilege may also be a single Compose variable expression that resolves exactly
+to `true` or `false`; quoted literal booleans and other resolved values fail.
 
 Numeric `group_add` uses Pod supplemental groups with Strict policy. It requires
 Kubernetes 1.33+ and capable nodes and runtimes. Konverter infers neither an

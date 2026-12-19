@@ -215,6 +215,21 @@ func LoadBundle(ctx context.Context, input Options) (*projectinput.Bundle, error
 		}
 		metadata.Environment[name] = env
 		env["COMPOSE_PROJECT_NAME"] = environment["COMPOSE_PROJECT_NAME"]
+		var interpolatedPrivileged *bool
+		if original, ok := services[name].(map[string]any); ok {
+			if expression, ok := original["privileged"].(string); ok {
+				result, err := interpolate(map[string]any{"value": expression}, env)
+				if err != nil {
+					return nil, err
+				}
+				value, ok := result["value"].(string)
+				if !ok || (value != "true" && value != "false") {
+					return nil, fmt.Errorf("service %s: interpolated privileged must resolve to true or false", name)
+				}
+				resolved := value == "true"
+				interpolatedPrivileged = &resolved
+			}
+		}
 		model, err := interpolate(map[string]any{"services": map[string]any{name: services[name]}}, env)
 		if err != nil {
 			return nil, err
@@ -249,6 +264,9 @@ func LoadBundle(ctx context.Context, input Options) (*projectinput.Bundle, error
 		}
 		if err := checkLongTmpfs(service, name, false); err != nil {
 			return nil, err
+		}
+		if interpolatedPrivileged != nil {
+			service["privileged"] = *interpolatedPrivileged
 		}
 		if v, ok := service["privileged"].(bool); ok {
 			metadata.Privileged[name] = v

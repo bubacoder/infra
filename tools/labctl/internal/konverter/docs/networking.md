@@ -119,7 +119,8 @@ for that workload. Explicit denies cannot be reopened by additive allows.
 Pod interfaces and loopback remain: this is not Docker's loopback-only namespace
 or a sandbox. Node exceptions, privilege and propagation timing still matter.
 All attached initializers must agree. Membership, publication, expose, routing
-and connection grants conflict; no DNS exception is inferred.
+and connection grants conflict; no DNS exception is inferred. Existing Traefik
+labels may remain only when a single `traefik.enable=false` disables routing.
 
 ## Traefik HTTP subset
 
@@ -139,6 +140,8 @@ Middleware order is preserved. References must be existing same-namespace CRDs
 or `name@file`; definitions, auth endpoints, plugins, certificates and resolvers
 belong to bootstrap, never inferred or weakened. `traefik.docker.network` is a
 diagnosed omission, not a Kubernetes interface selector or access grant.
+The Docker-only `com.centurylinklabs.watchtower.enable` label is also omitted
+with a diagnostic; it does not configure Kubernetes image updates.
 
 Explicit backend `loadbalancer.serversTransport` accepts an existing bare
 same-namespace CRD name or `name@file`. It does not infer HTTPS, CA trust,

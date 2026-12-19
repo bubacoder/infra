@@ -9,6 +9,7 @@ import (
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/compose"
 	"github.com/compose-spec/compose-go/v2/types"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -106,6 +107,27 @@ func TestNetworkNoneConflictingSettings(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "network_mode") {
 				t.Fatalf("conflicting declaration accepted: %v", err)
 			}
+		}
+	}
+}
+
+func TestNetworkNoneAllowsExplicitlyDisabledTraefikLabels(t *testing.T) {
+	service := types.ServiceConfig{ContainerSpec: types.ContainerSpec{Image: "example.invalid/synthetic:1", NetworkMode: "none"}}
+	service.Labels = types.Labels{
+		"traefik.enable":                                        "false",
+		"traefik.http.routers.worker.rule":                      "Host(`worker.example.invalid`)",
+		"traefik.http.services.worker.loadbalancer.server.port": "8080",
+	}
+	result, err := ConvertWithOptions(projectWith(service), Options{NetworkPolicy: "cilium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range result.Objects {
+		if _, ok := obj.(*corev1.Service); ok {
+			t.Fatal("disabled route produced a Service")
+		}
+		if object, ok := obj.(*unstructured.Unstructured); ok && object.GetKind() != "CiliumNetworkPolicy" {
+			t.Fatalf("disabled route produced %s", object.GetKind())
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/diagnostic"
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
 )
+
+var interpolatedPrivilege = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*((:-|:\?|-|\?)[^$}]*)?\}$`)
 
 // This is a capability gate, not a replacement Compose parser. compose-go still
 // performs schema validation, interpolation, command parsing and normalization.
@@ -85,7 +88,10 @@ func checkInput(content []byte, allowPodNetworking bool) error {
 			case "image", "container_name", "hostname", "command", "entrypoint", "restart", "stop_grace_period", "labels", "ports", "user", "group_add", "pid", "volumes", "environment", "healthcheck", "shm_size", "cap_add", "cap_drop", "secrets", "depends_on", "logging", "expose", "devices":
 			case "privileged":
 				if _, ok := service[key].(bool); !ok {
-					return fmt.Errorf("service %s: privileged must be a YAML boolean, never a quoted string", name)
+					value, ok := service[key].(string)
+					if !ok || !interpolatedPrivilege.MatchString(value) {
+						return fmt.Errorf("service %s: privileged must be a YAML boolean or a single interpolated boolean, never a quoted literal", name)
+					}
 				}
 			case "security_opt":
 				if err := checkSecurityOptions(service[key], name, true); err != nil {

@@ -26,7 +26,8 @@ templates, control characters, unknown/duplicate case-folded fields and
 out-of-range weights fail. Metadata is bounded plaintext, not secret-scanned.
 Treat label authors as trusted configuration authors.
 
-The href hostname must match one complete positive literal Host expression.
+The href hostname must match exactly one route. Its rule may be a positive
+literal `Host(...)` expression or several such expressions joined by `||`.
 Multiple Host arguments are supported; compound/regex/negated rules,
 no match or ambiguous matching routers fail rather than guess route semantics.
 Services without labels remain unchanged.

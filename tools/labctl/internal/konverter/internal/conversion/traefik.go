@@ -62,6 +62,10 @@ func traefikRoutes(service string, labels types.Labels, domain string, allowUnsu
 			diagnostics = append(diagnostics, diagnostic.Diagnostic{Code: "untranslated-metadata", Path: path + "." + original, Message: "Docker-provider backend network selector omitted: Kubernetes IngressRoutes reference generated Services; Compose network membership is handled separately; controller access still requires explicit ingress trust or existing policies; no network attachment, DNS rewrite or access grant is inferred"})
 			continue
 		}
+		if key == "com.centurylinklabs.watchtower.enable" {
+			diagnostics = append(diagnostics, diagnostic.Diagnostic{Code: "untranslated-metadata", Path: path + "." + original, Message: "Docker Watchtower update selection omitted; no Kubernetes image update policy is inferred"})
+			continue
+		}
 		if key == "traefik.enable" {
 			continue
 		}
