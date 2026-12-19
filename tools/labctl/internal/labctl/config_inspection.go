@@ -73,9 +73,13 @@ func inspectionEntries(filename, backend, selected string, target KubernetesOpti
 						secrets[key] = ref
 					}
 				}
+				options := resolveKubernetesSettings(filepath.Dir(filename), config.Defaults, service.Settings, target)
+				if err := expandKubernetesEnvironment(&options, config.Defaults, service.Settings); err != nil {
+					return nil, err
+				}
 				entries = append(entries, inspectionEntry{
 					stack: stack, state: configuredState(service.State), secrets: secrets,
-					kubernetes: resolveKubernetesSettings(filepath.Dir(filename), config.Defaults, service.Settings, target),
+					kubernetes: options,
 				})
 			}
 		}

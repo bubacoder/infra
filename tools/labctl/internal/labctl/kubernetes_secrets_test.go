@@ -972,3 +972,34 @@ services:
 		t.Fatalf("unexpected Secret references: %v", refs)
 	}
 }
+
+func TestCompositeEnvironmentReplacedByWholeSecret(t *testing.T) {
+	c, f, o := kubeFixture(t)
+	compose := filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml")
+	writeFile(t, compose, `name: demo
+services:
+  app:
+    image: example.invalid/demo:1
+    environment:
+      DATABASE_URL: "postgres://${USER:?must-not-interpolate}:${PASSWORD:?must-not-interpolate}@db/test"
+`)
+	path := filepath.Join(t.TempDir(), "private")
+	if err := os.WriteFile(path, []byte("synthetic-database-url"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings := kubernetesSettings{Secrets: map[string]secretFileReference{
+		"DATABASE_URL": {File: path},
+	}}
+	o = resolveKubernetesSettings(c.Root, kubernetesSettings{}, settings, o)
+	if err := resolveComposeSecrets(compose, c.Root, nil, settings.Secrets, &o); err != nil {
+		t.Fatal(err)
+	}
+	c.convert = nil
+	if err := c.KubernetesService(context.Background(), f, "up", "tools/demo", o); err != nil {
+		t.Fatal(err)
+	}
+	refs := workloadSecretRefs(f.objects["apps/v1/Deployment/demo/app"])
+	if len(refs) != 1 || refs[0] != [2]string{"app-credentials", "DATABASE_URL"} {
+		t.Fatalf("unexpected Secret references: %v", refs)
+	}
+}

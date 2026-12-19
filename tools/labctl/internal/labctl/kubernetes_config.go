@@ -239,6 +239,36 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 	return target
 }
 
+// Expand only declared non-secret manifest values after per-stack overrides.
+func expandKubernetesEnvironment(options *KubernetesOptions, defaults, stack kubernetesSettings) error {
+	values := map[string]string{}
+	for _, source := range []map[string]string{defaults.Environment, stack.Environment} {
+		for key, value := range source {
+			values[key] = value
+		}
+	}
+	secrets := map[string]secretFileReference{}
+	for _, source := range []map[string]secretFileReference{defaults.Secrets, stack.Secrets, defaults.HelperSecrets, stack.HelperSecrets} {
+		for key, ref := range source {
+			secrets[key] = ref
+		}
+	}
+	expanded, err := expandManifestEnvironment(values, secrets, "Kubernetes", true)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(expanded))
+	for key := range expanded {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	options.Environment = nil
+	for _, key := range keys {
+		options.Environment = append(options.Environment, key+"="+expanded[key])
+	}
+	return nil
+}
+
 // Match raw Compose environment references before interpolation so secret
 // values are never needed to discover their intended consumers.
 func resolveComposeSecrets(path, dir string, defaults, stack map[string]secretFileReference, target *KubernetesOptions) error {
@@ -474,6 +504,9 @@ func (c *Controller) loadKubernetesConfigSelection(filename, mode string, target
 			}
 			options := resolveKubernetesSettings(filepath.Dir(filename), config.Defaults, service.Settings, target)
 			if operation == "up" {
+				if err := expandKubernetesEnvironment(&options, config.Defaults, service.Settings); err != nil {
+					return nil, fmt.Errorf("%s: %w", stack, err)
+				}
 				if err := expandKubernetesInputPaths(&options); err != nil {
 					return nil, err
 				}

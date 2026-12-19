@@ -83,12 +83,11 @@ cannot be declared in both sections of the same scope. Use quoted strings for
 environment values. Do not place credentials under `environment`; variable
 names are not automatically classified as secrets.
 
-For Compose, `${OTHER}` in an environment value can refer to another declared
+For Compose and Kubernetes, `${OTHER}` in an environment value can refer to another declared
 non-secret manifest variable after defaults and stack settings are merged.
 Missing references, cycles, secret references and expressions such as
 `${OTHER:-default}` are rejected. Shell variables and legacy dotenv files are
-not sources for these references. Kubernetes environment values are explicit
-converter inputs and do not use this manifest expansion.
+not sources for these references. Kubernetes helper secrets are also excluded.
 
 Labctl does not load legacy dotenv files and disables Compose's implicit
 project `.env` interpolation. Explicit Compose `env_file` directives and

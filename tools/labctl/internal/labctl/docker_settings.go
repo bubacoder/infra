@@ -232,6 +232,10 @@ func resolveSelectedDockerVariables(filename string, defaults, selected dockerSe
 // settings have merged. Secret values, inherited shell variables and legacy
 // dotenv inputs are deliberately not sources for expansion.
 func expandDockerEnvironment(values map[string]string, secrets map[string]secretFileReference) (map[string]string, error) {
+	return expandManifestEnvironment(values, secrets, "Docker", false)
+}
+
+func expandManifestEnvironment(values map[string]string, secrets map[string]secretFileReference, backend string, secretFirst bool) (map[string]string, error) {
 	resolved := make(map[string]string, len(values))
 	visiting := map[string]bool{}
 	var expand func(string) (string, error)
@@ -240,14 +244,14 @@ func expandDockerEnvironment(values map[string]string, secrets map[string]secret
 			return value, nil
 		}
 		if visiting[key] {
-			return "", fmt.Errorf("circular Docker environment reference involving %s", key)
+			return "", fmt.Errorf("circular %s environment reference involving %s", backend, key)
 		}
 		raw, exists := values[key]
 		if !exists {
 			if _, secret := secrets[key]; secret {
-				return "", fmt.Errorf("Docker environment must not reference secret %s", key)
+				return "", fmt.Errorf("%s environment must not reference secret %s", backend, key)
 			}
-			return "", fmt.Errorf("Docker environment reference %s is not declared", key)
+			return "", fmt.Errorf("%s environment reference %s is not declared", backend, key)
 		}
 		visiting[key] = true
 		var result strings.Builder
@@ -261,7 +265,10 @@ func expandDockerEnvironment(values map[string]string, secrets map[string]secret
 			raw = raw[start+2:]
 			end := strings.IndexByte(raw, '}')
 			if end < 0 || !interpolationKey.MatchString(raw[:end]) {
-				return "", fmt.Errorf("invalid Docker environment reference in %s; use ${NAME}", key)
+				return "", fmt.Errorf("invalid %s environment reference in %s; use ${NAME}", backend, key)
+			}
+			if _, secret := secrets[raw[:end]]; secret && secretFirst {
+				return "", fmt.Errorf("%s environment must not reference secret %s", backend, raw[:end])
 			}
 			dependency, err := expand(raw[:end])
 			if err != nil {
@@ -270,11 +277,11 @@ func expandDockerEnvironment(values map[string]string, secrets map[string]secret
 			result.WriteString(dependency)
 			raw = raw[end+1:]
 			if result.Len() > maxSecretFileBytes {
-				return "", fmt.Errorf("expanded Docker environment value %s is too large", key)
+				return "", fmt.Errorf("expanded %s environment value %s is too large", backend, key)
 			}
 		}
 		if result.Len() > maxSecretFileBytes {
-			return "", fmt.Errorf("expanded Docker environment value %s is too large", key)
+			return "", fmt.Errorf("expanded %s environment value %s is too large", backend, key)
 		}
 		delete(visiting, key)
 		resolved[key] = result.String()

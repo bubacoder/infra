@@ -143,6 +143,60 @@ func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestKubernetesProfileEnvironmentReferences(t *testing.T) {
+	c, _, target, config := batchFixture(t)
+	writeFile(t, config, `version: 1
+defaults:
+  environment:
+    ROOT: /default
+    MEDIA: ${ROOT}/media
+    BOOKS: ${MEDIA}/books
+services:
+  - tools/first:
+      environment:
+        ROOT: /override
+`)
+	entries, err := c.loadKubernetesConfigSelection(config, "", target, "tools/first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(entries[0].options.Environment, "BOOKS=/override/media/books") {
+		t.Fatalf("nested environment not expanded: %v", entries[0].options.Environment)
+	}
+	inspected, err := inspectionEntries(config, "kubernetes", "tools/first", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(inspected[0].kubernetes.Environment, "BOOKS=/override/media/books") {
+		t.Fatalf("inspection did not use expanded environment: %v", inspected[0].kubernetes.Environment)
+	}
+}
+
+func TestKubernetesProfileEnvironmentRejectsUnsafeReferences(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		secrets map[string]secretFileReference
+		helper  map[string]secretFileReference
+	}{
+		{"missing", map[string]string{"PATH": "${MISSING}"}, nil, nil},
+		{"cycle", map[string]string{"A": "${B}", "B": "${A}"}, nil, nil},
+		{"secret", map[string]string{"PATH": "${TOKEN}"}, map[string]secretFileReference{"TOKEN": {File: "unused"}}, nil},
+		{"shadowed secret", map[string]string{"TOKEN": "public", "PATH": "${TOKEN}"}, map[string]secretFileReference{"TOKEN": {File: "unused"}}, nil},
+		{"helper secret", map[string]string{"PATH": "${TOKEN}"}, nil, map[string]secretFileReference{"TOKEN": {File: "unused"}}},
+		{"default expression", map[string]string{"PATH": "${ROOT:-/tmp}"}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := kubernetesSettings{Environment: tt.env, Secrets: tt.secrets, HelperSecrets: tt.helper}
+			var options KubernetesOptions
+			if err := expandKubernetesEnvironment(&options, settings, kubernetesSettings{}); err == nil {
+				t.Fatal("expected invalid environment reference to fail")
+			}
+		})
+	}
+}
+
 func TestSecretReferencesPreflightBeforeBatch(t *testing.T) {
 	c, commands, o, config := batchFixture(t)
 	writeFile(t, filepath.Join(c.DockerStacks, "tools", "second", "second.yaml"), "services:\n  worker:\n    environment: {token: '${OTHER}'}\n")
