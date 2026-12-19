@@ -1,0 +1,21 @@
+---
+- name: Install an explicitly selected K3s server on an existing host
+  hosts: k3s_existing_hosts
+  gather_facts: true
+  pre_tasks:
+    - name: Require explicit existing-host and ingress review
+      ansible.builtin.assert:
+        that:
+          - k3s_existing_host_acknowledged | default(false) | bool
+          - k3s_swap_enabled | default(false) | bool
+        fail_msg: Review the target and ingress requirements, then explicitly enable the existing-host swap profile.
+    - name: Refuse default ingress on occupied HTTP and HTTPS ports
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        state: stopped
+        timeout: 1
+      loop: [80, 443]
+      become: true
+  roles:
+    - k3s

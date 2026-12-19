@@ -90,6 +90,73 @@ the pinned chart and migration/removal guards belong to the Cilium role guide.
 
 ## Access and lifecycle
 
+### Opt-in swap on an existing host
+
+The role also supports an **isolated, explicitly selected** `LimitedSwap` profile
+for an existing host. It does not configure swap itself or change the default
+AWS/Proxmox bootstrap profile. The profile requires cgroup v2 with swap
+accounting, active swap with at least 10% free at preflight, and an explicitly
+pinned K3s release containing Kubernetes 1.34 or newer. It refuses existing
+unmanaged K3s servers, partial server state, other kubelet drop-ins and K3s
+configuration files. API-access and Cilium bootstrap configuration are not
+supported with this isolated profile. Inspect failures; do not delete existing
+state to pass the guard.
+
+The dedicated `ansible/playbooks/k3s-existing-host.yaml` targets only the
+`k3s_existing_hosts` inventory group. For example, an operator can privately
+configure an inventory with:
+
+```yaml
+all:
+  children:
+    k3s_existing_hosts:
+      hosts:
+        workstation:
+          ansible_connection: local
+          k3s_existing_host_acknowledged: true
+          k3s_swap_enabled: true
+          k3s_swap_version: "v1.34.1+k3s1" # Example only: select a supported, reviewed release.
+          k3s_swap_system_reserved_memory: 8Gi
+          k3s_swap_kube_reserved_memory: 1Gi
+```
+
+These are illustrative values, not a recommended release or guaranteed
+reservations. Review the selected release and memory needs first. This playbook
+still installs the **default packaged Traefik and ServiceLB**. It refuses to
+proceed if local TCP 80 or 443 is listening, but this is not a complete check for
+NAT, other addresses, network rules or future port use. In particular, it is
+**not suitable for colony while Docker Traefik owns those ports**. A separate
+coexistence/ingress design and implementation is required first. Never stop
+Docker or Traefik merely to pass this check.
+
+The drop-in `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-infra-swap.conf`
+sets `failSwapOn: false`, `memorySwap.swapBehavior: LimitedSwap`, and the two
+memory reservations before the first K3s start. No eviction thresholds, cgroup
+enforcement, sysctls, swapfile configuration or Docker settings are changed.
+An ownership receipt at `/var/lib/rancher/k3s/agent/etc/infra-swap-receipt`
+binds repeat runs to the selected release and reservations; preserve it for
+recovery.
+Reservations reduce scheduler allocatable capacity; they do not prevent Docker or
+desktop processes consuming RAM. Kubelet eviction defaults remain in effect.
+The role verifies the effective kubelet configuration and refuses to change an
+existing drop-in or restart an existing server to apply new values. Review swap
+encryption and the potential exposure of sensitive memory separately.
+
+Before any authorized live run, establish a baseline for memory/swap pressure,
+disk I/O, desktop responsiveness and critical Docker services. Near-full swap
+is a reason to investigate, not to run `swapoff` or bypass the preflight. After
+installation, verify Node Allocatable and effective kubelet settings, then test a
+small representative Burstable workload and its cgroup swap limit. Monitor
+swap-in/out rates, memory and I/O pressure, evictions and existing service
+latency. Stop the trial if the host degrades. Changes to the profile, recovery,
+and any restart or uninstall require a separately reviewed procedure; K3s
+cleanup can affect shared networking or cluster data.
+
+Swap does not add schedulable RAM. Workload requests should reflect realistic
+resource needs; do not lower requests simply to increase swap allowances. See
+the upstream [swap guidance](https://kubernetes.io/docs/concepts/cluster-administration/swap-memory-management/)
+and [K3s kubelet configuration](https://docs.k3s.io/installation/configuration#kubelet-configuration-files).
+
 Ubuntu 26.04 runtime AppArmor integration is available through the separate,
 explicitly approved [`k3s_apparmor` role](../k3s_apparmor/README.md). It is not
 enabled by this installer and does not automatically upgrade K3s or rewrite

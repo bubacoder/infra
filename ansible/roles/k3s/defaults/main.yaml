@@ -1,0 +1,5 @@
+---
+k3s_swap_enabled: false
+k3s_swap_version: ""
+k3s_swap_system_reserved_memory: 8Gi
+k3s_swap_kube_reserved_memory: 1Gi

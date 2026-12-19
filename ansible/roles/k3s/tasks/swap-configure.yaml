@@ -1,0 +1,40 @@
+---
+- name: Inspect installed K3s version before starting the server
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, --version]
+  register: k3s_swap_installed_version
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Require the explicitly selected installed K3s release
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_installed_version.stdout_lines[0].split()[2] == k3s_swap_version
+    fail_msg: Installed K3s does not match the pinned swap profile; no service start or upgrade was attempted.
+  when: not ansible_check_mode
+
+- name: Create the kubelet drop-in directory
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Stage the swap drop-in before the first K3s start
+  ansible.builtin.template:
+    src: 90-infra-swap.conf.j2
+    dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-infra-swap.conf
+    owner: root
+    group: root
+    mode: '0600'
+  when: not k3s_service.stat.exists
+
+- name: Record ownership of the staged swap configuration
+  ansible.builtin.template:
+    src: infra-swap-receipt.j2
+    dest: /var/lib/rancher/k3s/agent/etc/infra-swap-receipt
+    owner: root
+    group: root
+    mode: '0600'
+  when: not k3s_service.stat.exists

@@ -15,6 +15,10 @@
         path: /etc/systemd/system/k3s.service
       register: k3s_service
 
+    - name: Validate the opt-in shared-host swap configuration
+      ansible.builtin.include_tasks: swap-preflight.yaml
+      when: k3s_swap_enabled | default(false) | bool
+
     - name: Install K3s only on the first run (no implicit upgrades)
       when: not k3s_service.stat.exists
       block:
@@ -45,9 +49,12 @@
           ansible.builtin.command:
             argv: [/bin/sh, /var/cache/k3s/install.sh, server]
             creates: /etc/systemd/system/k3s.service
-          environment:
-            INSTALL_K3S_SKIP_START: 'true'
+          environment: "{{ {'INSTALL_K3S_SKIP_START': 'true'} | combine({'INSTALL_K3S_VERSION': k3s_swap_version} if k3s_swap_enabled | default(false) | bool else {}) }}"
           no_log: true
+
+    - name: Stage and validate the opt-in kubelet swap configuration
+      ansible.builtin.include_tasks: swap-configure.yaml
+      when: k3s_swap_enabled | default(false) | bool
 
     - name: Configure the selected API hostname before K3s starts
       ansible.builtin.include_tasks: access.yaml
@@ -72,3 +79,9 @@
 - name: Verify the default K3s server
   ansible.builtin.import_tasks: verify.yaml
   when: not ansible_check_mode
+
+- name: Verify effective kubelet swap settings
+  ansible.builtin.import_tasks: swap-verify.yaml
+  when:
+    - k3s_swap_enabled | default(false) | bool
+    - not ansible_check_mode
