@@ -12,9 +12,9 @@
       ansible.builtin.assert:
         that:
           - >-
-            ((k3s_traefik_live_public.stdout | from_json).data == (lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-configmap.yaml') | from_yaml).data)
+            ((k3s_traefik_live_public.stdout | from_json).data == (k3s_traefik_documents['k3s-traefik-configmap.yaml'] | from_yaml).data)
             if k3s_traefik_verify_kind == 'configmap' else
-            ((k3s_traefik_live_public.stdout | from_json).spec.valuesContent == (lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-helmchartconfig.yaml') | from_yaml).spec.valuesContent)
+            ((k3s_traefik_live_public.stdout | from_json).spec.valuesContent == (k3s_traefik_documents['k3s-traefik-helmchartconfig.yaml'] | from_yaml).spec.valuesContent)
       no_log: true
   rescue:
     - name: Explain configuration drift without disclosing operator edits

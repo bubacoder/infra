@@ -6,7 +6,8 @@
       ansible.builtin.assert:
         that:
           - k3s_traefik.enabled | default(false)
-          - bootstrap.target in ['aws', 'proxmox']
+          - bootstrap.target in ['aws', 'proxmox', 'existing-host']
+          - bootstrap.target != 'existing-host' or k3s_existing_compiled is defined
         fail_msg: Select the documented k3s_traefik bootstrap profile explicitly.
     - name: Require a nonempty credential before staging or applying resources
       ansible.builtin.assert:
@@ -14,6 +15,14 @@
           - k3s_traefik_token is string
           - k3s_traefik_token is match('^[A-Za-z0-9_-]+$')
           - not k3s_traefik_token.startswith('REPLACE')
+      no_log: true
+    - name: Select compiled public resources without re-rendering templates
+      ansible.builtin.set_fact:
+        k3s_traefik_documents: >-
+          {{ k3s_existing_compiled.manifests if bootstrap.target == 'existing-host' else
+             {'k3s-traefik-configmap.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-configmap.yaml'),
+              'k3s-traefik-pvc.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-pvc.yaml'),
+              'k3s-traefik-helmchartconfig.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-helmchartconfig.yaml')} }}
       no_log: true
     - name: Configure managed platform resources
       ansible.builtin.include_tasks: configure.yaml

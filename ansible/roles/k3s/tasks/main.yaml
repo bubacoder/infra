@@ -19,6 +19,10 @@
       ansible.builtin.include_tasks: swap-preflight.yaml
       when: k3s_swap_enabled | default(false) | bool
 
+    - name: Validate the opt-in shared-host ingress configuration
+      ansible.builtin.include_tasks: unified-ingress-preflight.yaml
+      when: k3s_ingress_ports_enabled | default(false) | bool
+
     - name: Install K3s only on the first run (no implicit upgrades)
       when: not k3s_service.stat.exists
       block:
@@ -56,6 +60,10 @@
       ansible.builtin.include_tasks: swap-configure.yaml
       when: k3s_swap_enabled | default(false) | bool
 
+    - name: Stage the opt-in Traefik port configuration
+      ansible.builtin.include_tasks: unified-ingress-stage.yaml
+      when: k3s_ingress_ports_enabled | default(false) | bool
+
     - name: Configure the selected API hostname before K3s starts
       ansible.builtin.include_tasks: access.yaml
       when: k3s_access.enabled | default(false)
@@ -66,6 +74,23 @@
         enabled: true
         state: started
         daemon_reload: true
+
+    - name: Enable packaged Traefik only after its port configuration exists
+      ansible.builtin.include_tasks: unified-ingress-first-start.yaml
+      when:
+        - k3s_ingress_ports_enabled | default(false) | bool
+        - not k3s_service.stat.exists
+        - not ansible_check_mode
+
+    - name: Update the owned unified Traefik configuration on an existing server
+      ansible.builtin.include_role:
+        name: k3s_traefik
+      vars:
+        k3s_traefik_initial_skip: false
+      when:
+        - k3s_ingress_ports_enabled | default(false) | bool
+        - k3s_service.stat.exists
+        - not ansible_check_mode
 
     - name: Restart an existing K3s server only when its API hostname changed
       ansible.builtin.systemd_service:
@@ -84,4 +109,10 @@
   ansible.builtin.import_tasks: swap-verify.yaml
   when:
     - k3s_swap_enabled | default(false) | bool
+    - not ansible_check_mode
+
+- name: Verify the Traefik Service and ServiceLB ports
+  ansible.builtin.import_tasks: ingress-verify.yaml
+  when:
+    - k3s_ingress_ports_enabled | default(false) | bool
     - not ansible_check_mode

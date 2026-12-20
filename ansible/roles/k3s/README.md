@@ -90,7 +90,7 @@ the pinned chart and migration/removal guards belong to the Cilium role guide.
 
 ## Access and lifecycle
 
-### Opt-in swap on an existing host
+### Existing host: swap, ingress and ACME
 
 The role also supports an **isolated, explicitly selected** `LimitedSwap` profile
 for an existing host. It does not configure swap itself or change the default
@@ -115,19 +115,101 @@ all:
           ansible_connection: local
           k3s_existing_host_acknowledged: true
           k3s_swap_enabled: true
-          k3s_swap_version: "v1.34.1+k3s1" # Example only: select a supported, reviewed release.
+          k3s_swap_version: "v1.36.5+k3s1"
           k3s_swap_system_reserved_memory: 8Gi
           k3s_swap_kube_reserved_memory: 1Gi
+          k3s_ingress_ports_enabled: true
+          k3s_ingress_http_port: 18080
+          k3s_ingress_https_port: 18443
+          k3s_existing_acme_email: admin@example.com
+          k3s_existing_traefik_token_file: /home/operator/.secrets/cloudflare-token
+          k3s_traefik:
+            enabled: true
+            domain: apps.example.com
+            admin_cidr: 192.0.2.10/32
+            middlewares: [localaccess, https-only, security-headers]
+            acme_environment: staging
+            storage_class: local-path
+            storage_size: 1Gi
+            http_port: 18080
+            https_port: 18443
 ```
 
-These are illustrative values, not a recommended release or guaranteed
-reservations. Review the selected release and memory needs first. This playbook
-still installs the **default packaged Traefik and ServiceLB**. It refuses to
-proceed if local TCP 80 or 443 is listening, but this is not a complete check for
-NAT, other addresses, network rules or future port use. In particular, it is
-**not suitable for colony while Docker Traefik owns those ports**. A separate
-coexistence/ingress design and implementation is required first. Never stop
-Docker or Traefik merely to pass this check.
+These are illustrative ports and reservations, not guaranteed capacity. The
+unified profile supports only `v1.36.5+k3s1`, whose bundled chart
+is `traefik-40.1.5+up40.1.0.tgz`. Review the release's support and security
+status before use; no upgrade or alternate release is implicitly approved.
+The profile keeps packaged Traefik and ServiceLB but changes the exposed Service
+ports, so Docker can retain TCP 80/443. It checks listeners on all local
+addresses, but a listener check cannot detect all firewall, NAT or hostPort
+conflicts. Review Docker publications and packet-filter rules separately. Ports
+are exposed on the node; review UFW and LAN exposure before installation.
+The inventory must select exactly one `k3s_existing_hosts` host. Its name must
+be a DNS label, and the two pairs of port values must match. The absolute token
+file path names a controller-owned regular UTF-8 file with mode 0400 or 0600,
+no symlink path components, and a scoped Cloudflare DNS token. Enter the token
+privately, never in inventory, chat, shell arguments or logs. The playbook
+validates the profile and resolves the credential on the controller with
+redacted Ansible tasks; only the managed Kubernetes Secret is created on the
+guest. Production requires a real controlled domain, scoped token and email.
+Staging certificates are not browser-trusted. DNS-01 needs outbound network
+access and can change DNS TXT records; review those effects before authorizing
+the playbook.
+
+After inspecting the inventory, role, target and firewall, and obtaining
+authorization, run from the `ansible/` directory:
+
+```bash
+ansible-playbook -i ../config/ansible/inventory/inventory.yaml \
+  playbooks/k3s-existing-host.yaml --limit workstation --ask-become-pass
+```
+
+Use the actual private inventory path and inventory host name. Do not use
+`--diff` or print registered facts containing credentials. Check mode cannot
+prove first-start or chart reconciliation behavior.
+
+On the first start the role stages a temporary `traefik.yaml.skip`, starts K3s,
+confirms no Traefik Service exists, and uses the existing `k3s_traefik` adapter
+to create the Secret, ConfigMap, ACME PVC and **one receipt-owned**
+HelmChartConfig containing both ports and ACME settings. It validates the
+packaged chart, records resource UIDs, checks the exact live configuration, and
+only then removes the skip marker and restarts the newly installed K3s server.
+Failures leave state for inspection; do not remove the marker or recovery files
+to bypass a guard. This profile does not install CrowdSec or configure API
+access; selected middleware that needs unsupported dependencies is refused.
+Do not add another Traefik HelmChartConfig or adopt port-only installations.
+
+#### Change ingress ports
+
+1. Back up the owned ACME PVC and the private receipt/staging directory
+   `/var/lib/rancher/k3s/bootstrap-traefik/`. Confirm recovery access, the
+   original ports and a maintenance window. Stop Docker Traefik only after
+   approving its service interruption; check TCP 80/443 and any UDP 443 use,
+   Docker publications, NAT and firewall rules.
+2. Update **both** `k3s_ingress_http_port` / `k3s_ingress_https_port` and
+   `k3s_traefik.http_port` / `k3s_traefik.https_port` in the same private
+   inventory to `80` / `443`. Keep the domain, ACME environment, storage class,
+   storage size and middleware unchanged.
+3. Explicitly approve this change and apply the same playbook:
+
+   ```bash
+   ansible-playbook -i ../config/ansible/inventory/inventory.yaml \
+     playbooks/k3s-existing-host.yaml --limit workstation --ask-become-pass \
+     -e k3s_traefik_confirm_port_change=true
+   ```
+
+4. The adapter checks cluster/resource identity, tests requested listening
+   ports, updates the same owned ConfigMap and HelmChartConfig, and waits for
+   the intended Service and ServiceLB. It verifies the certificate on the
+   selected HTTPS port. Review the output without printing secrets, and test
+   real clients, HTTPS, redirect/callback URLs, middleware and representative
+   applications. There may be a short ingress interruption. HTTP/3/UDP 443 is
+   not enabled or verified by this port profile.
+5. To roll back, restore both pairs of previous port values in inventory and
+   repeat the approved command with the confirmation flag. Verify K3s has
+   released 80/443 before restarting Docker Traefik. Do not delete the PVC,
+   credentials or ownership receipt. Restore backups only through a separately
+   reviewed recovery procedure if identity checks fail.
 
 The drop-in `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-infra-swap.conf`
 sets `failSwapOn: false`, `memorySwap.swapBehavior: LimitedSwap`, and the two

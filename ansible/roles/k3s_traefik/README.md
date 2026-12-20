@@ -55,6 +55,29 @@ Supported bundled chart: `traefik-40.1.5+up40.1.0.tgz`. A changed packaged versi
 requires an explicitly reviewed adapter update. K3s itself is neither upgraded
 nor restarted by this role. Cilium is independent and is not reconfigured here.
 
+### Optional Service ports
+
+The managed profile may also specify both `http_port` and `https_port` under
+`k3s.traefik`. They must be distinct integers from 1 to 65535. When omitted,
+the existing packaged defaults remain unchanged. The compiler puts these ports,
+ACME and middleware settings in the **same** managed HelmChartConfig.
+When the HTTPS port is nonstandard, selected shared `redirectScheme` middleware
+that redirects to HTTPS is projected with that port; the canonical Docker
+middleware file is not changed. Inspect browser HSTS behavior, application URLs
+and external redirect/callback settings separately before using a test hostname.
+
+On an existing owned profile, a port change requires a separately approved
+maintenance window and `k3s_traefik_confirm_port_change: true` supplied to the
+Ansible run. The role checks listening TCP sockets and waits for ServiceLB to
+reconcile; socket inspection does not prove that all NAT or hostPort conflicts
+are absent. Certificate verification uses the selected HTTPS port.
+
+The [existing-host playbook](../k3s/README.md#existing-host-swap-ingress-and-acme)
+uses this same adapter and receipt, but stages the unified configuration before
+enabling packaged Traefik. The provider-oriented bootstrap workflow starts
+packaged Traefik before this adapter is applied and must not be used to bypass
+the existing-host first-start and ownership guards.
+
 ## One shared dynamic policy
 
 The existing files remain canonical:

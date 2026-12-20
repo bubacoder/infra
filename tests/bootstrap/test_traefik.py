@@ -89,6 +89,44 @@ class TraefikTests(unittest.TestCase):
         self.assertIn("staging", acme["caServer"])
         self.assertFalse(values["providers"]["kubernetesCRD"]["allowCrossNamespace"])
 
+    def test_ports_share_managed_helm_config_with_acme_and_are_optional(self):
+        value = profile()
+        default = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertNotIn("ports", default)
+        value["k3s"]["traefik"].update(http_port=18080, https_port=18443)
+        validate(value, "proxmox")
+        rendered = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertEqual(rendered["ports"], {"web": {"exposedPort": 18080}, "websecure": {"exposedPort": 18443}})
+        self.assertEqual(rendered["certificatesResolvers"], default["certificatesResolvers"])
+        self.assertEqual(rendered["persistence"], default["persistence"])
+        self.assertEqual(rendered["volumes"], default["volumes"])
+        configmap = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+        redirects = yaml.safe_load(configmap["data"]["middlewares.yaml"])["http"]["middlewares"]["https-only"]
+        self.assertEqual(redirects["redirectScheme"], {"scheme": "https", "port": "18443"})
+        value["k3s"]["traefik"].update(http_port=80, https_port=443)
+        updated = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertEqual(updated["ports"]["web"]["exposedPort"], 80)
+        self.assertEqual(updated["ports"]["websecure"]["exposedPort"], 443)
+        self.assertEqual(updated["persistence"], default["persistence"])
+        configmap = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+        redirects = yaml.safe_load(configmap["data"]["middlewares.yaml"])["http"]["middlewares"]["https-only"]
+        self.assertEqual(redirects["redirectScheme"], {"scheme": "https"})
+
+    def test_port_settings_must_be_valid_and_paired(self):
+        for ports in (
+            {"http_port": 18080},
+            {"https_port": 18443},
+            {"http_port": True, "https_port": 18443},
+            {"http_port": 0, "https_port": 18443},
+            {"http_port": 65536, "https_port": 18443},
+            {"http_port": 18080, "https_port": 18080},
+        ):
+            with self.subTest(ports=ports):
+                value = profile()
+                value["k3s"]["traefik"].update(ports)
+                with self.assertRaises(ConfigError):
+                    validate(value, "proxmox")
+
     def test_dns_challenge_uses_public_resolvers_like_compose_despite_split_dns(self):
         rendered = outputs(profile())
         values = yaml.safe_load(yaml.safe_load(rendered["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])

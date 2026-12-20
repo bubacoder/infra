@@ -12,6 +12,7 @@ CONFIGMAP = "bootstrap-traefik-dynamic"
 PVC = "bootstrap-traefik-acme"
 CLOUDFLARE_RESOURCE = "bootstrap-traefik-cloudflare"
 FIELDS = {"enabled", "domain", "admin_cidr", "middlewares", "acme_environment", "storage_class", "storage_size"}
+PORT_FIELDS = {"http_port", "https_port"}
 
 
 class TraefikError(Exception):
@@ -38,7 +39,7 @@ def storage_quantity(value):
     raise TraefikError("storage_size cannot be represented exactly.")
 
 
-def selected_policy(root, names, crowdsec_settings=None):
+def selected_policy(root, names, crowdsec_settings=None, https_port=None):
     directory = root / "docker/core/traefik/config/dynamic"
     try:
         policy = yaml.safe_load((directory / "middlewares.yml").read_text())
@@ -79,6 +80,11 @@ def selected_policy(root, names, crowdsec_settings=None):
             visit(child)
         active.remove(name)
         selected[name] = copy.deepcopy(definition)
+        redirect = selected[name].get("redirectScheme")
+        if https_port is not None and https_port != 443 and isinstance(redirect, dict) and redirect.get("scheme") == "https":
+            if "port" in redirect and str(redirect["port"]) != str(https_port):
+                raise TraefikError("Shared HTTPS redirect specifies a conflicting port.")
+            redirect["port"] = str(https_port)
 
     for name in names:
         visit(name)
@@ -114,8 +120,21 @@ def validate_profile(config, root):
         if set(settings) != {"enabled"} or role:
             raise TraefikError("Disabled Traefik settings require only enabled: false and no k3s_traefik role; disabling does not uninstall it.")
         return
-    if set(settings) != FIELDS or not role or "k3s" not in config["roles"] or config["roles"].index("k3s") > config["roles"].index("k3s_traefik"):
+    if (
+        not set(settings) >= FIELDS
+        or set(settings) - FIELDS - PORT_FIELDS
+        or not role
+        or "k3s" not in config["roles"]
+        or config["roles"].index("k3s") > config["roles"].index("k3s_traefik")
+    ):
         raise TraefikError("Enabled Traefik requires all documented settings and ordered roles k3s, k3s_traefik.")
+    if PORT_FIELDS & set(settings):
+        if not set(settings) >= PORT_FIELDS:
+            raise TraefikError("Select both Traefik HTTP and HTTPS ports together.")
+        if any(type(settings[key]) is not int or not 1 <= settings[key] <= 65535 for key in PORT_FIELDS):
+            raise TraefikError("Traefik HTTP and HTTPS ports must be integers between 1 and 65535.")
+        if settings["http_port"] == settings["https_port"]:
+            raise TraefikError("Traefik HTTP and HTTPS ports must be distinct.")
     domain = settings["domain"]
     if not dns_name(domain) or "." not in domain or not domain.rsplit(".", 1)[1][0].isalpha():
         raise TraefikError("k3s.traefik.domain requires a fully qualified lowercase DNS name.")
@@ -136,7 +155,7 @@ def validate_profile(config, root):
     names = settings["middlewares"]
     if not isinstance(names, list) or not names or any(not isinstance(name, str) for name in names) or len(set(names)) != len(names):
         raise TraefikError("Select a nonempty list of unique shared middleware names.")
-    selected_policy(root, names, config.get("k3s", {}).get("crowdsec"))
+    selected_policy(root, names, config.get("k3s", {}).get("crowdsec"), settings.get("https_port"))
 
 
 def manifests(config, root):
@@ -188,6 +207,11 @@ def manifests(config, root):
             }
         },
     }
+    if set(settings) >= PORT_FIELDS:
+        values["ports"] = {
+            "web": {"exposedPort": settings["http_port"]},
+            "websecure": {"exposedPort": settings["https_port"]},
+        }
     crowdsec_settings = config.get("k3s", {}).get("crowdsec", {})
     if crowdsec_settings.get("enabled"):
         if __package__:
@@ -196,7 +220,9 @@ def manifests(config, root):
             from crowdsec import add_plugin_values  # noqa: PLC0415 -- direct-script equivalent, avoids circular import
         add_plugin_values(values, crowdsec_settings)
     objects = {
-        "configmap": resource("ConfigMap", CONFIGMAP, data=selected_policy(root, settings["middlewares"], crowdsec_settings)),
+        "configmap": resource(
+            "ConfigMap", CONFIGMAP, data=selected_policy(root, settings["middlewares"], crowdsec_settings, settings.get("https_port"))
+        ),
         "pvc": resource(
             "PersistentVolumeClaim",
             PVC,

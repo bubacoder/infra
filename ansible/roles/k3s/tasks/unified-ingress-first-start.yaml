@@ -1,0 +1,61 @@
+---
+- name: Wait for the new Kubernetes API before provisioning managed Traefik
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, get, --raw=/readyz, --request-timeout=10s]
+  register: k3s_unified_initial_api
+  changed_when: false
+  until: k3s_unified_initial_api.rc == 0
+  retries: 60
+  delay: 5
+
+- name: Wait for the HelmChartConfig API to be established
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, wait, --for=condition=Established, crd/helmchartconfigs.helm.cattle.io, --timeout=10s]
+  register: k3s_unified_helm_api
+  changed_when: false
+  until: k3s_unified_helm_api.rc == 0
+  retries: 30
+  delay: 5
+
+- name: Ensure packaged Traefik did not start while skipped
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, -n, kube-system, get, service, traefik, --ignore-not-found, -o=name]
+  register: k3s_unified_initial_service
+  changed_when: false
+  failed_when: k3s_unified_initial_service.rc != 0 or k3s_unified_initial_service.stdout | trim | length > 0
+
+- name: Create the receipt-owned unified ACME and ingress configuration
+  ansible.builtin.include_role:
+    name: k3s_traefik
+  vars:
+    k3s_traefik_initial_skip: true
+
+- name: Read the managed HelmChartConfig before enabling Traefik
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, -n, kube-system, get, helmchartconfig, traefik, -o=json]
+  register: k3s_unified_initial_config
+  changed_when: false
+  no_log: true
+
+- name: Require the exact managed configuration before enabling Traefik
+  ansible.builtin.assert:
+    that:
+      - (k3s_unified_initial_config.stdout | from_json).metadata.uid == k3s_traefik_receipt.uids.helmchartconfig
+      - (k3s_unified_initial_config.stdout | from_json).spec.valuesContent == (k3s_traefik_documents['k3s-traefik-helmchartconfig.yaml'] | from_yaml).spec.valuesContent
+    fail_msg: Managed Traefik configuration differs; the first-start skip marker remains in place.
+  no_log: true
+
+- name: Remove the skip marker created by this installation
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests/traefik.yaml.skip
+    state: absent
+
+- name: Restart the new server to deploy Traefik with its owned configuration
+  ansible.builtin.systemd_service:
+    name: k3s
+    state: restarted
+
+- name: Verify the managed ACME and ingress profile
+  ansible.builtin.include_role:
+    name: k3s_traefik
+    tasks_from: verify

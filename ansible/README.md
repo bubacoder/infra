@@ -49,9 +49,9 @@ For complete automated installation, choose the [AWS](../docs/bootstrap-aws.md) 
 
 The [`k3s` role](roles/k3s/README.md) provides an opt-in default single-server
 Kubernetes profile for either bootstrap target, including read-only verification.
-Its separate existing-host playbook offers a guarded opt-in `LimitedSwap` profile;
-it still requires free default ingress ports and does not provide Docker ingress
-coexistence.
+Its separate existing-host playbook combines guarded opt-in `LimitedSwap`,
+alternative Traefik Service ports, and the receipt-owned ACME/middleware
+adapter for Docker coexistence.
 The separate [`k3s_cilium` role](roles/k3s_cilium/README.md) prepares opt-in
 networking before `k3s`; bootstrap verifies its rollouts after the server starts.
 The optional [`k3s_traefik` role](roles/k3s_traefik/README.md) configures bundled

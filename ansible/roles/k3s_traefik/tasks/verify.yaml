@@ -2,6 +2,16 @@
 - name: Verify managed Traefik independently without applying resources
   become: true
   block:
+    - name: Load compiled public resources for verify-only runs
+      ansible.builtin.set_fact:
+        k3s_traefik_documents: >-
+          {{ k3s_existing_compiled.manifests if bootstrap.target == 'existing-host' else
+             {'k3s-traefik-configmap.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-configmap.yaml'),
+              'k3s-traefik-pvc.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-pvc.yaml'),
+              'k3s-traefik-helmchartconfig.yaml': lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-helmchartconfig.yaml')} }}
+      when: k3s_traefik_documents is not defined
+      no_log: true
+
     - name: Inspect current cluster and resource ownership
       ansible.builtin.include_tasks: inspect.yaml
 
@@ -61,6 +71,15 @@
         argv: [/usr/local/bin/k3s, kubectl, --namespace=kube-system, rollout, status, deployment/traefik, --timeout=180s]
       changed_when: false
 
+    - name: Verify the selected Service ports and reconciled ServiceLB
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: ingress-verify
+      vars:
+        k3s_ingress_http_port: "{{ k3s_traefik.http_port }}"
+        k3s_ingress_https_port: "{{ k3s_traefik.https_port }}"
+      when: k3s_traefik.http_port is defined
+
     - name: Require the intended optional plugin initializer and failure-isolation setting
       ansible.builtin.assert:
         that:
@@ -93,7 +112,7 @@
       loop: [middlewares.yaml, tls.yaml]
       register: k3s_traefik_projection
       changed_when: false
-      until: k3s_traefik_projection.rc == 0 and k3s_traefik_projection.stdout.split()[0] == ((lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-configmap.yaml') | from_yaml).data[item] | hash('sha256'))
+      until: k3s_traefik_projection.rc == 0 and k3s_traefik_projection.stdout.split()[0] == ((k3s_traefik_documents['k3s-traefik-configmap.yaml'] | from_yaml).data[item] | hash('sha256'))
       retries: 60
       delay: 3
       no_log: true
@@ -103,7 +122,7 @@
         cmd: >-
           set -euo pipefail;
           certificate="$(timeout 15 openssl s_client
-          -connect {{ (ansible_facts.default_ipv4.address + ':443') | quote }}
+          -connect {{ (ansible_facts.default_ipv4.address + ':' + (k3s_traefik.https_port | default(443) | string)) | quote }}
           -servername {{ ('bootstrap-check.' + k3s_traefik.domain) | quote }}
           -showcerts
           {{ '-verify_return_error -verify_hostname ' + (('bootstrap-check.' + k3s_traefik.domain) | quote) + ' -CApath /etc/ssl/certs' if k3s_traefik.acme_environment == 'production' else '' }}

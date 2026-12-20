@@ -1,0 +1,52 @@
+---
+- name: Validate the pair of selected Traefik Service ports
+  ansible.builtin.assert:
+    that:
+      - k3s_traefik.http_port is defined
+      - k3s_traefik.https_port is defined
+      - k3s_traefik.http_port is integer
+      - k3s_traefik.https_port is integer
+      - k3s_traefik.http_port >= 1
+      - k3s_traefik.http_port <= 65535
+      - k3s_traefik.https_port >= 1
+      - k3s_traefik.https_port <= 65535
+      - k3s_traefik.http_port != k3s_traefik.https_port
+    fail_msg: Specify distinct integer HTTP and HTTPS ports between 1 and 65535.
+
+- name: Read the current Traefik Service before changing ports
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, -n, kube-system, get, service, traefik, -o=json]
+  register: k3s_traefik_current_service
+  changed_when: false
+  when: not k3s_traefik_initial_skip | default(false) | bool
+
+- name: Determine currently exposed ports
+  ansible.builtin.set_fact:
+    k3s_traefik_current_service_ports: "{{ [] if k3s_traefik_initial_skip | default(false) | bool else (k3s_traefik_current_service.stdout | from_json).spec.ports }}"
+
+- name: Collect current Traefik port numbers
+  ansible.builtin.set_fact:
+    k3s_traefik_current_ports: "{{ k3s_traefik_current_service_ports | map(attribute='port') | list }}"
+
+- name: Require explicit approval for existing owned ingress port changes
+  ansible.builtin.assert:
+    that:
+      - >-
+        not k3s_traefik_paths.results[1].stat.exists or
+        k3s_traefik_confirm_port_change | default(false) | bool or
+        ((k3s_traefik_current_service_ports | selectattr('name', 'equalto', 'web') | map(attribute='port') | list == [k3s_traefik.http_port]) and
+         (k3s_traefik_current_service_ports | selectattr('name', 'equalto', 'websecure') | map(attribute='port') | list == [k3s_traefik.https_port]))
+    fail_msg: Changing owned ingress ports can interrupt traffic; explicitly approve the cutover before applying.
+
+- name: Inspect listening TCP ports before the managed port update
+  ansible.builtin.command:
+    argv: [ss, -H, -ltn]
+  register: k3s_traefik_port_sockets
+  changed_when: false
+
+- name: Refuse new ports already listening on a local address
+  ansible.builtin.assert:
+    that:
+      - k3s_traefik_port_sockets.stdout_lines | select('search', ':' ~ (item | string) ~ '\\s') | list | length == 0
+    fail_msg: A requested ingress port is already listening; inspect Docker, host and firewall bindings.
+  loop: "{{ [k3s_traefik.http_port, k3s_traefik.https_port] | difference(k3s_traefik_current_ports) }}"
