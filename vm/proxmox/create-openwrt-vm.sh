@@ -11,7 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib-common.sh"
 
 # Check latest version at: https://downloads.openwrt.org/releases/
 # renovate: datasource=github-releases depName=openwrt/openwrt extractVersion=^v(?<version>.+)$
-readonly OPENWRT_VERSION=25.12.6
+readonly OPENWRT_VERSION=25.12.7
 
 readonly VMNAME="openwrt"
 readonly VMID=200
