@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 from ..common import BackupError, artifact, container_environment, staged_export
+from ..runtime import current_runtime
 
 
 def validate_target(service: str, target: dict, path: Path) -> None:
@@ -24,24 +25,27 @@ def validate_target(service: str, target: dict, path: Path) -> None:
 class QdrantAPI:
     """Reach only the configured container; keep credentials out of subprocess args."""
 
-    def __init__(self, container: str) -> None:
+    def __init__(self, container: str, base: str | None = None) -> None:
         self.key = container_environment(container, "QDRANT__SERVICE__API_KEY")
-        docker = shutil.which("docker")
-        if docker is None:
-            raise BackupError("Docker executable not found")
-        try:
-            result = subprocess.run(  # noqa: S603
-                [docker, "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=30,
-            )
-            address = json.loads(result.stdout)["proxy"]["IPAddress"]
-            # Docker supplies the address; accept an IPv4 literal, not a URL/hostname.
-            self.base = f"http://{ipaddress.IPv4Address(address)}:6333"
-        except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
-            raise BackupError("Cannot resolve Qdrant container on its proxy network") from error
+        if base is not None:
+            self.base = base
+        else:
+            docker = shutil.which("docker")
+            if docker is None:
+                raise BackupError("Docker executable not found")
+            try:
+                result = subprocess.run(  # noqa: S603
+                    [docker, "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=30,
+                )
+                address = json.loads(result.stdout)["proxy"]["IPAddress"]
+                # Docker supplies the address; accept an IPv4 literal, not a URL/hostname.
+                self.base = f"http://{ipaddress.IPv4Address(address)}:6333"
+            except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+                raise BackupError("Cannot resolve Qdrant container on its proxy network") from error
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def open(self, method: str, path: str):
@@ -139,8 +143,16 @@ def validate_snapshot(path: Path, expected: dict) -> dict:
 
 
 def export(service: str, target: dict, volumes: Path, export_root: Path) -> Path:
+    runtime = current_runtime()
+    if runtime.kind == "kubernetes":
+        with runtime.tunnel(target["container"], 6333) as base:
+            return export_with_base(service, target, volumes, export_root, base)
+    return export_with_base(service, target, volumes, export_root, None)
+
+
+def export_with_base(service: str, target: dict, volumes: Path, export_root: Path, base: str | None) -> Path:
     with staged_export(service, export_root) as run:
-        api = QdrantAPI(target["container"])
+        api = QdrantAPI(target["container"], base)
         before = inventory(api)
         full_before = snapshot_names(api, "/snapshots")
         collection_before = {name: snapshot_names(api, collection_path(name) + "/snapshots") for name in before["collections"]}

@@ -102,7 +102,9 @@ public routes are not inferred.
 The ordinary subset is `chain`, `ipAllowList`, `headers` and `redirectScheme`.
 The optional [CrowdSec role](../k3s_crowdsec/README.md) adds the exact reviewed
 CrowdSec plugin and `publicaccess@file` chain with explicit endpoint/key-file
-adaptation. Other plugins, authentication, missing dependencies, cycles and
+adaptation. [ForwardAuth](../../../docs/authentik-kubernetes.md#protected-route-rehearsal)
+requires explicit `forward_auth_apps`, both local chains and the reviewed
+embedded outpost Service. Other plugins, authentication, missing dependencies, cycles and
 unknown templates still fail before provisioning. No chain becomes a weakened
 substitute. Docker external services and insecure server transports are not
 imported.

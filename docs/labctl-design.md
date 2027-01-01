@@ -346,6 +346,18 @@ Start from the placeholder
 The example is not a ready-to-deploy profile: its converter configurations
 must be created and reviewed separately.
 
+For a reproducible ten-stack conversion check without credentials or a
+cluster, use the separate [offline fixture](../config-example/profiles/kubernetes/offline.yaml):
+
+```sh
+scripts/labctl config plan --config config-example/profiles/kubernetes/offline.yaml --convert
+```
+
+Expect `liveChecks: false`, `secretValuesRead: false` and evaluated
+resources for every stack. The fixture uses synthetic domains, source
+directories and a placeholder UniFi TLS transport. It is for `plan` only.
+It does not install middleware, verify storage or establish live access.
+
 ```yaml
 version: 1
 backend: kubernetes
@@ -553,7 +565,7 @@ equivalent:
 
 | Operation | Kubernetes behavior | Scope |
 | --- | --- | --- |
-| `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported |
+| `up` | Convert, ownership-check, server-preflight, create/apply and restore desired replicas | Supported; explicit retained-claim release is available during reinstall |
 | `down` | Scale verified Deployments to zero | Supported; no conversion required |
 | `uninstall` | Preview or remove receipt-owned resources; optionally delete owned PVCs | Kubernetes only; explicit confirmation |
 | `redeploy` | Preview or replace one stack, deleting only eligible obsolete claims | Kubernetes profile only; explicit data-loss confirmation |
@@ -607,6 +619,27 @@ uninstall has completed and a new active receipt has been written, recover a
 failed reinstall with the normal `service up` operation instead; retain all
 receipts, journals and archives.
 
+### Release a retained claim without deleting it
+
+A storage-layout change can intentionally remove a PVC from generated output
+while preserving its data. After a completed `uninstall`, run the normal
+reinstall with one or more explicit claims:
+
+```sh
+scripts/labctl service up dev/code-server --profile colony-k3s \
+  --release-claim dev-code-server/data-751618427879ad5f
+```
+
+`--release-claim NAMESPACE/NAME` is valid only for a Kubernetes `up` that is
+reinstalling a completed uninstall. The claim must be a retained PVC in that
+reinstall, must not appear in the newly generated output, and must still match
+its recorded UID and ownership. Labctl then removes only the ownership record
+from the new active receipt. The PVC, PV and data are not deleted, and the
+archived receipt remains the recovery record. A subsequent ordinary `up` does
+not manage the released claim. Missing, replaced, duplicate, foreign, still-
+generated, or non-PVC selections fail closed. Use this for intentional storage
+migration, not to bypass a failed identity or retention check.
+
 ### Uninstall
 
 `service uninstall` acts on one registered Kubernetes stack and its existing
@@ -640,7 +673,8 @@ verifies it before a subsequent fresh install.
 `up` can add generated resources after checking they do not already exist. It
 records their creation intent before conditional creation and records each UID
 afterwards; foreign objects are never adopted. Removing or renaming recorded
-resources still fails rather than silently discarding ownership or pruning them.
+resources still fails rather than silently discarding ownership or pruning them,
+unless an exact retained PVC is explicitly released as described above.
 Storage and namespaces
 are create-only: existing generated PVs/PVCs are retained unchanged, not resized
 or reconciled. External Secret/claim references remain external. The generated
@@ -654,7 +688,9 @@ allowlist is Namespace, Deployment, Service, ConfigMap, PVC, PV, CiliumNetworkPo
 Traefik IngressRoute and validated stack-generated ServiceAccounts and read-only
 Role/RoleBinding or ClusterRole/ClusterRoleBinding resources. DaemonSets, Jobs,
 StatefulSets, CRDs, generated Secrets and generated cross-namespace network grants
-remain unsupported.
+remain unsupported. Configure [destination-owned database ingress](../tools/labctl/internal/konverter/docs/networking.md#destination-owned-database-ingress)
+on the receiving stack. For [protected routes](authentik-kubernetes.md#protected-route-rehearsal),
+pin the expected application hostname in the stack converter configuration.
 
 Service-local `x-kubernetes.access` declares Kubernetes API access. Service
 accounts default to no token mount;
@@ -735,12 +771,16 @@ it inside the private state directory for operator inspection/cleanup. The agent
 must never read these credential-bearing snapshots. Original configuration
 changes cannot retarget a running operation.
 
-Each generated object's metadata has `labctl.misiko.li/managed-by: labctl`,
-an opaque `labctl.misiko.li/owner` token and a `labctl.misiko.li/stack` annotation
+Each generated object's metadata has `labctl.invalid/managed-by: labctl`,
+an opaque `labctl.invalid/owner` token and a `labctl.invalid/stack` annotation
 containing the original stack path. Existing resources require matching
 ownership and recorded UID. Existing namespaces are an exception: their UID
 is recorded, but their labels/spec are never modified. Namespace-only selection
 or deletion is never used.
+
+The annotation prefix is fixed and neutral. Metadata from older deployments
+must be migrated to `labctl.invalid` before management; labctl has no
+compatibility-prefix fallback and does not relabel resources automatically.
 
 A receipt is persisted before mutation and after each verified resource,
 including namespace creation. An existing Secret with no recorded UID cannot be

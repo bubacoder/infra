@@ -26,9 +26,11 @@ class DockerSocketProxyTest(unittest.TestCase):
         integration = yaml.safe_load((ROOT / "docker/core/homepage/config/docker.yaml").read_text())
         self.assertTrue(any(item.get("host") == "docker-socket-proxy" and item.get("port") == 2375 for item in integration.values()))
         acquisitions = list(yaml.safe_load_all((ROOT / "docker/core/crowdsec/config/acquis.yaml").read_text()))
+        # K3s production uses file/CRI acquisition. The proxy remains only for
+        # optional Compose Homepage discovery.
         self.assertEqual(
             [item["docker_host"] for item in acquisitions if isinstance(item, dict) and "docker_host" in item],
-            ["tcp://docker-socket-proxy:2375"],
+            [],
         )
 
     def test_examples_start_proxy_before_consumers(self):

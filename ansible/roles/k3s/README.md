@@ -98,9 +98,10 @@ AWS/Proxmox bootstrap profile. The profile requires cgroup v2 with swap
 accounting, active swap with at least 10% free at preflight, and an explicitly
 pinned K3s release containing Kubernetes 1.34 or newer. It refuses existing
 unmanaged K3s servers, partial server state, other kubelet drop-ins and K3s
-configuration files. API-access and Cilium bootstrap configuration are not
-supported with this isolated profile. Inspect failures; do not delete existing
-state to pass the guard.
+configuration files. The dedicated playbook below has one exception on
+reapply: the exact Cilium configuration it staged on first installation.
+API-access bootstrap remains separate. Inspect failures; do not delete
+existing state to pass the guard.
 
 The dedicated `ansible/playbooks/k3s-existing-host.yaml` targets only the
 `k3s_existing_hosts` inventory group. For example, an operator can privately
@@ -114,6 +115,7 @@ all:
         workstation:
           ansible_connection: local
           k3s_existing_host_acknowledged: true
+          k3s_existing_network: flannel # default; select cilium before first install for Cilium policies
           k3s_swap_enabled: true
           k3s_swap_version: "v1.36.5+k3s1"
           k3s_swap_system_reserved_memory: 8Gi
@@ -134,6 +136,21 @@ all:
             http_port: 18080
             https_port: 18443
 ```
+
+Choose `k3s_existing_network` **before the first installation**. Use
+`cilium` for workloads relying on Cilium policies after reviewing the
+[network prerequisites](../k3s_cilium/README.md). The existing-host
+playbook runs swap and ingress preflight against the untouched host, then
+stages the pinned networking files before installing the server. It verifies
+both Cilium rollouts after server readiness. The internal `preflight` and
+`install` task files are ordered steps, not standalone operator entry points.
+
+The swap receipt records `network=cilium` only for this opt-in path. An
+existing Flannel installation cannot switch by changing inventory. On
+reapply, the sole allowed `config.yaml.d` entry is the pinned network
+drop-in. Any extra entry (even hidden), missing or edited pinned file,
+or inconsistent receipt requires separate review. An interrupted install
+can leave staged files before the service exists; preserve that state.
 
 These are illustrative ports and reservations, not guaranteed capacity. The
 unified profile supports only `v1.36.5+k3s1`, whose bundled chart

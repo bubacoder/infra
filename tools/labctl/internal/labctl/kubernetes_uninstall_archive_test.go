@@ -43,6 +43,53 @@ func archiveFixture(t *testing.T) (*kubernetesBackend, *uninstallCommands, strin
 	return b, f, dir
 }
 
+func TestReleaseRetainedClaimKeepsLiveData(t *testing.T) {
+	b, f, _ := archiveFixture(t)
+	if err := b.uninstall(context.Background(), true, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.prepareReinstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b.options.ReleaseClaims = []string{"demo/data"}
+	if err := b.releaseRetainedClaims(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, retained := b.retained["v1/PersistentVolumeClaim/demo/data"]; retained {
+		t.Fatal("released claim remains in the ownership set")
+	}
+	if f.objects["v1/PersistentVolumeClaim/demo/data"] == nil {
+		t.Fatal("released claim or its data was deleted")
+	}
+}
+
+func TestReleaseRetainedClaimRejectsUnsafeSelections(t *testing.T) {
+	pvc := kubeObject{"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+		"metadata": map[string]any{"namespace": "demo", "name": "data"}}
+	for name, test := range map[string]struct {
+		value   string
+		objects []kubeObject
+	}{
+		"generated": {value: "demo/data", objects: []kubeObject{pvc}},
+		"unknown":   {value: "demo/missing"},
+		"malformed": {value: "not-a-claim"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, _, _ := archiveFixture(t)
+			if err := b.uninstall(context.Background(), true, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.prepareReinstall(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			b.options.ReleaseClaims = []string{test.value}
+			if err := b.releaseRetainedClaims(context.Background(), test.objects); err == nil {
+				t.Fatal("unsafe claim release accepted")
+			}
+		})
+	}
+}
+
 func TestCompletedReceiptArchiveAndReinstall(t *testing.T) {
 	b, _, dir := archiveFixture(t)
 	if err := b.uninstall(context.Background(), true, false); err != nil {

@@ -77,7 +77,7 @@ func usage(writer io.Writer) {
   labctl service OPERATION CATEGORY/NAME [options]
   labctl service OPERATION CATEGORY/NAME (--config FILE|--profile NAME) [target options]
   labctl service status CATEGORY/NAME [--config FILE|--profile NAME] [target options]
-  labctl service up CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--converter-config FILE ...] [--timeout DURATION]
+  labctl service up CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--converter-config FILE ...] [--release-claim NAMESPACE/NAME ...] [--timeout DURATION]
   labctl service down CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--timeout DURATION]
   labctl service uninstall CATEGORY/NAME --backend kubernetes --kubeconfig FILE --context NAME --state-dir DIR [--delete-data] [--confirm-uninstall]
   labctl service redeploy CATEGORY/NAME --profile NAME [--confirm-data-loss]

@@ -219,6 +219,54 @@ func TestPlanDiagnosticFilteringIsFailClosed(t *testing.T) {
 	}
 }
 
+func TestOfflineMigrationProfile(t *testing.T) {
+	root, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	c := New(root, "offline", nil, &out, &diagnostics)
+	config := filepath.Join(root, "config-example/profiles/kubernetes/offline.yaml")
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Convert: true}); err != nil {
+		t.Fatal(err)
+	}
+	var plan deploymentPlan
+	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.LiveChecks || plan.SecretValuesRead || len(plan.Stacks) != 10 {
+		t.Fatal("expected a complete offline preview")
+	}
+	for _, stack := range plan.Stacks {
+		ns := strings.ReplaceAll(stack.Stack, "/", "-")
+		grants, routes := 0, 0
+		for _, resource := range stack.Resources {
+			if resource.Kind == "Namespace" && resource.Name != ns || resource.Kind != "Namespace" && resource.Namespace != ns {
+				t.Fatal("unexpected namespace", stack.Stack, resource)
+			}
+			if resource.Kind == "CiliumNetworkPolicy" && strings.HasPrefix(resource.Name, "allow-from-") {
+				grants++
+			}
+			if resource.Kind == "IngressRoute" {
+				routes++
+			}
+			if stack.Stack == "automation/esphome-device-builder" && resource.Kind == "Service" {
+				t.Fatal("disconnected stack published a Service")
+			}
+		}
+		wantGrants, wantRoutes := 0, 1
+		switch stack.Stack {
+		case "database/postgresql", "database/mongodb":
+			wantGrants, wantRoutes = 1, 0
+		case "automation/esphome-device-builder":
+			wantRoutes = 0
+		}
+		if !stack.ResourcesEvaluated || len(stack.Resources) == 0 || grants != wantGrants || routes != wantRoutes {
+			t.Fatal("unexpected migration resources", stack.Stack, grants, routes)
+		}
+	}
+}
+
 func TestConfigPlanConversionUsesSecretReferencesOnly(t *testing.T) {
 	c, f, target := kubeFixture(t)
 	f.generated = strings.Replace(generatedFixture, "  replicas: 1\n", `  replicas: 1

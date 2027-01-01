@@ -36,6 +36,7 @@ class ModelArchiveTests(unittest.TestCase):
         self.assertEqual(archive.stat().st_mtime_ns, before)
         shutil.rmtree(self.cache)
         self.assertEqual(backup_models.verify_model(self.root, self.config), manifest)
+        self.assertEqual(backup_models.ensure_model(self.root, self.config), manifest)
 
     def test_cache_symlink_escape_never_publishes_an_archive(self) -> None:
         path = self.cache / "snapshots" / self.config["revision"] / "model.safetensors"

@@ -201,7 +201,7 @@ and Gitea action temporary data must not become collection sources.
 ## Ownership and reproducibility
 
 The [per-service inventory](k8s-application-log-inventory.md) covers all 69 tracked
-stacks and 87 distinct services. Reviewed policies live in the service-local
+stacks and 86 distinct services. Reviewed policies live in the service-local
 `x-kubernetes.applicationLogging` extension, not logging labels. A generic file
 relay is available; console output is configured by each application.
 

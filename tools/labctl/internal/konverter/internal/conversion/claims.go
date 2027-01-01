@@ -24,6 +24,7 @@ type StorageOptions struct {
 	ClaimSizes     map[string]string `yaml:"claimSizes"`
 	OwnershipInits []OwnershipInit   `yaml:"ownershipInits"`
 	AutoBindRoots  []string          `yaml:"autoBindRoots"`
+	HostPaths      []string          `yaml:"hostPaths"`
 }
 
 type OwnershipInit struct {
@@ -37,6 +38,16 @@ type OwnershipInit struct {
 var pinnedOwnershipImage = regexp.MustCompile(`@sha256:[a-f0-9]{64}$`)
 
 func (s StorageOptions) Validate() error {
+	seenHostPaths := map[string]bool{}
+	for _, path := range s.HostPaths {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == "/" || seenHostPaths[path] {
+			return fmt.Errorf("hostPaths must be unique clean absolute paths other than /")
+		}
+		seenHostPaths[path] = true
+		if s.BindClaims[path] != "" {
+			return fmt.Errorf("hostPaths cannot also be bindClaims")
+		}
+	}
 	for _, root := range s.AutoBindRoots {
 		if !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
 			return fmt.Errorf("automatic bind roots must be clean absolute paths other than /")

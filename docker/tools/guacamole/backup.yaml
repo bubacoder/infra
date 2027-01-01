@@ -32,3 +32,8 @@ files:
     - /guacamole/postgres/PG_VERSION
     - /guacamole/postgres/postmaster.opts
     - /guacamole/postgres/postmaster.pid
+runtime:
+  kubernetes:
+    namespace: tools-guacamole
+    workload: guacamole
+    container: guacamole

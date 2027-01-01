@@ -15,6 +15,8 @@ services:
       SUDO_PASSWORD_HASH:  # optional
       PROXY_DOMAIN: code.${MYDOMAIN} # optional
       DEFAULT_WORKSPACE: /config/workspace # optional
+      # Kubernetes may replace the repository bind with a reviewed host path.
+      CODE_SERVER_REPOS_HOST_PATH: ${CODE_SERVER_REPOS_HOST_PATH:-${ADMIN_HOME}/repos}
     volumes:
       - ${DOCKER_VOLUMES}/code-server:/config
       - ${ADMIN_HOME}/repos:/config/repos
@@ -35,6 +37,8 @@ services:
     x-kubernetes:
       omitEnvironment: [HASHED_PASSWORD, SUDO_PASSWORD, SUDO_PASSWORD_HASH]
       workload:
+        bindSources:
+          /config/repos: ${CODE_SERVER_REPOS_HOST_PATH}
         routerMiddlewares:
           code: localaccess@file
 

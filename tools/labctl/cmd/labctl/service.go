@@ -80,9 +80,17 @@ func runService(
 		"converter-config": true, "cluster-env-path": true, "env-overlay-path": true,
 		"env":            true,
 		"logging-policy": true, "dependency-policy": true, "timeout": true,
+		"release-claim": true,
 	}
 	invalid, timeoutProvided := false, false
 	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "release-claim" {
+			if operation != "up" || backend != "kubernetes" {
+				fmt.Fprintln(stderr, "Error: --release-claim is supported only for Kubernetes up/reinstall")
+				invalid = true
+			}
+			return
+		}
 		if f.Name == "timeout" {
 			timeoutProvided = true
 		}

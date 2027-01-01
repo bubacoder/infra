@@ -16,13 +16,14 @@ from pathlib import Path
 
 from ..common import ROOT, BackupError, artifact, staged_export, valid_relative_path
 from ..db.sqlite import verify_sqlite
+from ..runtime import current_runtime
 
 
 class HomeAssistantBackupError(ValueError):
     """The native backup could not be completed or verified."""
 
 
-def create_backup(data: Path, token_path: Path) -> Path:
+def create_backup(data: Path, token_path: Path, base_url: str = "http://127.0.0.1:8123") -> Path:
     """Call backup.create; select only the newly completed local archive."""
     try:
         info = token_path.lstat()
@@ -35,14 +36,14 @@ def create_backup(data: Path, token_path: Path) -> Path:
         raise HomeAssistantBackupError(f"Save an administrator long-lived token in {token_path} (mode 0600)") from error
     backups = data / "backups"
     before = set(backups.glob("*.tar"))
-    request = urllib.request.Request(
-        "http://127.0.0.1:8123/api/services/backup/create",
+    request = urllib.request.Request(  # noqa: S310 - loopback or explicit port-forward
+        base_url + "/api/services/backup/create",
         data=b"{}",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=600) as response:  # noqa: S310 - fixed loopback endpoint
+        with urllib.request.urlopen(request, timeout=600) as response:  # noqa: S310 - loopback or explicit port-forward
             response.read()
     except urllib.error.URLError as error:
         raise HomeAssistantBackupError("Home Assistant backup.create failed; check token/admin access and the native backup integration") from error
@@ -136,9 +137,17 @@ def validate_target(service: str, target: dict, path: Path) -> None:
 
 
 def export(service: str, target: dict, volumes: Path, export_root: Path, host: str = "localhost") -> Path:
+    runtime = current_runtime()
+    if runtime.kind == "kubernetes":
+        with runtime.tunnel(target["container"], 8123) as base_url:
+            return export_with_base(service, target, volumes, export_root, host, base_url)
+    return export_with_base(service, target, volumes, export_root, host, "http://127.0.0.1:8123")
+
+
+def export_with_base(service: str, target: dict, volumes: Path, export_root: Path, host: str, base_url: str) -> Path:  # noqa: PLR0913, PLR0917
     with staged_export(service, export_root) as run:
         try:
-            native = create_backup(volumes / target["data"], ROOT / "config/profiles" / host / target["token_file"])
+            native = create_backup(volumes / target["data"], ROOT / "config/profiles" / host / target["token_file"], base_url)
             archive = run.directory / "homeassistant.tar"
             shutil.copyfile(native, archive)
             archive.chmod(0o600)

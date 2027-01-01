@@ -82,6 +82,53 @@ func traefikProject(labels types.Labels) *types.Project {
 	return projectWith(types.ServiceConfig{ContainerSpec: types.ContainerSpec{Image: "nginx:stable", Labels: labels}})
 }
 
+func TestRequireForwardAuth(t *testing.T) {
+	labels := types.Labels{
+		"traefik.enable":                                     "true",
+		"traefik.http.routers.web.rule":                      "Host(`web.example.invalid`)",
+		"traefik.http.routers.web.middlewares":               "localaccess-authentik@file",
+		"traefik.http.services.web.loadbalancer.server.port": "8080",
+	}
+	trial := map[string]string{"web": "localaccess@file"}
+	opts := Options{WorkloadOverrides: map[string]WorkloadOverride{"worker": {RouterMiddlewares: trial}}}
+	for _, protected := range []bool{false, true} {
+		want := "localaccess@file"
+		if protected {
+			opts.RequireForwardAuth = map[string]string{"worker": "web.example.invalid"}
+			want = "localaccess-authentik@file"
+		}
+		result, err := ConvertWithOptions(traefikProject(labels), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, obj := range result.Objects {
+			if route, ok := obj.(*ingressRoute); ok {
+				count++
+				if route.Spec.Routes[0].Middlewares[0].Name != want || protected && route.Spec.TLS == nil {
+					t.Fatal("wrong authentication boundary")
+				}
+			}
+		}
+		if count != 1 || trial["web"] != "localaccess@file" {
+			t.Fatal("missing route or mutated trial input")
+		}
+	}
+	for field, value := range map[string]string{"rule": "Host(`other.example.invalid`)", "middlewares": "localaccess@file", "priority": "100", "entrypoints": "web"} {
+		key := "traefik.http.routers.web." + field
+		old, present := labels[key]
+		labels[key] = value
+		if _, err := ConvertWithOptions(traefikProject(labels), opts); err == nil {
+			t.Fatal("accepted unsafe route", field)
+		}
+		if present {
+			labels[key] = old
+		} else {
+			delete(labels, key)
+		}
+	}
+}
+
 func TestTraefikRequiresValidBackend(t *testing.T) {
 	for _, port := range []string{"", "0", "65536", "-1", "not-a-port"} {
 		labels := types.Labels{"traefik.enable": "true", "traefik.http.routers.web.rule": "Host(`web.example.invalid`)"}

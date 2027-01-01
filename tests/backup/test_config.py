@@ -19,6 +19,19 @@ class BackupConfigTests(BackupTestCase):
         path.write_text(text)
         return path
 
+    def test_kubernetes_runtime_container_matches_compose_identity(self) -> None:
+        for backup in (config.ROOT / "docker").glob("**/backup.yaml"):
+            definition = config.yaml.safe_load(backup.read_text())
+            runtime = (definition.get("runtime") or {}).get("kubernetes")
+            if not runtime:
+                continue
+            compose_path = backup.with_name(f"{backup.parent.name}.yaml")
+            self.assertTrue(compose_path.is_file(), f"missing Compose file for {backup}")
+            compose = config.yaml.safe_load(compose_path.read_text())
+            service = compose["services"][runtime["workload"]]
+            expected = service.get("container_name", runtime["workload"])
+            self.assertEqual(runtime["container"], expected, f"runtime container mismatch in {backup}")
+
     def test_sections_reject_old_mixed_or_misplaced_configuration(self) -> None:
         invalid = [
             {"version": 1, "engine": "sqlite", "database": "vaultwarden/db.sqlite3"},

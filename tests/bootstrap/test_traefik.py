@@ -38,6 +38,47 @@ def profile(target="proxmox"):
 
 
 class TraefikTests(unittest.TestCase):
+    def test_scoped_forward_auth(self):
+        value = profile()
+        settings = value["k3s"]["traefik"]
+        settings["middlewares"].append("localaccess-authentik")
+        slugs = ["adminer", "code-server", "kopia-b2", "metube", "obsidian", "qbittorrent", "scrutiny", "uptime-kuma"]
+        for selected in (slugs[:1], slugs):
+            settings["forward_auth_apps"] = selected
+            validate(value, "proxmox")
+            cm = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+            http = yaml.safe_load(cm["data"]["middlewares.yaml"])["http"]
+            upstream = "http://server.core-authentik.svc.cluster.local:9000"
+            self.assertEqual(http["services"]["authentik-outpost"]["loadBalancer"]["servers"], [{"url": upstream}])
+            self.assertEqual(http["middlewares"]["authentik"]["forwardAuth"]["address"], upstream + "/outpost.goauthentik.io/auth/traefik")
+            self.assertEqual(http["middlewares"]["localaccess-authentik"]["chain"]["middlewares"], ["local-ip-allowlist", "authentik"])
+            self.assertEqual(set(http["routers"]), {f"authentik-{slug}-outpost" for slug in selected})
+            for router in http["routers"].values():
+                self.assertEqual(router["middlewares"], ["localaccess@file"])
+                self.assertEqual(router["entryPoints"], ["websecure"])
+                self.assertEqual(router["tls"], {})
+                self.assertIn(" && PathPrefix(`/outpost.goauthentik.io/`)", router["rule"])
+
+    def test_forward_auth_refuses_unreviewed_routes(self):
+        value = profile()
+        settings = value["k3s"]["traefik"]
+        settings["forward_auth_apps"] = ["adminer"]
+        with self.assertRaises(ConfigError):
+            validate(value, "proxmox")
+        settings["middlewares"].append("localaccess-authentik")
+        for bad in (None, [], "adminer", ["adminer", "adminer"], ["grafana"], ["unknown"], ["*"]):
+            settings["forward_auth_apps"] = bad
+            with self.assertRaises(ConfigError):
+                validate(value, "proxmox")
+        settings["forward_auth_apps"] = ["adminer"]
+        original = Path.read_text
+        for old, new in (("localaccess@file", "publicaccess@file"), ("10.0.0.0/8", "0.0.0.0/0"), ("authentik-server:9000", "foreign:9000")):
+            with (
+                patch.object(Path, "read_text", lambda path, *a, old=old, new=new, **kw: original(path, *a, **kw).replace(old, new)),
+                self.assertRaises(ConfigError),
+            ):
+                validate(value, "proxmox")
+
     def setUp(self):
         reader = patch("scripts.bootstrap.config.load_secret_files", return_value={"cloudflare_token": "SYNTHETIC_TOKEN_NOT_REAL"})
         reader.start()
@@ -78,6 +119,7 @@ class TraefikTests(unittest.TestCase):
         values = yaml.safe_load(hcc["spec"]["valuesContent"])
         self.assertEqual(values["deployment"]["replicas"], 1)
         self.assertEqual(values["updateStrategy"], {"type": "Recreate", "rollingUpdate": None})
+        self.assertEqual(values["logs"], {"access": {"enabled": True, "format": "json"}})
         self.assertEqual(values["podSecurityContext"]["fsGroupChangePolicy"], "OnRootMismatch")
         self.assertTrue(values["persistence"]["enabled"])
         pvc = yaml.safe_load(rendered["k3s-traefik-pvc.yaml"])

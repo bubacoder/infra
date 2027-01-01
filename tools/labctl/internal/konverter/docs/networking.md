@@ -68,6 +68,52 @@ datapath finding is not solved by broader converter grants; infrastructure owns
 version/mitigation review and validation. Detailed evidence remains in Git
 history (`mongodb-service-path-diagnostic.md` before repository cleanup).
 
+## Require a protected application route
+
+Set `requireForwardAuth: {adminer: adminer.apps.example.invalid}` in the
+stack converter file. Each service must have one matching `websecure`
+host rule below priority 100 with only `localaccess-authentik@file`.
+Conversion explicitly enables TLS and refuses direct ports and alternate
+network modes. The option restores the original protected Compose chain
+over a trial `localaccess@file` override; conflicting replacements fail.
+The controller and application settings must be paired. See the
+[rehearsal](../../../../../docs/authentik-kubernetes.md#protected-route-rehearsal).
+
+## Destination-owned database ingress
+
+For labctl, keep all writes in the destination stack's own namespace.
+Use a **destination converter file** with the actual generated namespace
+and original Compose service keys on both sides. Example:
+
+```yaml
+version: 1
+namespace: database-postgresql
+ingressFrom:
+  database-postgresql/postgresql:
+    tools-mattermost/mattermost: 5432/tcp
+```
+
+Each caller gets its own namespace **and** name **and** instance selector
+and only its listed ports. The destination must be a non-initializer on a
+named Cilium network with matching `expose` ports. No external resources,
+DNS aliases, credentials or egress permissions are created. Trust writers
+of Pod labels in the source namespace and review all additive policies.
+
+Keep the caller's `workloadOverrides.<service>.omitConnections` for the
+equivalent caller-owned grant. See the [paired example inputs](../../../../../config-example/profiles/kubernetes/converter/)
+for PostgreSQL/Mattermost and MongoDB/UniFi. Merge these sections into the
+stack-specific converter files, keeping common settings separate. Do not
+repeat top-level sections across the layered files.
+
+To revoke, remove the caller from the destination map. For the last caller
+use `database-postgresql/postgresql: {}` under `ingressFrom` and reapply
+the **database** stack through labctl. This emits the same policy with
+`ingress: [{}]` (default deny, other grants remain additive). Never use
+`ingress: []`: Cilium can reject the update and retain the prior grant.
+Omitting the destination entirely is not revocation. Require the live
+policy's `Valid=True` condition and a fresh denied connection from the old caller;
+also check unrelated clients, existing sessions and database grants.
+
 ## Cross-namespace connections and controller trust
 
 Caller-owned service extensions declare exact destination ingress:
@@ -109,10 +155,22 @@ non-routed workloads/other ports get no grant. Policies remain additive.
 `network_mode: host` needs `x-kubernetes: {hostNetwork: true}` on every declaring
 service, including selected initializers. It emits hostNetwork and
 ClusterFirstWithHostNet, not privilege, scheduling or host firewall settings.
+The extension also records an optional acknowledgement, allowing the same
+source to select `network_mode: none` in a disconnected profile. Direct labels
+remain host-only and cannot enable host networking by themselves.
 Reject mixed Pod networking modes, published mappings, memberships and ordinary
-Pod-identity connection/controller grants. Explicit expose/routes may retain
-Services but do not restrict direct node listeners. Node exposure, discovery,
-port conflicts and rollout overlap need independent review.
+Pod-identity connection/controller grants. Node exposure, discovery, port
+conflicts and rollout overlap need independent review.
+
+For host-networked services that cannot use ordinary controller grants, set
+`x-kubernetes: {hostNetwork: true, disableTraefik: true}`. The Kubernetes
+projection omits all `traefik.*` labels, emits no route or controller policy,
+and leaves direct node access as a separately verified path. The Compose
+labels remain unchanged.
+
+`x-kubernetes.disableHomepageDiscovery: true` omits Homepage labels from
+Kubernetes discovery without changing Compose. Use it for wildcard or
+otherwise non-literal route rules that cannot map to a dashboard host.
 
 `network_mode: none` instead requires Cilium, emitting ingressDeny/egressDeny
 for that workload. Explicit denies cannot be reopened by additive allows.
@@ -120,7 +178,8 @@ Pod interfaces and loopback remain: this is not Docker's loopback-only namespace
 or a sandbox. Node exceptions, privilege and propagation timing still matter.
 All attached initializers must agree. Membership, publication, expose, routing
 and connection grants conflict; no DNS exception is inferred. Existing Traefik
-labels may remain only when a single `traefik.enable=false` disables routing.
+labels may remain only when a single `traefik.enable=false` or
+`x-kubernetes.disableTraefik: true` disables routing.
 
 ## Traefik HTTP subset
 

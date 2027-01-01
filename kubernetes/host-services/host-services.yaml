@@ -1,0 +1,91 @@
+# Host-only services that are not Kubernetes workloads. These explicit routes
+# replace the old Docker Traefik file-provider entries. There are no selectors:
+# endpoints name the host/native listener directly.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: infra-hosts
+  labels:
+    app.kubernetes.io/part-of: infra-host-services
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kopia-b2
+  namespace: infra-hosts
+spec:
+  type: ClusterIP
+  ports:
+    - {name: http, port: 80, targetPort: 9080, protocol: TCP}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: kopia-b2
+  namespace: infra-hosts
+  labels:
+    kubernetes.io/service-name: kopia-b2
+addressType: IPv4
+endpoints:
+  - addresses: [10.42.0.11]
+    conditions: {ready: true}
+ports:
+  - {name: http, port: 9080, protocol: TCP}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: kopia-b2
+  namespace: infra-hosts
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`kopia-b2.example.invalid`)
+      middlewares:
+        - name: localaccess-authentik@file
+      services:
+        - name: kopia-b2
+          port: 80
+          scheme: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes
+  namespace: infra-hosts
+spec:
+  type: ClusterIP
+  ports:
+    - {name: http, port: 80, targetPort: 9119, protocol: TCP}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: hermes
+  namespace: infra-hosts
+  labels:
+    kubernetes.io/service-name: hermes
+addressType: IPv4
+endpoints:
+  - addresses: [192.168.1.12]
+    conditions: {ready: true}
+ports:
+  - {name: http, port: 9119, protocol: TCP}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: hermes
+  namespace: infra-hosts
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`hermes.example.invalid`)
+      middlewares:
+        - name: localaccess@file
+      services:
+        - name: hermes
+          port: 80
+          scheme: http

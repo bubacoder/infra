@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./config/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./content:/usr/share/nginx/html:ro
+      - ${DEV_SITES_CONTENT_PATH:-./content}:/usr/share/nginx/html:ro
     networks:
       - proxy
     labels:
@@ -20,6 +20,11 @@ services:
       homepage.icon: nginx.png
       homepage.href: https://dev.${MYDOMAIN}/
       homepage.description: Dynamic static site hosting for *.dev.${MYDOMAIN}
+    x-kubernetes:
+      disableHomepageDiscovery: true
+      workload:
+        bindSources:
+          /usr/share/nginx/html: ${DOCKER_VOLUMES}/dev-sites/content
 
 networks:
   proxy:

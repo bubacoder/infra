@@ -3,12 +3,14 @@ package conversion
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/diagnostic"
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
 )
 
 // Only exposure identities are shared across services; workload construction
@@ -39,13 +41,38 @@ func buildServiceExposure(name string, service types.ServiceConfig, deployment *
 		result.Objects = append(result.Objects, connectionPolicy(namespace, name, connection))
 		result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{Code: "security", Path: path + ".labels", Message: fmt.Sprintf("caller-owned connection writes an ingress policy in external namespace %s; grants are additive and may initiate ingress isolation on an unisolated destination; destination workload/ports, Service, DNS, credentials and any existing egress restrictions must be verified separately", connection.namespace)})
 	}
+	if strings.EqualFold(service.Labels[projectinput.DisableTraefikLabel], "true") {
+		routingLabels = withoutTraefikLabels(routingLabels)
+		result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
+			Code: "explicit-omission", Path: path + ".x-kubernetes.disableTraefik",
+			Message: "Docker Traefik labels are omitted from the Kubernetes projection; configure and verify host/direct access separately",
+		})
+	}
 	discoveryLabels := routingLabels
+	if strings.EqualFold(service.Labels[projectinput.DisableHomepageDiscoveryLabel], "true") {
+		discoveryLabels = withoutHomepageLabels(discoveryLabels)
+		result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
+			Code: "explicit-omission", Path: path + ".x-kubernetes.disableHomepageDiscovery",
+			Message: "Homepage labels are omitted from Kubernetes discovery; preserve any required dashboard entry separately",
+		})
+	}
 	if options.HomepageDiscovery {
 		routingLabels = withoutHomepageLabels(routingLabels)
 	}
 	routes, diagnostics, err := traefikRoutes(name, routingLabels, domain, options.AllowUnsupported)
 	if err != nil {
 		return Result{}, err
+	}
+	if host, protected := options.RequireForwardAuth[name]; protected {
+		if len(routes) != 1 || routes[0].rule != "Host(`"+host+"`)" || routes[0].priority >= 100 ||
+			!slices.Equal(routes[0].entryPoints, []string{"websecure"}) ||
+			!slices.Equal(routes[0].middlewares, []middlewareRef{{Name: "localaccess-authentik@file"}}) ||
+			service.NetworkMode != "" || len(service.Ports) != 0 {
+			return Result{}, fmt.Errorf("requireForwardAuth needs one matching websecure localaccess-authentik route below callback priority and no direct ports")
+		}
+		if routes[0].tls == nil {
+			routes[0].tls = &routeTLS{}
+		}
 	}
 	result.Diagnostics = append(result.Diagnostics, diagnostics...)
 	discoveryRoute := -1
@@ -161,4 +188,14 @@ func buildPublishedExposure(name string, service *corev1.Service, routed bool, o
 		result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{Code: "security", Path: path + ".ports", Message: "explicit LoadBalancer publications coexist with Traefik routes; direct connections bypass Traefik authentication, middleware and TLS termination; application TLS and existing network policies apply"})
 	}
 	return result
+}
+
+func withoutTraefikLabels(labels types.Labels) types.Labels {
+	remaining := types.Labels{}
+	for key, value := range labels {
+		if !strings.HasPrefix(strings.ToLower(key), "traefik.") {
+			remaining[key] = value
+		}
+	}
+	return remaining
 }

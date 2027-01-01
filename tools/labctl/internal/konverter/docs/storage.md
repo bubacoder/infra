@@ -72,6 +72,20 @@ Positive size and explicit StorageClass are required. External/undeclared claims
 remain references. Exact absolute `bindClaims` mappings do not copy host data;
 unused mappings, name collisions, NFS overlap and propagation conflicts fail.
 
+When automatic bind classification is enabled, absolute binds outside the
+approved roots are rejected. A reviewed kernel or system path that must stay
+on the node can be listed explicitly:
+
+```yaml
+storage:
+  hostPaths: [/lib/modules]
+```
+
+Host paths must be unique clean absolute paths other than `/`, and cannot also
+be `bindClaims`. They emit hostPath volumes with `Directory` or `File` type
+based on `create_host_path`, not generated claims. Use them only for node
+resources, never application data that needs migration or recovery.
+
 For per-claim sizes, use `claimSizes` keyed by generated PVC name. A shared
 converter config may declare
 `storageDefaults: {storageClass: local-path, defaultSize: 10Gi}`; each value is

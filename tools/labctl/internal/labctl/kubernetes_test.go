@@ -906,10 +906,6 @@ func TestKubernetesTrackedApplications(t *testing.T) {
 			options.Environment = []string{"MYDOMAIN=labctl-test.invalid", "DOCKER_VOLUMES=/srv/labctl-test",
 				"STORAGE_MEDIA=/srv/labctl-test-media", "TIMEZONE=UTC", "PUID=1000", "PGID=1000"}
 			switch name {
-			case "openspeedtest":
-				config["workloadOverrides"] = map[string]any{name: map[string]any{
-					"routerMiddlewares": map[string]string{name: "localaccess@file"},
-				}}
 			case "mosquitto", "navidrome":
 				binds := map[string]string{"/srv/labctl-test/navidrome": "navidrome-data",
 					"/srv/labctl-test-media/music": "navidrome-music"}

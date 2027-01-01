@@ -53,7 +53,7 @@ spec:
           {{- else }}
           command: [/bin/sh, /config/node-exporter.sh]
           ports: [{name: metrics, containerPort: 9100}]
-          readinessProbe: {httpGet: {path: /metrics, port: metrics}}
+          readinessProbe: {httpGet: {path: /metrics, port: metrics}, timeoutSeconds: 5}
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
             - {name: proc-view, mountPath: /run/node-exporter}

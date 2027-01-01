@@ -5,6 +5,7 @@ package conversion
 import (
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	appsv1 "k8s.io/api/apps/v1"
@@ -51,6 +52,27 @@ func ConvertWithOptions(project *types.Project, options Options) (Result, error)
 			options.WorkloadOverrides[name] = override
 		}
 	}
+	for _, name := range sortedStrings(options.RequireForwardAuth) {
+		host := options.RequireForwardAuth[name]
+		service, exists := project.Services[name]
+		if !exists || len(validation.IsDNS1123Subdomain(host)) != 0 || !strings.Contains(host, ".") {
+			return Result{}, fmt.Errorf("requireForwardAuth requires an existing service and exact DNS hostname")
+		}
+		// Restore the Compose chain only for a known trial downgrade. Never
+		// silently discard a different middleware or mutate input metadata.
+		override := options.WorkloadOverrides[name]
+		if len(override.RouterMiddlewares) > 0 {
+			override.RouterMiddlewares = maps.Clone(override.RouterMiddlewares)
+			for router, middleware := range override.RouterMiddlewares {
+				if middleware != "localaccess@file" || service.Labels["traefik.http.routers."+router+".middlewares"] != "localaccess-authentik@file" {
+					return Result{}, fmt.Errorf("requireForwardAuth conflicts with an unrecognized middleware override")
+				}
+				override.RouterMiddlewares[router] = "localaccess-authentik@file"
+			}
+			options.WorkloadOverrides = maps.Clone(options.WorkloadOverrides)
+			options.WorkloadOverrides[name] = override
+		}
+	}
 	var overrideDiagnostics []diagnostic.Diagnostic
 	project, options.Input, overrideDiagnostics, err = applyWorkloadOverrides(project, options.Input, options.WorkloadOverrides)
 	if err != nil {
@@ -86,7 +108,7 @@ func ConvertWithOptions(project *types.Project, options Options) (Result, error)
 		}
 		namespace = options.Namespace
 	}
-	nfs, err := planNFS(project, options.NFSInventory, namespace, options.Input)
+	nfs, err := planNFS(project, options.NFSInventory, namespace, options.Input, options.Storage.HostPaths)
 	if err != nil {
 		return Result{}, err
 	}
@@ -128,6 +150,20 @@ func ConvertWithOptions(project *types.Project, options Options) (Result, error)
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
 		ObjectMeta: metav1.ObjectMeta{Name: namespace, Labels: labels(namespace, namespace)},
 	})
+	for _, destination := range sortedStrings(options.IngressFrom) {
+		ns, name, ok := strings.Cut(destination, "/")
+		service, exists := project.Services[name]
+		if !ok || ns != namespace || !exists || dependencies.Selected[name] || mode != "cilium" || service.NetworkMode != "" || len(networks.Labels[name]) == 0 {
+			return Result{}, fmt.Errorf("ingressFrom requires a local namespace/service with named Cilium networking, not an initializer")
+		}
+		policy, err := destinationIngress(namespace, name, service.Expose, options.IngressFrom[destination])
+		if err != nil {
+			return Result{}, err
+		}
+		result.Objects = append(result.Objects, policy)
+		result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{Code: "security", Path: "ingressFrom." + destination,
+			Message: "destination-owned ingress is additive; verify caller namespace and workload labels, other policies and database authentication"})
+	}
 	for _, cm := range configurations.Objects {
 		result.Objects = append(result.Objects, cm)
 	}
@@ -198,6 +234,9 @@ func ConvertWithOptions(project *types.Project, options Options) (Result, error)
 		result.Diagnostics = append(result.Diagnostics, deploymentDiagnostics...)
 		deployments[name] = deployment
 		if dependencies.Selected[name] {
+			if _, protected := options.RequireForwardAuth[name]; protected {
+				return Result{}, fmt.Errorf("requireForwardAuth cannot select an initializer")
+			}
 			continue
 		}
 		result.Objects = append(result.Objects, deployment)

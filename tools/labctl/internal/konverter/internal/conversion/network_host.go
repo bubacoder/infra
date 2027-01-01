@@ -33,7 +33,7 @@ func validateNetworkMode(name string, service types.ServiceConfig, options Optio
 func withoutWorkloadOptInLabels(labels types.Labels) types.Labels {
 	remaining := types.Labels{}
 	for key, value := range labels {
-		if !strings.EqualFold(key, projectinput.HostNetworkLabel) && !strings.EqualFold(key, devicepolicy.Label) && !strings.HasPrefix(strings.ToLower(key), "konverter.rollout.") {
+		if !strings.EqualFold(key, projectinput.HostNetworkLabel) && !strings.EqualFold(key, projectinput.HostNetworkOptionalLabel) && !strings.EqualFold(key, projectinput.DisableTraefikLabel) && !strings.EqualFold(key, projectinput.DisableHomepageDiscoveryLabel) && !strings.EqualFold(key, devicepolicy.Label) && !strings.HasPrefix(strings.ToLower(key), "konverter.rollout.") {
 			remaining[key] = value
 		}
 	}

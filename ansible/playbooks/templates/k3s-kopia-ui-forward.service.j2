@@ -1,0 +1,13 @@
+[Unit]
+Description=Forward K3s host-only port to Kopia UI
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat TCP-LISTEN:{{ k3s_kopia_ui_forward_port }},bind={{ k3s_kopia_ui_forward_bind }},fork,reuseaddr TCP:127.0.0.1:{{ k3s_kopia_ui_forward_port }}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

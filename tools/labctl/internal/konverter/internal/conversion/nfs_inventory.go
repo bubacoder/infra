@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/storageinventory"
@@ -19,7 +20,7 @@ type nfsPlan struct {
 	objects []runtime.Object
 }
 
-func planNFS(project *types.Project, inventory *storageinventory.Inventory, namespace string, input *projectinput.Metadata) (nfsPlan, error) {
+func planNFS(project *types.Project, inventory *storageinventory.Inventory, namespace string, input *projectinput.Metadata, hostPaths []string) (nfsPlan, error) {
 	plan := nfsPlan{claims: map[string]string{}}
 	if inventory == nil {
 		return plan, nil
@@ -37,6 +38,9 @@ func planNFS(project *types.Project, inventory *storageinventory.Inventory, name
 	namedClaims := map[string]bool{}
 	for _, service := range project.Services {
 		for _, volume := range service.Volumes {
+			if volume.Type == "bind" && slices.Contains(hostPaths, volume.Source) {
+				continue
+			}
 			if volume.Type == "volume" {
 				claim := volume.Source
 				if input != nil {

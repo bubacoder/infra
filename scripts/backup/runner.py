@@ -39,8 +39,12 @@ def verify_latest(service: str, target: dict, volumes: Path, export_root: Path) 
     return verify_export(service, target, volumes, exports[-1])
 
 
-def verify_export(service: str, target: dict, volumes: Path, latest: Path) -> Path:
-    """Validate one completed export, including an older recovery candidate."""
+def verify_artifacts(service: str, target: dict, volumes: Path, latest: Path) -> dict:
+    """Check local manifest and files without invoking the source database client.
+
+    For isolated recovery, follow this with native checks in the disposable
+    destination. Scheduled verification should use verify_export instead.
+    """
     try:
         manifest = json.loads((latest / "manifest.json").read_text())
     except (OSError, ValueError) as error:
@@ -68,5 +72,11 @@ def verify_export(service: str, target: dict, volumes: Path, latest: Path) -> Pa
             raise BackupError(f"Missing or changed export: {path}")
         if artifact(path)["sha256"] != entry.get("sha256"):
             raise BackupError(f"Checksum mismatch: {path}")
+    return manifest
+
+
+def verify_export(service: str, target: dict, volumes: Path, latest: Path) -> Path:
+    """Validate one completed export, including an older recovery candidate."""
+    manifest = verify_artifacts(service, target, volumes, latest)
     ENGINES[target["engine"]].verify_export(manifest, target, latest)
     return latest

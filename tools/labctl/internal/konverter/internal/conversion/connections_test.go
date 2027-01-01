@@ -86,6 +86,27 @@ func connectionLabels() types.Labels {
 	return types.Labels{"konverter.connect.db.service": "database/postgresql", "konverter.connect.db.ports": "5432/tcp"}
 }
 
+func TestDestinationIngressRejectsUnscopedGrants(t *testing.T) {
+	for _, caller := range []map[string]string{
+		nil, {"*/client": "5432/tcp"}, {"db/client": "5432/tcp"},
+		{"app/*": "5432/tcp"}, {"app/": "5432/tcp"}, {"app/c/other": "5432/tcp"},
+		{"app/c": "5432"}, {"app/c": "5432/udp"}, {"app/c": "5432/tcp,5433/tcp"},
+	} {
+		if _, err := destinationIngress("db", "postgresql", []string{"5432"}, caller); err == nil {
+			t.Fatalf("unsafe caller or port accepted: %v", caller)
+		}
+	}
+	project := projectWith(types.ServiceConfig{ContainerSpec: types.ContainerSpec{Image: "example.invalid/db:1"}})
+	for _, dest := range []string{"other/worker", "db/missing", "db/worker"} {
+		for _, mode := range []string{"cilium", "none"} {
+			opts := Options{Namespace: "db", NetworkPolicy: mode, AllowUnsupported: true, IngressFrom: map[string]map[string]string{dest: {"app/client": "5432/tcp"}}}
+			if _, err := ConvertWithOptions(project, opts); err == nil {
+				t.Fatal("foreign, absent or unisolated destination accepted", dest, mode)
+			}
+		}
+	}
+}
+
 func TestConnectionLabelsFailClosed(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
 		{"konverter.connect.db.target", "database/postgresql"},

@@ -10,6 +10,57 @@ http:
     - 172.16.0.0/12  # All Docker bridge networks
 ```
 
+## Kubernetes access
+
+The shared Compose file supports host networking for discovery. Kubernetes
+uses `x-kubernetes: {hostNetwork: true, disableTraefik: true}` so the same
+source can also run with `network_mode: none` in an isolated profile. Host
+mode exposes TCP 8123 directly on the node; the converter cannot create the
+ordinary Cilium ingress grant for a host-networked Pod.
+
+`kubernetes-host-route.yaml` is the explicit, reviewed route for this
+unsupported labctl case. It creates a Service selecting the host-networked
+Pod and an `IngressRoute` for `https://ha.example.invalid/` with the same
+`localaccess@file` boundary as Compose. The production route with the real
+hostname is kept privately at
+`config/kubernetes/homeassistant-host-route.yaml` and is intentionally outside
+labctl receipts. Restore it with the idempotent platform-extras playbook:
+
+```bash
+ansible-playbook -i config/recovery/phase4/inventory.yaml \
+  ansible/playbooks/k3s-platform-extras.yaml \
+  -e k3s_platform_extras_acknowledged=true
+```
+
+For a one-off manual apply, use the private kubeconfig and production context:
+
+```bash
+kubectl --kubeconfig config/recovery/phase4/kubeconfig --context default \
+  apply -f config/kubernetes/homeassistant-host-route.yaml
+```
+
+Home Assistant must trust the K3s Traefik Pod network for forwarded headers.
+The required HTTP configuration is:
+
+```yaml
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.16.0.0/12  # Docker bridge networks (rollback path)
+    - 10.42.0.0/16   # K3s pod network (Traefik)
+```
+
+Home Assistant 2026.11+ migrates this YAML block into its private
+`.storage/http` configuration once and then treats the stored configuration as
+authoritative. After that migration, change `trusted_proxies` through the HTTP
+integration's configuration UI/API, not only in `configuration.yaml`. Apply the
+new value as pending, verify `https://ha.example.invalid/`, then promote it. Keeping
+the YAML block consistent preserves a readable recovery reference.
+
+Direct node listeners can conflict with other workloads; restrict TCP 8123
+with host firewall rules. `network_mode: none` denies all Pod traffic and is
+only for disconnected tests.
+
 ## References
 
 - [Home Assistant](https://www.home-assistant.io/)

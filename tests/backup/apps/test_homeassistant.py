@@ -92,3 +92,28 @@ class HomeAssistantBackupTests(unittest.TestCase):
         ):
             backup_homeassistant.export("automation/homeassistant", self.target, self.root, self.export_root, "test")
         request.assert_not_called()
+
+    def test_kubernetes_runtime_uses_forwarded_api(self) -> None:
+        from scripts.backup.runtime import use_runtime  # noqa: PLC0415
+
+        self.make_backup()
+        target = {**self.target, "container": "homeassistant"}
+
+        class FakeRuntime:
+            kind = "kubernetes"
+
+            @contextlib.contextmanager
+            def tunnel(self, container, port):
+                self.container = container
+                self.port = port
+                yield "http://127.0.0.1:18123"
+
+        runtime = FakeRuntime()
+        with (
+            use_runtime(runtime),
+            patch.object(backup_homeassistant, "create_backup", return_value=self.archive) as create,
+        ):
+            export = backup_homeassistant.export("automation/homeassistant", target, self.root, self.export_root)
+        self.assertTrue(export.is_dir())
+        self.assertEqual((runtime.container, runtime.port), ("homeassistant", 8123))
+        self.assertEqual(create.call_args.args[2], "http://127.0.0.1:18123")

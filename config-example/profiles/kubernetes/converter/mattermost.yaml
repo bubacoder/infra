@@ -1,0 +1,6 @@
+version: 1
+namespace: tools-mattermost
+workloadOverrides:
+  mattermost:
+    omitConnections: [postgresql]
+    readinessHTTP: {port: 8065, path: /api/v4/system/ping}

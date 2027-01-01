@@ -8,5 +8,17 @@ files:
   ignore:
     - immich/library/encoded-video
     - immich/library/thumbs
+    # K3s mounts the Immich data claim at /data, so these cache directories
+    # are at the application root rather than below library/.
+    - /immich/encoded-video
+    - /immich/thumbs
+    # Live PostgreSQL and rebuildable model cache are not file-snapshot sources.
+    - /immich/postgres
+    - /immich/model-cache
     # Native SQL archives duplicate our checked database exports; keep them locally.
     - /immich/library/backups/immich-db-backup-*.sql.gz
+runtime:
+  kubernetes:
+    namespace: media-photo-immich
+    workload: database
+    container: immich-postgres

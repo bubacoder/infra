@@ -1,40 +1,46 @@
 name: postgresql
 services:
-  postgresql-init:
-    image: busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e
-    container_name: postgresql-init
-    command: ["sh", "-c", "chown -R 999:999 /var/lib/postgresql"]
-    volumes:
-      - ${DOCKER_VOLUMES}/postgresql/data:/var/lib/postgresql
-
   postgresql:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     container_name: postgresql
     restart: unless-stopped
     shm_size: 128mb
+    entrypoint: ["/bin/bash", "/usr/local/bin/check-storage.sh"]
+    command: ["postgres"]
     environment:
       TZ: ${TIMEZONE}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgresql-password
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       POSTGRES_INITDB_ARGS: --data-checksums
+      POSTGRES_SYSTEM_IDENTIFIER: ${POSTGRES_SYSTEM_IDENTIFIER:-}
+      POSTGRES_COMPOSE_MODE: ${POSTGRES_COMPOSE_MODE:-existing}
+      POSTGRES_HOST_DATA: &postgres-data ${POSTGRES_HOST_DATA:-${DOCKER_VOLUMES}/postgresql/data}
     secrets:
       - postgresql-password
     volumes:
-      - ${DOCKER_VOLUMES}/postgresql/data:/var/lib/postgresql
+      - type: bind
+        source: *postgres-data
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+      - ./config/check-storage.sh:/usr/local/bin/check-storage.sh:ro
       - ./config/initdb:/docker-entrypoint-initdb.d
     ports:
       - 5432:5432
+    expose:
+      - "5432"
     networks:
       - proxy
-    depends_on:
-      postgresql-init:
-        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    x-kubernetes:
+      omitEnvironment: [POSTGRES_COMPOSE_MODE]
+      workload:
+        omitPublishedPorts: true
     labels:
       traefik.enable: false
       homepage.group: Storage

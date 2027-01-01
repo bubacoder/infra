@@ -1,0 +1,81 @@
+---
+- name: Protect the shared-host Cilium installation boundary
+  become: true
+  block:
+    - name: Check that the selected server did not change since preflight
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s.service
+        follow: false
+      register: k3s_cilium_service
+
+    - name: Require the dedicated shared-host preflight
+      ansible.builtin.assert:
+        that:
+          - k3s_existing_network == 'cilium'
+          - k3s_cilium_preflight_installed == k3s_cilium_service.stat.exists
+        fail_msg: Shared-host networking requires an untouched first installation or matching managed server state.
+
+    - name: Inspect Cilium directories without following redirects
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+      loop:
+        - /etc/rancher/k3s/config.yaml.d
+        - /var/lib/rancher/k3s/server
+        - /var/lib/rancher/k3s/server/manifests
+      register: k3s_cilium_directories
+
+    - name: Reject pre-existing directories on first install and unsafe directories on reapply
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists == k3s_cilium_service.stat.exists
+          - not item.stat.exists or (item.stat.isdir and item.stat.uid == 0 and not item.stat.wgrp and not item.stat.woth)
+        fail_msg: Unexpected or unsafe Cilium directory; no existing state was adopted.
+      loop: "{{ k3s_cilium_directories.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stage the pinned networking files only for a new server
+      ansible.builtin.include_tasks: configure.yaml
+      when: not k3s_cilium_service.stat.exists
+
+    - name: Validate the staged or existing networking configuration without repairing drift
+      when: k3s_cilium_service.stat.exists or not ansible_check_mode
+      block:
+        - name: Inspect all server configuration entries including hidden files
+          ansible.builtin.find:
+            paths: /etc/rancher/k3s/config.yaml.d
+            file_type: any
+            hidden: true
+          register: k3s_cilium_entries
+
+        - name: Permit only the managed Cilium server drop-in
+          ansible.builtin.assert:
+            that:
+              - k3s_cilium_entries.skipped_paths | length == 0
+              - k3s_cilium_entries.files | map(attribute='path') | list == ['/etc/rancher/k3s/config.yaml.d/20-bootstrap-cilium.yaml']
+            fail_msg: Extra, missing or unreadable K3s configuration requires separate review.
+
+        - name: Inspect the two pinned files without following symlinks
+          ansible.builtin.stat:
+            path: "{{ item.path }}"
+            follow: false
+            get_mime: false
+            checksum_algorithm: sha256
+          loop:
+            - path: /etc/rancher/k3s/config.yaml.d/20-bootstrap-cilium.yaml
+              source: cilium-network.yaml
+            - path: /var/lib/rancher/k3s/server/manifests/bootstrap-cilium.yaml
+              source: cilium-chart.yaml
+          register: k3s_cilium_pins
+
+        - name: Require the original private, root-owned Cilium configuration and chart
+          ansible.builtin.assert:
+            that:
+              - item.stat.isreg | default(false)
+              - item.stat.uid == 0 and item.stat.gid == 0 and item.stat.mode == '0600'
+              - item.stat.nlink == 1
+              - item.stat.checksum == lookup('ansible.builtin.file', role_path + '/../../../kubernetes/cilium/' + item.item.source, rstrip=false) | hash('sha256')
+            fail_msg: Cilium state differs; automatic migration, upgrade and repair are refused.
+          loop: "{{ k3s_cilium_pins.results }}"
+          no_log: true

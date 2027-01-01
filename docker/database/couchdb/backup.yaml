@@ -8,3 +8,8 @@ files:
   ignore:
     # Live database shards, system files and indexes are covered by the staged CouchDB export.
     - /couchdb/data
+runtime:
+  kubernetes:
+    namespace: database-couchdb
+    workload: couchdb
+    container: couchdb

@@ -8,3 +8,8 @@ files:
   ignore:
     # Live PostgreSQL cluster is covered by the logical database and roles exports.
     - /authentik/postgresql
+runtime:
+  kubernetes:
+    namespace: core-authentik
+    workload: postgresql
+    container: authentik-postgresql

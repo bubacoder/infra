@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-Inventory of **69 tracked Compose stacks and 87 distinct stack/service pairs**.
+Inventory of **69 tracked Compose stacks and 86 distinct stack/service pairs**.
 Base files follow `docker/<stack>/<basename>.yaml`. Three service declarations
 are repeated in hardware overlays; those are not additional services. The
 Immich hardware overlay also changes non-service configuration.
@@ -14,7 +14,7 @@ initialization services and platform services, not just user-facing containers.
 Classification totals: **50 U, 21 F, 8 H and 8 P**. The 21 file candidates
 include Homepage/WebDAV and exclude the separately owned Traefik file sink.
 
-This is a source/configuration inventory, **not a certification that 87 services
+This is a source/configuration inventory, **not a certification that 86 services
 are deployed, convertible or completely logged**:
 
 - Inspected tracked base/overlay declarations, backup exclusions, selected public
@@ -90,7 +90,7 @@ an init container. No application has been marked fully covered.
 | core/authentik | worker | U | Distinct worker diagnostics, not interchangeable with server logs |
 | core/crowdsec | crowdsec | P | Native LAPI already managed separately; Docker acquisition mounts are inputs, not its output logs |
 | core/homepage | homepage | F | Dedicated `/app/logs` mount and public `logpath` setting, not found through backup hints |
-| core/docker-socket-proxy | docker-socket-proxy | P | Docker API proxy shared by Homepage and CrowdSec; review its role separately for Kubernetes |
+| core/docker-socket-proxy | docker-socket-proxy | P | Optional Compose Homepage discovery only; production K3s has no consumer and the container is stopped |
 | core/kopia | kopia-b2 | F | `/app/logs` mount/backup hint; backup paths sensitive; settle future backup architecture first |
 | core/traefik | traefik | P | Docker general/access file sinks under `/logs`; native ingress logging is separately managed |
 | core/traefik | logrotate | H | Rotates Docker Traefik files; not a log source/collector or automatic k3s dependency |
@@ -105,8 +105,7 @@ an init container. No application has been marked fully covered.
 | database/mongodb | mongodb | U | Verify startup/runtime logger destination and verbosity |
 | database/mssql-server | mssql-server-init | H | Initialization diagnostics and credential exposure |
 | database/mssql-server | mssql-server | U | Inspect exact image's error-log behavior; no confirmed source path in this inventory |
-| database/postgresql | postgresql-init | H | Initialization output; do not ship logical backup artifacts as logs |
-| database/postgresql | postgresql | U | Review `logging_collector`/destination at migration; `pg_logical` is not a log directory |
+| database/postgresql | postgresql | U | Preserve startup guard diagnostics; review `logging_collector`/destination at migration. Exclude DB files and logical backups. |
 
 ### Development
 

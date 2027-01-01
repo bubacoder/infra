@@ -1,0 +1,43 @@
+# Host-network Home Assistant is not an ordinary labctl-routed backend:
+# the converter cannot emit a Cilium ingress grant for a hostNetwork Pod.
+# This explicit route keeps the existing localaccess boundary and selects the
+# host-networked Pod through the node address. Keep it outside labctl receipts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: homeassistant-host-route
+  namespace: automation-homeassistant
+  labels:
+    app.kubernetes.io/name: automation-homeassistant
+    app.kubernetes.io/instance: homeassistant
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: automation-homeassistant
+    app.kubernetes.io/instance: homeassistant
+  ports:
+    - name: http
+      protocol: TCP
+      port: 8123
+      targetPort: 8123
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: homeassistant-host-route
+  namespace: automation-homeassistant
+  labels:
+    app.kubernetes.io/name: automation-homeassistant
+    app.kubernetes.io/instance: homeassistant
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`ha.example.invalid`)
+      middlewares:
+        - name: localaccess@file
+      services:
+        - name: homeassistant-host-route
+          port: 8123
+          scheme: http

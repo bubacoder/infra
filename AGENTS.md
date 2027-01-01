@@ -42,3 +42,20 @@ Docker Compose. Shared documentation is the source of truth for humans and agent
 
 Discover available commands with `task --list-all`; their definitions live in
 [Taskfile.yaml](Taskfile.yaml) and its included task files.
+
+## Kubernetes migration project
+
+The project charter and current migration state are
+maintained under `config/recovery/k8s-migration/`.
+
+When working on the migration:
+
+- Read the charter, roadmap and current status.
+- Focus on the currently assigned task.
+- Respect existing architectural decisions and constraints.
+- Prioritize migration completion over optional improvements.
+- Avoid unrelated refactoring and speculative redesign.
+- Validate changes before marking tasks complete.
+- Update the persistent project state before ending a session.
+- Do not perform destructive infrastructure operations
+  or cutover without explicit approval.

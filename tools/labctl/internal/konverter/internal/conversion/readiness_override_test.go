@@ -5,9 +5,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
 	"github.com/compose-spec/compose-go/v2/types"
 	appsv1 "k8s.io/api/apps/v1"
 )
+
+func TestHTTPReadiness(t *testing.T) {
+	service := types.ServiceConfig{ContainerSpec: types.ContainerSpec{Image: "example.invalid/app:1"}}
+	http := &projectinput.HTTPReadiness{Port: 8065, Path: "/api/v4/system/ping"}
+	opts := Options{WorkloadOverrides: map[string]WorkloadOverride{"worker": {ReadinessHTTP: http}}}
+	result, err := ConvertWithOptions(projectWith(service), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, obj := range result.Objects {
+		if d, ok := obj.(*appsv1.Deployment); ok {
+			container := d.Spec.Template.Spec.Containers[0]
+			probe := container.ReadinessProbe
+			found = probe != nil && probe.HTTPGet != nil && probe.HTTPGet.Port.IntVal == 8065 &&
+				probe.HTTPGet.Path == http.Path && probe.HTTPGet.Host == "" && probe.Exec == nil && container.LivenessProbe == nil
+		}
+	}
+	if !found {
+		t.Fatal("expected Pod-only HTTP readiness")
+	}
+	for _, bad := range []projectinput.HTTPReadiness{{Port: 0, Path: "/"}, {Port: 65536, Path: "/"}, {Port: 80, Path: "//foreign"}, {Port: 80, Path: "/../admin"}, {Port: 80, Path: "/?secret"}} {
+		opts.WorkloadOverrides["worker"] = WorkloadOverride{ReadinessHTTP: &bad}
+		if _, err := ConvertWithOptions(projectWith(service), opts); err == nil {
+			t.Fatal("accepted invalid HTTP probe", bad)
+		}
+	}
+	opts.WorkloadOverrides["worker"] = WorkloadOverride{ReadinessHTTP: http, ReadinessCommand: []string{"true"}}
+	if _, err := ConvertWithOptions(projectWith(service), opts); err == nil {
+		t.Fatal("accepted conflicting probes")
+	}
+	opts.WorkloadOverrides["worker"] = WorkloadOverride{ReadinessHTTP: http}
+	service.HealthCheck = &types.HealthCheckConfig{Test: types.HealthCheckTest{"CMD", "true"}}
+	if _, err := ConvertWithOptions(projectWith(service), opts); err == nil {
+		t.Fatal("replaced existing healthcheck")
+	}
+}
 
 func TestExplicitReadinessCommand(t *testing.T) {
 	project := projectWith(types.ServiceConfig{ContainerSpec: types.ContainerSpec{Image: "example.invalid/worker:1"}})

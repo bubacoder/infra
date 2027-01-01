@@ -4,7 +4,7 @@ services:
     image: lscr.io/linuxserver/homeassistant:2026.11.3@sha256:eb0569bc38f0910bd6bce9b813e87bc72b985aa30787f659c496a8a19d1bd8ae
     container_name: homeassistant
     restart: unless-stopped
-    network_mode: host
+    network_mode: ${HOMEASSISTANT_NETWORK_MODE:-host}
     hostname: ${PRIMARY_NODE}
     environment:
       PUID: ${PUID}
@@ -12,8 +12,6 @@ services:
       TZ: ${TIMEZONE}
     volumes:
       - ${DOCKER_VOLUMES}/homeassistant:/config
-    expose:
-      - 8123 # Web UI
     # devices:
     #   - /path/to/device:/path/to/device  # optional
     labels:
@@ -26,3 +24,6 @@ services:
       homepage.icon: home-assistant.png
       homepage.href: https://ha.${MYDOMAIN}/
       homepage.description: Open source home automation
+    x-kubernetes:
+      hostNetwork: true
+      disableTraefik: true

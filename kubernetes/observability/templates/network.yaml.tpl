@@ -42,6 +42,15 @@ spec:
               app.kubernetes.io/instance: {{ $.Release.Name }}
               app.kubernetes.io/component: {{ $source }}
         {{- end }}
+        {{- if and (eq $component "query") $.Values.query.crowdsec.enabled }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.query.crowdsec.namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: crowdsec-loki-agent
+              app.kubernetes.io/component: log-processor
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ if eq $component "loki" }}3100{{ else if eq $component "prometheus" }}9090{{ else if or (eq $component "query") (eq $component "kube-state-metrics") }}8080{{ else if eq $component "fluent-bit" }}2020{{ else }}9100{{ end }}
@@ -84,6 +93,7 @@ spec:
         - {protocol: TCP, port: 8081}
         - {protocol: TCP, port: 2020}
         - {protocol: TCP, port: 9100}
+        - {protocol: TCP, port: 9093}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

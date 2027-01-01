@@ -15,3 +15,8 @@ files:
   ignore:
     # Live PostgreSQL cluster is covered by logical exports of all databases and roles.
     - /postgresql/data
+runtime:
+  kubernetes:
+    namespace: database-postgresql
+    workload: postgresql
+    container: postgresql

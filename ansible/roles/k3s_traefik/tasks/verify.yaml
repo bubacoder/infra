@@ -28,6 +28,19 @@
       loop_control:
         loop_var: k3s_traefik_verify_kind
 
+    - name: Wait for the Traefik Deployment to exist before reading its JSON
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, --namespace=kube-system, get, deployment, traefik, -o=json]
+      register: k3s_traefik_deployment
+      changed_when: false
+      failed_when: false
+      until:
+        - k3s_traefik_deployment.rc == 0
+        - (k3s_traefik_deployment.stdout | default('') | trim | length) > 0
+      retries: 60
+      delay: 5
+      no_log: true
+
     - name: Wait for Helm to publish the intended controller template, not an old Ready deployment
       ansible.builtin.command:
         argv: [/usr/local/bin/k3s, kubectl, --namespace=kube-system, get, deployment, traefik, -o=json]

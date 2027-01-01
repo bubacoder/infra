@@ -223,6 +223,29 @@ services:
         readinessCommand: [sh, -c, "test -f /tmp/ready"]
 ```
 
+`bindSources` maps an existing bind **target** to a Kubernetes-only absolute
+source. Values may reference stack environment variables and must resolve to
+a clean absolute path. The target must exist and be unique. This is useful for
+a relative development bind that must remain unchanged in Compose:
+
+```yaml
+x-kubernetes:
+  workload:
+    bindSources:
+      /usr/share/nginx/html: ${DOCKER_VOLUMES}/dev-sites/content
+```
+
+The source must exist on the node; conversion does not copy data. Storage
+policy may map the resulting absolute bind to a generated PVC, so verify the
+plan and populate that claim. Missing variables, relative results, unknown
+targets and non-bind mounts fail conversion.
+
+For an HTTP-only application without a Compose healthcheck, use
+`readinessHTTP: {port: 8065, path: /api/v4/system/ping}` instead of
+`readinessCommand`. This probes the Pod IP on ordinary Pod networking.
+Specify an absolute path without query, fragment or credentials. Verify the
+response body and ingress separately. Neither probe restarts the container.
+
 Selections must exist and are diagnosed. Mount omissions require absolute binds
 with the declared read-only or writable access. Omitting a writable bind changes
 where application writes go and requires an explicit data review. Port omission

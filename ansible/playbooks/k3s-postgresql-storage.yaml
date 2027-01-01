@@ -1,0 +1,104 @@
+---
+- name: Publish existing PostgreSQL storage for a reviewed single-node host
+  hosts: k3s_existing_hosts
+  gather_facts: false
+  become: true
+  vars:
+    pg_gate_dir: /usr/local/lib/infra-postgresql
+    pg_gate_unit: /etc/systemd/system/infra-postgresql-storage.service
+  tasks:
+    - name: Require independent approval and literal mount metadata
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_existing_hosts'] | length == 1
+          - k3s_postgresql_storage_acknowledged | default(false) | bool
+          - k3s_pg_parent is match('^(/[a-zA-Z0-9_@.-]+)+\Z')
+          - k3s_pg_mountpoint is match('^/([a-zA-Z0-9_@.-]+/)*[a-zA-Z0-9_@.-]*\Z')
+          - k3s_pg_fsroot is match('^/[a-zA-Z0-9_@./-]*\Z')
+          - k3s_pg_uuid is match('^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\Z')
+          - k3s_pg_uuid != '00000000-0000-0000-0000-000000000000'
+          - k3s_pg_parent == k3s_pg_mountpoint or k3s_pg_parent.startswith(k3s_pg_mountpoint.rstrip('/') + '/')
+          - k3s_pg_parent is not search('/\.{1,2}(/|$)')
+          - k3s_pg_fsroot is not search('//|/\.{1,2}(/|$)')
+          - k3s_pg_mountpoint == '/' or not k3s_pg_mountpoint.endswith('/')
+          - k3s_pg_fsroot == '/' or not k3s_pg_fsroot.endswith('/')
+          - k3s_pg_fstype in ['btrfs', 'ext4']
+          - k3s_pg_gid in [0, 999]
+        fail_msg: Select one approved host with independently verified PostgreSQL storage pins.
+
+    - name: Inspect installation targets without following symlinks
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+      loop:
+        - "{{ pg_gate_dir }}"
+        - "{{ pg_gate_unit }}"
+        - "{{ pg_gate_dir }}/check_local_storage.py"
+        - "{{ pg_gate_dir }}/publish_postgresql_storage.py"
+      register: pg_gate_paths
+
+    - name: Refuse unsafe, incomplete or foreign installation paths
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists == pg_gate_paths.results[0].stat.exists
+          - not item.stat.exists or (item.stat.uid == 0 and not item.stat.wgrp and not item.stat.woth)
+          - not item.stat.exists or (item.stat.isdir if item.item == pg_gate_dir else (item.stat.isreg and item.stat.nlink == 1))
+      loop: "{{ pg_gate_paths.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Require exact managed scripts and unit on reapply
+      when: pg_gate_paths.results[0].stat.exists
+      block:
+        - name: Read existing installation privately
+          ansible.builtin.slurp:
+            src: "{{ item }}"
+          loop: "{{ pg_gate_paths.results[1:] | map(attribute='item') | list }}"
+          register: pg_gate_existing
+          no_log: true
+
+        - name: Reject drift before touching installed files
+          ansible.builtin.assert:
+            that:
+              - pg_gate_existing.results[0].content | b64decode == lookup('ansible.builtin.template', 'infra-postgresql-storage.service.j2')
+              - pg_gate_existing.results[1].content | b64decode == lookup('ansible.builtin.file', playbook_dir + '/../../scripts/check_local_storage.py', rstrip=false)
+              - pg_gate_existing.results[2].content | b64decode == lookup('ansible.builtin.file', playbook_dir + '/../../scripts/publish_postgresql_storage.py', rstrip=false)
+          no_log: true
+
+    - name: Install the host gate only on an empty installation path
+      when: not pg_gate_paths.results[0].stat.exists
+      block:
+        - name: Create a root-owned helper directory
+          ansible.builtin.file:
+            path: "{{ pg_gate_dir }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0700"
+
+        - name: Install the storage verifier and publisher
+          ansible.builtin.copy:
+            src: "{{ playbook_dir }}/../../scripts/{{ item }}"
+            dest: "{{ pg_gate_dir }}/{{ item }}"
+            owner: root
+            group: root
+            mode: "0600"
+          loop: [check_local_storage.py, publish_postgresql_storage.py]
+
+        - name: Install the boot-time storage dependency
+          ansible.builtin.template:
+            src: infra-postgresql-storage.service.j2
+            dest: "{{ pg_gate_unit }}"
+            owner: root
+            group: root
+            mode: "0644"
+
+    - name: Enable the boot-local bind without restarting K3s
+      ansible.builtin.systemd_service:
+        name: infra-postgresql-storage.service
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: not ansible_check_mode

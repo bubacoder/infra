@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
@@ -28,6 +29,12 @@ func autoBindClaims(project *types.Project, storage StorageOptions, nfs map[stri
 			}
 			if filepath.Clean(volume.Source) != volume.Source || volume.Source == "/" {
 				return storage, fmt.Errorf("automatic bind classification requires clean absolute paths")
+			}
+			if slices.Contains(storage.HostPaths, volume.Source) {
+				if _, ok := nfs[volume.Source]; ok {
+					return storage, fmt.Errorf("hostPaths cannot overlap an NFS export")
+				}
+				continue
 			}
 			if _, ok := nfs[volume.Source]; ok {
 				continue

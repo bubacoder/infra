@@ -1,0 +1,6 @@
+version: 1
+namespace: infra-unifi-network-application
+workloadOverrides:
+  unifi-network-application:
+    omitConnections: [mongodb]
+    omitPublishedPorts: true

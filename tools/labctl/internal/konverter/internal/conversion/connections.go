@@ -109,25 +109,79 @@ func parseConnectionPorts(value string) ([]connectionPort, error) {
 	return ports, nil
 }
 
+func connectionIngress(sourceNamespace, sourceService string, allowed []connectionPort) map[string]any {
+	var ports []any
+	for _, port := range allowed {
+		ports = append(ports, map[string]any{"port": strconv.Itoa(port.number), "protocol": port.protocol})
+	}
+	return map[string]any{
+		"fromEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": sourceNamespace, "k8s:app.kubernetes.io/name": sourceNamespace, "k8s:app.kubernetes.io/instance": kubeName(sourceService)}}},
+		"toPorts":       []any{map[string]any{"ports": ports}},
+	}
+}
+
+// Keep the policy identity stable across caller and port changes, including
+// explicit revocation (an empty caller map). Omission is not a deletion.
+func destinationIngress(namespace, service string, expose []string, callers map[string]string) (*unstructured.Unstructured, error) {
+	if callers == nil || len(expose) == 0 {
+		return nil, fmt.Errorf("ingressFrom requires a caller map and explicit destination expose ports")
+	}
+	svc, err := internalService(service, namespace, nil, expose)
+	if err != nil {
+		return nil, err
+	}
+	available := map[connectionPort]bool{}
+	for _, port := range svc.Spec.Ports {
+		available[connectionPort{int(port.Port), string(port.Protocol)}] = true
+	}
+	ingress := []any{}
+	for _, caller := range sortedStrings(callers) {
+		ns, source, ok := strings.Cut(caller, "/")
+		if !ok || ns == namespace || len(validation.IsDNS1123Label(ns)) != 0 || !connectionServiceName.MatchString(source) {
+			return nil, fmt.Errorf("ingressFrom requires explicit callers in another namespace using namespace/Compose-service-name")
+		}
+		ports, err := parseConnectionPorts(callers[caller])
+		if err != nil {
+			return nil, err
+		}
+		for _, port := range ports {
+			if !available[port] {
+				return nil, fmt.Errorf("ingressFrom port and protocol must match destination expose")
+			}
+		}
+		ingress = append(ingress, connectionIngress(ns, source, ports))
+	}
+	if len(ingress) == 0 {
+		// Cilium rejects ingress: [] and can retain the previous allow.
+		// Its default-deny rule selects no peers and preserves other grants.
+		ingress = []any{map[string]any{}}
+	}
+	name := hashedName("allow-from-"+service, namespace+"\x00"+service, 63)
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
+		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": map[string]any{
+			"app.kubernetes.io/managed-by": "konverter", "app.kubernetes.io/name": namespace, "app.kubernetes.io/instance": kubeName(service),
+		}},
+		"spec": map[string]any{
+			"description":      "Destination-owned cross-namespace ingress",
+			"endpointSelector": map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": namespace, "app.kubernetes.io/instance": kubeName(service)}},
+			"ingress":          ingress,
+		},
+	}}, nil
+}
+
 func connectionPolicy(sourceNamespace, sourceService string, c connection) *unstructured.Unstructured {
 	// Tuple hashing avoids collisions between callers whose hyphen-joined names
 	// look identical. Stable caller/id names permit updating a connection in place.
 	identity := strings.Join([]string{sourceNamespace, sourceService, c.id}, "\x00")
 	name := hashedName("connect-"+sourceNamespace+"-"+sourceService+"-"+c.id, identity, 63)
-	var ports []any
-	for _, port := range c.ports {
-		ports = append(ports, map[string]any{"port": strconv.Itoa(port.number), "protocol": port.protocol})
-	}
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "cilium.io/v2", "kind": "CiliumNetworkPolicy",
 		"metadata": map[string]any{"name": name, "namespace": c.namespace, "labels": map[string]any{"app.kubernetes.io/managed-by": "konverter", "app.kubernetes.io/name": sourceNamespace, "app.kubernetes.io/instance": kubeName(sourceService)}},
 		"spec": map[string]any{
 			"description":      "Explicit caller-owned cross-namespace ingress",
 			"endpointSelector": map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": c.namespace, "app.kubernetes.io/instance": kubeName(c.service)}},
-			"ingress": []any{map[string]any{
-				"fromEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": sourceNamespace, "k8s:app.kubernetes.io/name": sourceNamespace, "k8s:app.kubernetes.io/instance": kubeName(sourceService)}}},
-				"toPorts":       []any{map[string]any{"ports": ports}},
-			}},
+			"ingress":          []any{connectionIngress(sourceNamespace, sourceService, c.ports)},
 		},
 	}}
 }

@@ -1,7 +1,7 @@
 # Authentik on Kubernetes
 
 The `k3s` profile runs a separate Authentik instance at
-`https://sso.k3s.misiko.li`. It does not share colony's database, users, MFA,
+`https://sso.example.invalid`. It does not share colony's database, users, MFA,
 sessions or signing keys. The shared Compose stack remains the application
 source for both backends.
 
@@ -52,7 +52,7 @@ source. Keep the break-glass `akadmin` account separate from daily access.
 
 1. Agree on each person's username, email and ordinary access groups. Do not copy
    colony users or infer access from an email address.
-2. Sign in as an administrator at `https://sso.k3s.misiko.li/if/admin/`.
+2. Sign in as an administrator at `https://sso.example.invalid/if/admin/`.
 3. Under **Directory > Users**, create an active internal user with the agreed
    username and email. Use a real email controlled by that person for
    applications that require an email claim; do not mark it verified merely
@@ -93,7 +93,7 @@ source, verified-email and admission-policy procedure is in
 1. Register a Google web OAuth client with the exact redirect URI:
 
    ```text
-   https://sso.k3s.misiko.li/source/oauth/callback/google/
+   https://sso.example.invalid/source/oauth/callback/google/
    ```
 
 2. Store the client ID and secret privately as
@@ -144,10 +144,86 @@ Retaining them is not credential revocation; review any existing provider
 sessions and credentials before relying on revocation.
 
 ForwardAuth onboarding through the helper currently rejects Kubernetes targets
-before contacting Authentik or editing Docker callback routes. The bootstrap
-Traefik compiler does not yet support an authentication middleware adapter.
-Do not remove the three local-only middleware overrides until a reviewed
-Kubernetes middleware/callback deployment path and acceptance tests exist.
+before contacting Authentik or editing Docker callback routes. Use the
+following adapter only with existing, verified providers.
+
+## Protected route rehearsal
+
+Restore the original Authentik database, files and key on an isolated
+destination. Verify the issuer, users, MFA, application bindings, embedded
+outpost membership and recovery account. Keep the trial identity separate.
+The adapter expects the generated `server` Service in `core-authentik` on
+TCP 9000, cluster domain `cluster.local`, and a trusted Traefik controller
+with explicit network access. Verify Service ownership and endpoints before
+forwarding any requests or cookies.
+
+Select both sides for each application. For an Adminer canary, merge into
+the existing `k3s.traefik` settings (`k3s_traefik` on the existing host):
+
+```yaml
+middlewares: [localaccess, localaccess-authentik, https-only, security-headers]
+forward_auth_apps: [adminer]
+```
+
+Keep all other required middleware selections. Use the provider slug from
+[apps.yaml](../docker/core/authentik/config/apps.yaml). Only matching
+single-app [callback routes](../docker/core/traefik/config/dynamic/authentik-outposts.yml)
+are projected. Each is HTTPS-only, priority 100, local-only, and limited
+to the exact host and `/outpost.goauthentik.io/` prefix. It goes to the
+outpost without a recursive auth check. Normal requests use the local
+allowlist followed by ForwardAuth. The adapter does not create providers.
+
+In the stack converter file, set [requireForwardAuth](../config-example/profiles/kubernetes/converter/adminer.yaml)
+to the Compose **service key** and actual hostname. Use `code-server` with
+`code.<domain>`, `uptime-kuma` with `uptime-kuma.<domain>`, `scrutiny-web`
+with `scrutiny.<domain>` and `kopia-b2` with `kopia-b2.<domain>`. Adminer,
+Code Server and Uptime Kuma otherwise retain their trial local-only overrides.
+The option requires one matching TLS route, no published ports or host
+network, and `localaccess-authentik@file`. Review direct access, other
+policies and routes separately. Preview through labctl before activation.
+
+Using isolated DNS with the provider's exact external URL (including port),
+test authenticated access, anonymous redirect, callbacks, group denial,
+logout, revoked access, and failure with the outpost unreachable. Check
+untrusted client IPs and spoofed forwarding headers from outside the LAN.
+Reject any application response on denial or outage. Fence the route
+before removing its callback or reverting settings. Keep Kopia inaccessible
+until these checks pass; its dashboard depends on this boundary.
+
+Offline proxy regression with the two cached digest-pinned images in
+[`test_forward_auth.py`](../tests/docker/test_forward_auth.py):
+
+```sh
+RUN_FORWARD_AUTH_DRILL=1 python3 -m unittest -v tests.docker.test_forward_auth
+```
+
+The containers share an isolated loopback network. This tests the compiled
+file middleware, synthetic Adminer router, callback scope, forwarding headers
+and outpost failure. The mock provider cannot verify MFA, issuer, TLS trust,
+the Kubernetes CRD provider or source addresses across ServiceLB.
+
+On 2026-12-24 the compiled policy and converted `adminer-ingress` were also
+exercised on the disposable K3s VM behind its bundled Traefik. The policy was
+mounted through the Kubernetes file provider and the application used the
+Kubernetes CRD provider. Mock Services stood in for the outpost and backend
+only; the Pod was not the Authentik container. The matrix was:
+
+| Request | Response |
+| --- | --- |
+| No outpost cookie | 302 to `https://sso.apps.example.invalid/` |
+| Forbidden cookie | 403, backend not reached |
+| Authorized cookie | 200, one backend hit |
+| Callback path | 200 from the outpost without recursive auth |
+| `outpost.goauthentik.io-evil` | 302 through ForwardAuth |
+| Foreign Host | 404 |
+| Authorized cookie with all outpost endpoints removed | 500, no backend hit |
+
+Observed `X-Forwarded-Host`, `X-Forwarded-Proto` and `X-Forwarded-Uri` matched
+the original request. Wait for EndpointSlice removal before interpreting an
+outage test: cached Service endpoints can briefly produce a false pass.
+This verifies CRD routing, middleware-to-Service connectivity and failover
+behavior. It does not verify a restored Authentik provider, MFA, issuer,
+signing keys, trusted certificates or client addresses across ServiceLB.
 
 ## Gitea
 
@@ -208,7 +284,7 @@ Readiness over HTTPS:
 
 ```sh
 curl --fail --silent --show-error \
-  https://sso.k3s.misiko.li/-/health/ready/
+  https://sso.example.invalid/-/health/ready/
 ```
 
 Readiness does not prove user login, group denial, revocation, logout, session

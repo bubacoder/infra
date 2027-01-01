@@ -96,6 +96,7 @@ services:
       environment:
         DOCKER_VOLUMES: /labctl-fresh-code-server
         ADMIN_HOME: /labctl-fresh-code-server
+        CODE_SERVER_REPOS_HOST_PATH: /labctl-fresh-code-server/repos
       secrets:
         PASSWORD: {file: "secrets/code-server/PASSWORD"}
 

@@ -3,7 +3,10 @@ package conversion
 import (
 	"fmt"
 	"maps"
+	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/diagnostic"
@@ -39,7 +42,16 @@ func applyWorkloadOverrides(project *types.Project, input *projectinput.Metadata
 		if override.ReadinessCommand != nil && len(override.ReadinessCommand) == 0 {
 			return nil, nil, nil, fmt.Errorf("readiness command must not be empty")
 		}
-		if len(override.OmitReadOnlyMounts) == 0 && len(override.OmitWritableMounts) == 0 && !override.OmitPublishedPorts && len(override.RouterMiddlewares) == 0 && len(override.OmitConnections) == 0 && len(override.ReadinessCommand) == 0 {
+		if http := override.ReadinessHTTP; http != nil {
+			if override.ReadinessCommand != nil || service.HealthCheck != nil || service.NetworkMode != "" {
+				return nil, nil, nil, fmt.Errorf("HTTP readiness requires ordinary Pod networking and no other healthcheck")
+			}
+			if http.Port < 1 || http.Port > 65535 || !path.IsAbs(http.Path) || path.Clean(http.Path) != http.Path ||
+				strings.ContainsAny(http.Path, "?#\\% \t\r\n\x00") {
+				return nil, nil, nil, fmt.Errorf("HTTP readiness requires a numeric port and clean absolute path")
+			}
+		}
+		if len(override.OmitReadOnlyMounts) == 0 && len(override.OmitWritableMounts) == 0 && !override.OmitPublishedPorts && len(override.RouterMiddlewares) == 0 && len(override.OmitConnections) == 0 && len(override.ReadinessCommand) == 0 && override.ReadinessHTTP == nil && len(override.BindSources) == 0 {
 			return nil, nil, nil, fmt.Errorf("workload override must select at least one change")
 		}
 		if len(override.ReadinessCommand) > 16 {
@@ -48,6 +60,43 @@ func applyWorkloadOverrides(project *types.Project, input *projectinput.Metadata
 		for _, arg := range override.ReadinessCommand {
 			if arg == "" || len(arg) > 8192 || strings.ContainsRune(arg, '\x00') {
 				return nil, nil, nil, fmt.Errorf("readiness command requires nonempty bounded arguments")
+			}
+		}
+		if len(override.BindSources) > 0 {
+			service.Volumes = slices.Clone(service.Volumes)
+			remaining := maps.Clone(override.BindSources)
+			env := map[string]string{}
+			for key, value := range project.Environment {
+				env[key] = value
+			}
+			if input != nil {
+				for key, value := range input.Environment[name] {
+					env[key] = value
+				}
+			}
+			for i := range service.Volumes {
+				volume := &service.Volumes[i]
+				value, selected := remaining[volume.Target]
+				if !selected {
+					continue
+				}
+				if volume.Type != "bind" || volume.Source == "" || volume.Bind == nil {
+					return nil, nil, nil, fmt.Errorf("bind source overrides require an existing bind volume")
+				}
+				source, err := expandBindSource(value, env)
+				if err != nil {
+					return nil, nil, nil, fmt.Errorf("service %s: %w", name, err)
+				}
+				volume.Source = source
+				volume.Bind = &types.ServiceVolumeBind{CreateHostPath: false}
+				diagnostics = append(diagnostics, diagnostic.Diagnostic{
+					Code: "storage", Path: "services." + name + ".x-kubernetes.workload.bindSources",
+					Message: "Kubernetes uses the explicit absolute bind source; verify the data exists on the node",
+				})
+				delete(remaining, volume.Target)
+			}
+			if len(remaining) > 0 {
+				return nil, nil, nil, fmt.Errorf("bind source overrides must name existing unique targets")
 			}
 		}
 		omit := map[string]bool{}
@@ -152,4 +201,21 @@ func applyWorkloadOverrides(project *types.Project, input *projectinput.Metadata
 		copyProject.Services[name] = service
 	}
 	return &copyProject, copyInput, diagnostics, nil
+}
+
+func expandBindSource(value string, env map[string]string) (string, error) {
+	if value == "" || len(value) > 4096 {
+		return "", fmt.Errorf("bind source must be a nonempty bounded path")
+	}
+	missing := []string{}
+	expanded := os.Expand(value, func(key string) string {
+		if env[key] == "" {
+			missing = append(missing, key)
+		}
+		return env[key]
+	})
+	if len(missing) > 0 || strings.Contains(expanded, "$") || !filepath.IsAbs(expanded) || filepath.Clean(expanded) != expanded {
+		return "", fmt.Errorf("bind source must resolve to a clean absolute path")
+	}
+	return expanded, nil
 }

@@ -9,6 +9,8 @@ defines all public resources and configuration. No new controller is installed.
 
 - Standalone Prometheus with authenticated, certificate-verified kubelet and
   container-metrics discovery; node-exporter runs as a DaemonSet.
+- Optional Alertmanager and ntfy relay for operator notifications; the webhook
+  URL is referenced through a pre-created Secret, never stored in chart values.
 - Grafana with declarative Prometheus/Loki datasources and an overview dashboard.
 - Single-process Loki with TSDB v13, filesystem chunks/index/WAL/compactor state
   on a persistent claim, replication factor one and 30-day compactor retention.
@@ -151,14 +153,21 @@ DaemonSets; backend storage does not automatically migrate.
 
 ## Collection and queries
 
-Set `collector.mode: applications` in the deployment values to collect new
-application namespaces automatically. Tail excludes `kube-*`, `cilium-*`,
-`security-*`, `default`, the release namespace and each exact name in
-`collector.excludeNamespaces` before reading files. Exclusions are based on
-names, not namespace labels; review new infrastructure namespace naming and
-extend the list as needed. The default `allowlist` mode collects only
-`collector.namespaces`. Review secret/PII exposure before enabling broad
-collection; there is no generic redactor that can guarantee safe logs.
+The default `applications` mode collects every application namespace
+automatically. Tail excludes `kube-*`, `cilium-*`, `security-crowdsec`,
+`default`, the release namespace and each exact name in
+`collector.excludeNamespaces` before reading files. Other `security-*`
+namespaces are applications and remain included, such as
+`security-cloudflared`, `security-endlessh`, `security-frigate` and
+`security-wg-easy`. Exclusions are based on names, not namespace labels;
+review new infrastructure namespace naming and extend the list as needed.
+
+`allowlist` mode collects only `collector.namespaces` for an explicitly narrow
+scope. Collection covers container stdout/stderr under `/var/log/containers`;
+host files such as `/var/log/auth.log` and application file-only logs require
+a separate reviewed input. Review secret/PII exposure and retention before
+enabling broad collection; there is no generic redactor that can guarantee safe
+logs.
 
 The collector's neutral record contains `message` (original), optional `parsed`
 JSON, `namespace`, `app`, `container`, `pod`, `node`, `stream` and `source`.
@@ -216,9 +225,68 @@ ingress are created automatically. Browser login/group denial/logout/recovery
 still require acceptance before cutover.
 
 Rules expose scrape failures, delivery errors, dropped logs and disk pressure
-in Prometheus. Notification delivery is **not configured** without an approved
-receiver. Buffer occupancy and actual notifications remain acceptance work.
+in Prometheus. Notification delivery is opt-in through `alertmanager.enabled`.
+The chart runs an Alertmanager with a small ntfy relay sidecar; the ntfy
+webhook URL is never a chart value. Pre-create a Secret with the
+`ntfy-webhook-url` key and set `alertmanager.ntfySecret` and `ntfyHost` in the
+private values. For example, from the repository root (the command does not
+print the URL):
+
+```bash
+kubectl --context colony -n observability create secret generic observability-ntfy \
+  --from-file=ntfy-webhook-url=config/profiles/colony/secrets/alertmanager/ntfy-webhook-url
+```
+
+Alertmanager storage is an `emptyDir`: silences and
+notification deduplication state do not survive Pod replacement. The relay
+only accepts Alertmanager webhooks on loopback and sends summaries to the
+configured ntfy endpoint; its egress is restricted to the configured host on
+TCP 443. A synthetic alert posted to Alertmanager reached the relay and the
+ntfy endpoint returned success (HTTP 200 from the relay handler).
+
+```bash
+python3 -m unittest tests.observability.test_alertmanager
+```
+
 CrowdSec acquisition and scheduled AI analysis remain separate integrations.
+
+### Optional CrowdSec query access
+
+The existing query ingress can optionally allow a separately managed CrowdSec
+log processor. In the public observability values, set
+`query.crowdsec.enabled: true` and select `query.crowdsec.namespace`. The
+default is disabled. The permitted source must be in that namespace and have
+both `app.kubernetes.io/name: crowdsec-loki-agent` and
+`app.kubernetes.io/component: log-processor`. Only TCP 8080 on the query
+proxy is allowed; Grafana's existing grant is unchanged. This modifies the
+existing Helm-owned policy, not the LAPI or the Loki backend policy.
+
+This is a network boundary, not authentication or a per-query authorization
+boundary: anyone able to create matching Pods in that namespace can read via
+the proxy. The agent's own egress policy and the LAPI's destination-side
+ingress policy must also permit their respective connections. Enabling this
+setting alone does not install an agent, grant LAPI access, collect logs or
+prove detection. Use the existing identity-checked observability playbook for
+any live update.
+
+CrowdSec v1.8.2's Loki source polls `query_range` forward, with a default
+limit of 100; it resets its start to the current time in streaming mode on
+restart. Its in-memory cursor advances one nanosecond past the latest returned
+timestamp. Events arriving late, events sharing the boundary timestamp when a
+page is full, or events during a restart can therefore be missed. The proxy
+caps results at 100 and returns its own successful `/ready` response without
+checking the Loki backend. A ready proxy is not evidence that acquisition is
+healthy. Before relying on it, test the pinned images with synthetic events,
+including multiple streams, timestamp ties, delayed ingestion, bursts, a Loki
+outage and agent restart; measure loss and duplicate behavior. Alert on reader
+failure and data gaps. Do not claim complete detection coverage without an
+accepted recovery strategy.
+
+The collector stores the original application message inside a JSON envelope;
+the agent must receive a parser-compatible message, not assume the envelope is
+already a Traefik or application log line. The default collector excludes
+system and security namespaces. Verify each source and privacy boundary
+separately, especially Traefik and host authentication logs.
 
 ## Tests, failure evidence and disable
 

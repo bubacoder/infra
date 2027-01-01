@@ -9,9 +9,10 @@ import (
 	"strings"
 )
 
-const ownerLabel = "labctl.misiko.li/owner"
-const stackAnnotation = "labctl.misiko.li/stack"
-const managerLabel = "labctl.misiko.li/managed-by"
+const annotationPrefix = "labctl.invalid"
+const ownerLabel = annotationPrefix + "/owner"
+const stackAnnotation = annotationPrefix + "/stack"
+const managerLabel = annotationPrefix + "/managed-by"
 const fieldManager = "labctl"
 
 // Commands is deliberately separate from Docker: conversion never falls back
@@ -30,6 +31,7 @@ type KubernetesOptions struct {
 	SecretEnvironment               map[string]map[string]secretReference
 	SecretMounts                    map[string]secretReference
 	RetireSecretKeys                map[string][]string
+	ReleaseClaims                   []string
 }
 
 type kubeObject map[string]any

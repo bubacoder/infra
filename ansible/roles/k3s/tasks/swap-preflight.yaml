@@ -42,7 +42,7 @@
       - k3s_swap_paths.results[1].stat.exists
       - k3s_swap_paths.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list | length == 0
       - not k3s_swap_paths.results[2].stat.exists
-      - not k3s_swap_paths.results[3].stat.exists
+      - k3s_swap_paths.results[3].stat.exists == (k3s_service.stat.exists and k3s_existing_network | default('flannel') == 'cilium')
       - not k3s_swap_paths.results[4].stat.exists or (k3s_swap_paths.results[4].stat.isdir | default(false) and not k3s_swap_paths.results[4].stat.islnk | default(false))
       - not k3s_service.stat.exists or (k3s_service.stat.isreg | default(false) and not k3s_service.stat.islnk | default(false) and k3s_service.stat.uid | default(-1) == 0)
       - not k3s_service.stat.exists or k3s_swap_paths.results[5].stat.exists

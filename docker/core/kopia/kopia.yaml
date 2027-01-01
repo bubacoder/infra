@@ -14,6 +14,11 @@ services:
       - apparmor:unconfined
     devices:
       - /dev/fuse:/dev/fuse:rwm
+    ports:
+      # Loopback-only host publication for the K3s host-service forwarder.
+      # The K3s route still enforces Authentik ForwardAuth; do not expose this
+      # port on the LAN.
+      - "127.0.0.1:9080:80"
     command:
       - server
       - start
@@ -37,10 +42,18 @@ services:
       # Local (source)
       - /etc:/sources/local/etc:ro
       - ${ADMIN_HOME}/repos:/sources/local/repos:ro
-      # Snapshot policy is managed by scripts/backup
-      - ${DOCKER_VOLUMES}:/sources/local/docker-volumes:ro
+      # Application files from the current K3s volume view. The source path is
+      # retained so existing Kopia policies and paired-file checks keep their
+      # identity. The old Docker tree is mounted separately for rollback only.
+      - ${K3S_VOLUME_VIEW:-/var/lib/infra/k3s-volumes}:/sources/local/docker-volumes:ro
+      - ${DOCKER_VOLUMES}:/sources/local/docker-volumes-rollback:ro
       # Snapshot policy is managed by scripts/backup
       - ${DB_BACKUP_ROOT}/latest:/sources/local/db-backups:ro
+
+      # Supplementary physical PostgreSQL source. Logical exports remain the
+      # authoritative recovery path; this preserves the current gated cluster
+      # for disaster recovery review alongside them.
+      - /run/infra-postgresql/data:/sources/local/postgresql-data:ro
 
       # NAS (source)
       - ${STORAGE_FAMILYMEDIA}:/sources/nas/family-media:ro

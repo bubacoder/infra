@@ -85,6 +85,31 @@ See the [backup guide](../../../docs/backup.md) for commands, retention and snap
 DB/repository capture is not atomic; check refs, LFS and attachment references.
 Keep runners, webhooks and outbound notifications disconnected on a test restore.
 
+### Isolated rehearsal
+
+1. Select complete, error-free snapshots from the same backup identity.
+   Record export time and both snapshot times. Restore the selected
+   `dev-gitea/<timestamp>` and application `gitea/` subtrees to **new private
+   scratch directories**. Do not mount live application data.
+2. Use `scripts.backup.runner.verify_export` with `load_target("dev/gitea")`
+   on the restored export. Run SQLite `PRAGMA integrity_check` read-only;
+   verify all paths in `backup.yaml`. Refuse an unexpected live DB or
+   sidecars in the paired tree. Install a copy of the validated export as
+   `/data/gitea/gitea.db` in disposable storage.
+3. Use the pinned image as the Git user with no external network, no published
+   ports, no container socket and writable scratch space only. Run `git fsck
+   --full` on the bare repositories and compare the non-wiki repository and
+   valid HEAD counts to the DB. Clone a nonempty repository using local
+   transport (`--no-local`) and compare HEADs.
+4. On the **copy only**, use `gitea config edit-ini --apply-env` to select
+   the restored SQLite path and repository root, loopback HTTP and offline
+   mode. Disable SSH, mail, Actions, cron and registration. Keep outbound
+   traffic blocked. Give Gitea a writable temporary `GIT_CONFIG_GLOBAL`;
+   `/dev/null` prevents startup because Gitea sets its Git identity.
+5. Test `/api/healthz`, `/user/login` and `/api/v1/user` with a disposable
+   non-admin created only in the isolated copy. Discard test copies after
+   recording aggregate results. This does not test existing users or SSO.
+
 ### Post-restore check
 
 Restore the original config/secret key and paired repositories with the DB. Sign

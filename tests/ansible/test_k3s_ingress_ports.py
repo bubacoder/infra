@@ -147,6 +147,43 @@ class ManagedIngressPortTests(unittest.TestCase):
             result = self.run_play([guard], values)
             self.assertEqual(result.returncode == 0, succeeds, result.stdout + result.stderr)
 
+    def test_traefik_waits_for_deployment_json_before_parsing(self):
+        tasks = yaml.safe_load((MANAGED_ROLE / "tasks/verify.yaml").read_text())[0]["block"]
+        names = [task.get("name") for task in tasks]
+        gate_name = "Wait for the Traefik Deployment to exist before reading its JSON"
+        parse_name = "Wait for Helm to publish the intended controller template, not an old Ready deployment"
+        self.assertLess(names.index(gate_name), names.index(parse_name))
+        gate = tasks[names.index(gate_name)]
+        self.assertFalse(gate.get("failed_when", True))
+        self.assertTrue(any("k3s_traefik_deployment.stdout | default('') | trim | length" in condition for condition in gate["until"]))
+        self.assertEqual(gate["retries"], 60)
+
+    def test_servicelbd_wait_reads_json_items_key(self):
+        tasks = yaml.safe_load((ROLE / "tasks/ingress-verify.yaml").read_text())
+        wait = next(task for task in tasks if task.get("name") == "Wait for the matching ServiceLB DaemonSet to reconcile and become ready")
+        daemonset = {
+            "metadata": {"generation": 1},
+            "status": {
+                "observedGeneration": 1,
+                "desiredNumberScheduled": 1,
+                "numberReady": 1,
+                "numberAvailable": 1,
+                "updatedNumberScheduled": 1,
+            },
+            "spec": {"template": {"spec": {"containers": [{"ports": [{"hostPort": 18080}, {"hostPort": 18443}]}]}}},
+        }
+        play = [
+            {"ansible.builtin.set_fact": {"k3s_ingress_lb": {"rc": 0, "stdout": "{{ synthetic_daemonsets }}"}}},
+            {"ansible.builtin.assert": {"that": wait["until"]}},
+        ]
+        values = {
+            "synthetic_daemonsets": json.dumps({"items": [daemonset]}),
+            "k3s_ingress_http_port": 18080,
+            "k3s_ingress_https_port": 18443,
+        }
+        result = self.run_play(play, values)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_existing_host_playbook_prepares_compiled_inputs_without_disclosing_token(self):
         with tempfile.TemporaryDirectory(dir="/tmp/opencode" if Path("/tmp/opencode").is_dir() else None) as temp:  # noqa: S108
             directory = Path(temp)
@@ -182,7 +219,6 @@ class ManagedIngressPortTests(unittest.TestCase):
                 )
             )
             plays = yaml.safe_load((ROOT / "ansible/playbooks/k3s-existing-host.yaml").read_text())
-            plays[0].pop("roles")
             plays[0]["gather_facts"] = False
             plays[0]["pre_tasks"][2]["ansible.builtin.command"]["chdir"] = str(ROOT)
             plays[0]["tasks"] = [

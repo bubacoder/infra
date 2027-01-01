@@ -9,6 +9,7 @@
           - k3s_existing_host_acknowledged | default(false) | bool
           - k3s_swap_enabled | default(false) | bool
           - k3s_ingress_ports_enabled | default(false) | bool
+          - k3s_existing_network | default('flannel') in ['flannel', 'cilium']
         fail_msg: Review the target, swap and ingress requirements and explicitly enable both shared-host profiles.
     - name: Require exactly one explicitly selected existing host
       ansible.builtin.assert:
@@ -44,5 +45,35 @@
       name: "{{ inventory_hostname }}"
       target: existing-host
       k3s: {crowdsec: {enabled: false}}
-  roles:
-    - k3s
+  tasks:
+    - name: Inspect the original host before staging any networking files
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: preflight
+
+    - name: Refuse implicit Cilium removal
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: check-absent
+      when: k3s_existing_network | default('flannel') == 'flannel'
+
+    - name: Prepare or validate the explicitly selected shared-host Cilium profile
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: existing-host
+      vars:
+        k3s_cilium_preflight_installed: "{{ k3s_service.stat.exists }}"
+      when: k3s_existing_network | default('flannel') == 'cilium'
+
+    - name: Install the pinned server after network preparation
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: install
+
+    - name: Verify the selected Cilium rollouts after server readiness
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: verify
+      when:
+        - k3s_existing_network | default('flannel') == 'cilium'
+        - not ansible_check_mode

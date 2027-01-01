@@ -19,6 +19,7 @@ type Result struct {
 
 // Options supplies explicit conversion policies and immutable input snapshots.
 type Options struct {
+	RequireForwardAuth map[string]string
 	// AllowPodNetworking explicitly accepts that named Compose networks are not
 	// attached, isolated, or given Docker DNS aliases by Kubernetes.
 	AllowPodNetworking           bool
@@ -39,6 +40,7 @@ type Options struct {
 	NFSInventory                 *storageinventory.Inventory
 	Namespace                    string
 	WorkloadOverrides            map[string]WorkloadOverride
+	IngressFrom                  map[string]map[string]string
 	Devices                      devicepolicy.Options
 	Access                       map[string]ServiceAccess
 	Resources                    map[string]ServiceResources

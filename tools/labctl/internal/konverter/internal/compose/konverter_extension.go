@@ -24,6 +24,8 @@ type konverterExtension struct {
 		MinReadySeconds string `yaml:"minReadySeconds"`
 	} `yaml:"rollout"`
 	HostNetwork        *bool                          `yaml:"hostNetwork"`
+	DisableTraefik     *bool                          `yaml:"disableTraefik"`
+	DisableHomepage    *bool                          `yaml:"disableHomepageDiscovery"`
 	DeviceProfile      string                         `yaml:"deviceProfile"`
 	ApplicationLogging *applicationLogService         `yaml:"applicationLogging"`
 	LoggingPolicy      *string                        `yaml:"loggingPolicy"`
@@ -82,9 +84,25 @@ func extractKonverterExtension(service map[string]any, name string) (*applicatio
 	}
 	if extension.HostNetwork != nil {
 		if *extension.HostNetwork {
-			add("konverter.host-network", "true")
+			add(projectinput.HostNetworkLabel, "true")
+			add(projectinput.HostNetworkOptionalLabel, "true")
 		} else {
-			add("konverter.host-network", "false")
+			add(projectinput.HostNetworkLabel, "false")
+			add(projectinput.HostNetworkOptionalLabel, "false")
+		}
+	}
+	if extension.DisableTraefik != nil {
+		if *extension.DisableTraefik {
+			add(projectinput.DisableTraefikLabel, "true")
+		} else {
+			add(projectinput.DisableTraefikLabel, "false")
+		}
+	}
+	if extension.DisableHomepage != nil {
+		if *extension.DisableHomepage {
+			add(projectinput.DisableHomepageDiscoveryLabel, "true")
+		} else {
+			add(projectinput.DisableHomepageDiscoveryLabel, "false")
 		}
 	}
 	if extension.DeviceProfile != "" {

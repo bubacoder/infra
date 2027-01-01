@@ -10,6 +10,8 @@ services:
       EXTENSIONS: auth-jdbc-postgresql,auth-sso-openid
     volumes:
       - ${DOCKER_VOLUMES}/guacamole:/config
+    expose:
+      - "8080"
     networks:
       - proxy
     labels:

@@ -22,6 +22,9 @@ services:
     networks:
       - proxy
       - immich
+    x-kubernetes:
+      workload:
+        omitReadOnlyMounts: [/etc/localtime]
     labels:
       traefik.enable: true
       traefik.http.routers.immich.rule: Host(`immich.${MYDOMAIN}`)
@@ -41,6 +44,8 @@ services:
       TZ: ${TIMEZONE}
     volumes:
       - immich-model-cache:/cache
+    expose:
+      - "3003"
     networks:
       - immich
 
@@ -73,6 +78,10 @@ services:
     shm_size: 128mb
     healthcheck:
       disable: false
+    x-kubernetes:
+      workload:
+        # This image supplies its Compose healthcheck rather than declaring it here.
+        readinessCommand: ["/usr/local/bin/healthcheck.sh"]
     networks:
       - immich
 

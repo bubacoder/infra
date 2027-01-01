@@ -4,6 +4,10 @@ Thanks to HTML5, once Guacamole is installed on a server, all you need to access
 
 The default username is `guacadmin` with password `guacadmin`.
 
+The K3s trial disables its Traefik route and starts with an empty configuration
+volume. Before enabling a route, replace the default administrator credential
+and verify the intended authentication and network access controls.
+
 ## References
 
 - Home: [Apache Guacamole®](https://guacamole.apache.org/)

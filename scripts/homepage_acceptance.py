@@ -20,6 +20,17 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 STACKS = ("core/homepage", "dev/httpbin")
 FIXTURE = ROOT / "tests/fixtures/homepage-kubernetes"
+ANNOTATION_PREFIX = "labctl.invalid"
+
+
+def owned_by_receipt(meta, receipt, stack):
+    labels = meta.get("labels", {})
+    annotations = meta.get("annotations", {})
+    return (
+        labels.get(f"{ANNOTATION_PREFIX}/owner") == receipt["owner"]
+        and labels.get(f"{ANNOTATION_PREFIX}/managed-by") == "labctl"
+        and annotations.get(f"{ANNOTATION_PREFIX}/stack") == stack
+    )
 
 
 class CommandError(RuntimeError):
@@ -206,11 +217,7 @@ def verify_receipts(args, *, allow_partial=False):
             uid = ref.get("uid")
             if not meta.get("uid") or (uid and meta["uid"] != uid) or (not uid and not allow_partial):
                 raise ValueError("Receipt UID mismatch; preserve recovery evidence")
-            if (ref["kind"] != "Namespace" or not uid) and (
-                meta.get("labels", {}).get("labctl.misiko.li/owner") != receipt["owner"]
-                or meta.get("labels", {}).get("labctl.misiko.li/managed-by") != "labctl"
-                or meta.get("annotations", {}).get("labctl.misiko.li/stack") != stack
-            ):
+            if (ref["kind"] != "Namespace" or not uid) and not owned_by_receipt(meta, receipt, stack):
                 raise ValueError("Resource ownership mismatch")
     if not found:
         raise ValueError("No test receipts found; nothing may be adopted")

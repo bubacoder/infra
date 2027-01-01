@@ -1,0 +1,77 @@
+version: 1
+backend: kubernetes
+kubernetes:
+  kubeconfig: /nonexistent/offline-kubeconfig
+  context: offline
+  stateDir: /nonexistent/offline-state
+defaults:
+  converterConfig: converter/offline.yaml
+  environment:
+    MYDOMAIN: apps.example.invalid
+    TIMEZONE: UTC
+    PUID: '1000'
+    PGID: '1000'
+    DOCKER_VOLUMES: /synthetic
+services:
+- core/authentik:
+    dependencyPolicy: app-retry
+    secrets:
+      AUTHENTIK_POSTGRESQL_PASSWORD_PATH:
+        path: secrets/authentik/postgresql-password
+        composeSecret: authentik-postgresql-password
+      AUTHENTIK_SECRET_KEY_PATH:
+        path: secrets/authentik/secret-key
+        composeSecret: authentik-secret-key
+- database/adminer:
+    converterConfig: converter/adminer.yaml
+- monitoring/uptime-kuma:
+    converterConfig: converter/uptime-kuma.yaml
+- dev/code-server:
+    converterConfig: converter/code-server.yaml
+    environment:
+      ADMIN_HOME: /synthetic/home
+      CODE_SERVER_REPOS_HOST_PATH: /synthetic/home/repos
+    secrets:
+      PASSWORD:
+        file: secrets/code-server/password
+- database/postgresql:
+    converterConfig: converter/postgresql.yaml
+    environment:
+      POSTGRES_HOST_DATA: /run/infra-postgresql/data
+      POSTGRES_SYSTEM_IDENTIFIER: '1234567890123456789'
+    secrets:
+      POSTGRES_PASSWORD_PATH:
+        path: secrets/postgresql/password
+        composeSecret: postgresql-password
+- tools/mattermost:
+    converterConfig: converter/mattermost.yaml
+    secrets:
+      MM_SQLSETTINGS_DATASOURCE:
+        file: secrets/mattermost/database-url
+- database/mongodb:
+    converterConfig: converter/mongodb.yaml
+    secrets:
+      MONGO_INITDB_ROOT_PASSWORD:
+        file: secrets/mongodb/password
+- infra/unifi-network-application:
+    converterConfig: converter/unifi-network-application.yaml
+    environment:
+      UNIFI_MONGO_HOST: mongodb.database-mongodb.svc.cluster.local
+      UNIFI_MONGO_DBNAME: unifi
+      UNIFI_TRAEFIK_SERVERS_TRANSPORT: unifi-trusted
+    secrets:
+      MONGO_USER:
+        file: secrets/unifi/username
+      MONGO_PASS:
+        file: secrets/unifi/password
+- automation/esphome-device-builder:
+    environment:
+      ESPHOME_NETWORK_MODE: none
+      ESPHOME_TRAEFIK_ENABLED: 'false'
+- security/wg-easy:
+    converterConfig: converter/wg-easy.yaml
+    secrets:
+      WG_EASY_AUTHENTIK_CLIENT_ID:
+        file: secrets/wg-easy/id
+      WG_EASY_AUTHENTIK_CLIENT_SECRET:
+        file: secrets/wg-easy/secret

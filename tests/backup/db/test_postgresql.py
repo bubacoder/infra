@@ -21,6 +21,29 @@ class PostgreSQLBackupTests(BackupTestCase):
         destination.write_bytes(data)
         return {"file": destination.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
+    def test_archive_verification_stages_streamed_input_before_pg_restore(self) -> None:
+        archive = self.root / "archive.dump"
+        archive.write_bytes(b"PGDMPtest")
+
+        class RecordingRuntime:
+            command: list[str] = []
+
+            def exec_argv(self, _container, command, *, user=None, interactive=False):
+                self.command = command
+                return ["docker", "exec", "--interactive", "--user", user or "", "postgresql", *command]
+
+        runtime = RecordingRuntime()
+        with (
+            patch.object(postgresql, "current_runtime", return_value=runtime),
+            patch.object(postgresql.subprocess, "run") as executed,
+        ):
+            postgresql.verify_archive("postgresql", archive)
+        self.assertEqual(runtime.command[:2], ["sh", "-c"])
+        self.assertIn('cat >"$archive"', runtime.command[2])
+        self.assertIn('pg_restore --list "$archive"', runtime.command[2])
+        self.assertEqual(executed.call_args.kwargs["stdin"].name, str(archive))
+        self.assertTrue(executed.call_args.kwargs["check"])
+
     def test_exports_are_private_and_published_only_after_both_succeed(self) -> None:
         target = {"container": "authentik-postgresql", "database": "authentik", "user": "authentik"}
 
@@ -81,6 +104,13 @@ class PostgreSQLBackupTests(BackupTestCase):
         manifest = json.loads((result / "manifest.json").read_text())
         self.assertEqual(manifest["databases"], ["mattermost", "postgres", "productsearch"])
         self.assertEqual(manifest["paired_files"], ["config", "data"])
+        with patch.object(postgresql, "verify_archive", side_effect=AssertionError("contacted source container")):
+            self.assertEqual(runner.verify_artifacts("database/postgresql", target, self.root, result), manifest)
+            with self.assertRaisesRegex(BackupError, "Unexpected database container"):
+                runner.verify_artifacts("database/postgresql", {**target, "container": "other"}, self.root, result)
+            (result / "globals.sql").write_bytes(b"x" * (result / "globals.sql").stat().st_size)
+            with self.assertRaisesRegex(BackupError, "Checksum mismatch"):
+                runner.verify_artifacts("database/postgresql", target, self.root, result)
         self.assertEqual(
             {entry["file"] for entry in manifest["files"]},
             {"database-mattermost.dump", "database-postgres.dump", "database-productsearch.dump", "globals.sql"},

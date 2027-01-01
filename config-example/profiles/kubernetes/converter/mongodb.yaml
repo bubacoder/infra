@@ -1,0 +1,5 @@
+version: 1
+namespace: database-mongodb
+ingressFrom:
+  database-mongodb/mongodb:
+    infra-unifi-network-application/unifi-network-application: 27017/tcp

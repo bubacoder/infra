@@ -1,6 +1,8 @@
 version: 1
 files:
   ignore:
+    # Repositories are a live host mount backed by Kopia's separate repos source.
+    - /code-server/repos
     # Download/metadata caches and editor logs are recreated; retain extensions and local file history.
     - /code-server/.cache
     - /code-server/data/CachedExtensions

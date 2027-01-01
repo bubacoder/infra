@@ -28,6 +28,13 @@ func registerKubernetesFlags(flags *flag.FlagSet, backend *string, options *labc
 		options.Environment = append(options.Environment, value)
 		return nil
 	})
+	flags.Func("release-claim", "release a retained PVC from ownership without deleting data (namespace/name, repeatable)", func(value string) error {
+		if value == "" {
+			return errors.New("--release-claim requires namespace/name")
+		}
+		options.ReleaseClaims = append(options.ReleaseClaims, value)
+		return nil
+	})
 }
 
 func validateEnvironmentFlags(values []string) error {

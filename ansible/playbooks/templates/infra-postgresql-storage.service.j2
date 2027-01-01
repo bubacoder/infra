@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish verified PostgreSQL storage for K3s
+RequiresMountsFor={{ k3s_pg_parent }}
+Before=k3s.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStart=/usr/bin/python3 -E -s {{ pg_gate_dir }}/publish_postgresql_storage.py {{ k3s_pg_parent }}/18/docker --mountpoint {{ k3s_pg_mountpoint }} --fstype {{ k3s_pg_fstype }} --fsroot {{ k3s_pg_fsroot }} --uuid {{ k3s_pg_uuid }} --gid {{ k3s_pg_gid }}
+
+[Install]
+WantedBy=multi-user.target

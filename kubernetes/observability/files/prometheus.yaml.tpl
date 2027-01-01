@@ -4,6 +4,12 @@ global:
   external_labels:
     cluster: {{ .Values.cluster }}
 rule_files: [/config/rules.yaml]
+{{- if .Values.alertmanager.enabled }}
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [{{ printf "%s-alertmanager:9093" .Release.Name | quote }}]
+{{- end }}
 scrape_configs:
   - job_name: observability
     kubernetes_sd_configs:

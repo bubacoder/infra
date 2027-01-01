@@ -29,6 +29,28 @@ http:
           - crowdsec-bouncer
           - security-headers
 
+    # K3s edge: the host CrowdSec firewall bouncer enforces LAPI decisions
+    # in the host INPUT/FORWARD chains before traffic reaches ServiceLB.
+    # This chain supplies the HTTP hardening headers without duplicating
+    # the host-level IP enforcement in a Traefik plugin.
+    publicaccess-k3s:
+      chain:
+        middlewares:
+          - security-headers
+
+    # LG webOS Jellyfin loads the server UI in an iframe and rejects
+    # X-Frame-Options. Keep that compatibility exception scoped to Jellyfin.
+    publicaccess-k3s-jellyfin:
+      chain:
+        middlewares:
+          - jellyfin-frame-compat
+          - security-headers
+
+    jellyfin-frame-compat:
+      headers:
+        customResponseHeaders:
+          X-Frame-Options: ""
+
     https-only:
       redirectScheme:
         scheme: https

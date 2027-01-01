@@ -30,14 +30,14 @@
   changed_when: false
   until:
     - k3s_ingress_lb.rc == 0
-    - (k3s_ingress_lb.stdout | from_json).items | length == 1
-    - (k3s_ingress_lb.stdout | from_json).items[0].status.observedGeneration | default(0) | int == (k3s_ingress_lb.stdout | from_json).items[0].metadata.generation | int
-    - (k3s_ingress_lb.stdout | from_json).items[0].status.desiredNumberScheduled | int > 0
-    - (k3s_ingress_lb.stdout | from_json).items[0].status.numberReady | default(0) | int == (k3s_ingress_lb.stdout | from_json).items[0].status.desiredNumberScheduled | int
-    - (k3s_ingress_lb.stdout | from_json).items[0].status.numberAvailable | default(0) | int == (k3s_ingress_lb.stdout | from_json).items[0].status.desiredNumberScheduled | int
-    - (k3s_ingress_lb.stdout | from_json).items[0].status.updatedNumberScheduled | default(0) | int == (k3s_ingress_lb.stdout | from_json).items[0].status.desiredNumberScheduled | int
+    - (k3s_ingress_lb.stdout | from_json)['items'] | length == 1
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.observedGeneration | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].metadata.generation | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int > 0
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.numberReady | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.numberAvailable | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.updatedNumberScheduled | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
     - >-
-      ((k3s_ingress_lb.stdout | from_json).items[0].spec.template.spec.containers |
+      ((k3s_ingress_lb.stdout | from_json)['items'][0].spec.template.spec.containers |
        map(attribute='ports') | flatten | map(attribute='hostPort') | list | sort) ==
       ([k3s_ingress_http_port | int, k3s_ingress_https_port | int] | sort)
   retries: 60

@@ -27,3 +27,10 @@ need a deliberate alternative, not a broadly unauthenticated route.
 
 Confirm a `media` member can use the UI, a non-member is denied, downloads work,
 group removal applies after session refresh, and no direct UI route exists.
+
+## Cookie file
+
+Declare `METUBE_COOKIES_PATH` under `secrets` with `composeSecret: metube-cookies`
+in each profile. The Colony and K3s profiles each use `secrets/metube/cookies.txt`
+relative to their own profile directory. Both deployments mount the cookie file
+read-only at `/cookies/cookies.txt`.

@@ -67,3 +67,17 @@ class BackupCliTests(BackupTestCase):
             run.main()
         self.assertEqual(failure.exception.code, 2)
         volumes.assert_not_called()
+
+    def test_k3s_volume_view_overrides_the_profile_volume_root(self) -> None:
+        target = {"engine": "postgresql", "container": "postgresql", "database": "app", "user": "app"}
+        with (
+            patch.object(sys, "argv", ["run.py", "database/postgresql", "--volumes-root", str(self.root)]),
+            patch.object(run.config, "docker_volumes") as volumes,
+            patch.object(run.config, "backup_root", return_value=self.export_root),
+            patch.object(run.config, "load_target", return_value=target),
+            patch.object(run.runner, "perform_export") as export,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            run.main()
+        volumes.assert_not_called()
+        export.assert_called_once_with("database/postgresql", target, self.root, self.export_root, "localhost")

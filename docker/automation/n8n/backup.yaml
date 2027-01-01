@@ -17,3 +17,8 @@ files:
     - /n8n/postgres-data
     # Event logs are disposable; retain credentials, configuration and persistent user data.
     - /n8n/n8nEventLog*.log
+runtime:
+  kubernetes:
+    namespace: automation-n8n
+    workload: n8n-postgres
+    container: n8n-postgres

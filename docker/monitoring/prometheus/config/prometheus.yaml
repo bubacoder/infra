@@ -19,7 +19,6 @@ scrape_configs:
     static_configs:
       - targets:
           - "node-exporter:9100" # Main node
-          - "192.168.1.10:9100"  # NAS node
 
   - job_name: "cadvisor"
     static_configs:

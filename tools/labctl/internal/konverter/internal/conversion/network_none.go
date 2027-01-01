@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/diagnostic"
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/projectinput"
 	"github.com/compose-spec/compose-go/v2/types"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -29,6 +30,11 @@ func validateNetworkNone(name string, service types.ServiceConfig, options Optio
 		}
 	}
 	disabled = disabled && enableLabels == 1
+	for key, value := range service.Labels {
+		if strings.EqualFold(key, projectinput.DisableTraefikLabel) && strings.EqualFold(strings.TrimSpace(value), "true") {
+			disabled = true
+		}
+	}
 	for key := range service.Labels {
 		key = strings.ToLower(key)
 		if strings.HasPrefix(key, "konverter.connect.") || (strings.HasPrefix(key, "traefik.") && !disabled) {

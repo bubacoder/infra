@@ -23,6 +23,9 @@ services:
       - "2112"
     networks:
       - proxy
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
     labels:
       homepage.group: Security
       homepage.name: Endlessh

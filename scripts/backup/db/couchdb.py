@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from ..common import BackupError, artifact, container_environment, staged_export, valid_relative_path
+from ..runtime import current_runtime
 
 
 def validate_target(service: str, target: dict, path: Path) -> None:
@@ -24,28 +25,45 @@ def validate_target(service: str, target: dict, path: Path) -> None:
 
 
 def couchdb_databases(container: str) -> list[str]:
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
-    try:
-        result = subprocess.run(  # noqa: S603
-            [docker, "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        networks = json.loads(result.stdout)
-        network = networks.get("proxy") or next(iter(networks.values()))
-        address = str(ipaddress.ip_address(network["IPAddress"]))
-        username = container_environment(container, "COUCHDB_USER")
-        password = container_environment(container, "COUCHDB_PASSWORD")
-        authorization = base64.b64encode(f"{username}:{password}".encode()).decode()
-        request = urllib.request.Request(f"http://{address}:5984/_all_dbs", headers={"Authorization": f"Basic {authorization}"})
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - validated Docker bridge IP
-            names = json.load(response)
-    except (OSError, ValueError, KeyError, StopIteration, urllib.error.URLError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise BackupError("Cannot query CouchDB database inventory") from error
+    runtime = current_runtime()
+    if runtime.kind == "kubernetes":
+        # Keep credentials inside the container; the API is reachable only there.
+        command = ["sh", "-c", 'curl -fsS -u "$COUCHDB_USER:$COUCHDB_PASSWORD" http://127.0.0.1:5984/_all_dbs']
+        try:
+            names = json.loads(runtime.capture(container, command, timeout=30))
+        except (BackupError, ValueError, TypeError) as error:
+            raise BackupError("Cannot query CouchDB database inventory") from error
+    else:
+        docker = shutil.which("docker")
+        if docker is None:
+            raise BackupError("Docker executable not found")
+        try:
+            result = subprocess.run(  # noqa: S603
+                [docker, "inspect", "--format", "{{json .NetworkSettings.Networks}}", container],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            networks = json.loads(result.stdout)
+            network = networks.get("proxy") or next(iter(networks.values()))
+            address = str(ipaddress.ip_address(network["IPAddress"]))
+            username = container_environment(container, "COUCHDB_USER")
+            password = container_environment(container, "COUCHDB_PASSWORD")
+            authorization = base64.b64encode(f"{username}:{password}".encode()).decode()
+            request = urllib.request.Request(f"http://{address}:5984/_all_dbs", headers={"Authorization": f"Basic {authorization}"})
+            with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - validated Docker bridge IP
+                names = json.load(response)
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            StopIteration,
+            urllib.error.URLError,
+            subprocess.CalledProcessError,
+            subprocess.TimeoutExpired,
+        ) as error:
+            raise BackupError("Cannot query CouchDB database inventory") from error
     if not isinstance(names, list) or not {"_users", "_replicator"}.issubset(names) or any(not isinstance(name, str) for name in names):
         raise BackupError("Unexpected CouchDB database inventory")
     return sorted(names)

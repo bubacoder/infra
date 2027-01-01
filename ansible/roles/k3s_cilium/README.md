@@ -53,6 +53,13 @@ The omitted-role guard performs inspection only. Review upgrades/migrations sepa
 with backups; never remove files to bypass a guard. Removing roles does not
 uninstall networking.
 
+For the [existing-host swap and ingress playbook](../k3s/README.md#existing-host-swap-ingress-and-acme),
+set `k3s_existing_network: cilium` on a fresh target instead of running this
+role ahead of the playbook. Its `existing-host` entry point stages files
+after the untouched-host checks. Subsequent runs validate the managed
+directories and pinned files read-only before the server role proceeds.
+The default Flannel path refuses leftover Cilium state.
+
 ## Verification
 
 After the `k3s` role starts and verifies the server, bootstrap independently runs

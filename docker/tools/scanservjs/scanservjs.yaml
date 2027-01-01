@@ -15,7 +15,7 @@ services:
       - ${DOCKER_VOLUMES}/scanservjs/output:/var/lib/scanservjs/output
       - ${DOCKER_VOLUMES}/scanservjs/config:/etc/scanservjs
     # kics-scan ignore-line
-    privileged: true # Required for scanner access
+    privileged: ${SCANSERVJS_PRIVILEGED:-true} # Required for local scanner access
     networks:
       - proxy
     labels:

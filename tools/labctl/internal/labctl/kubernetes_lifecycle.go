@@ -24,6 +24,9 @@ func (b *kubernetesBackend) start(ctx context.Context, compose string) error {
 func (b *kubernetesBackend) startPrepared(ctx context.Context, objects []kubeObject) error {
 	var err error
 	newResources := map[string]bool{}
+	if len(b.options.ReleaseClaims) != 0 && !b.reinstall {
+		return errors.New("--release-claim requires a completed uninstall/reinstall")
+	}
 	if len(b.receipt.Resources) != 0 {
 		expected := map[string]resourceRecord{}
 		for _, r := range b.receipt.Resources {
@@ -42,6 +45,9 @@ func (b *kubernetesBackend) startPrepared(ctx context.Context, objects []kubeObj
 		}
 	} else {
 		if b.reinstall {
+			if err := b.releaseRetainedClaims(ctx, objects); err != nil {
+				return err
+			}
 			if err := validateRetainedResources(objects, b.retained); err != nil {
 				return err
 			}

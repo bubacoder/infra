@@ -6,3 +6,8 @@ files:
   ignore:
     # Live collections and aliases are covered by the native full-storage snapshot export.
     - /qdrant/storage
+runtime:
+  kubernetes:
+    namespace: ai-qdrant
+    workload: qdrant
+    container: qdrant

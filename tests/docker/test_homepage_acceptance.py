@@ -172,8 +172,8 @@ class HomepageAcceptanceTests(unittest.TestCase):
         owned = {
             "metadata": {
                 "uid": "live-uid",
-                "labels": {"labctl.misiko.li/owner": "token", "labctl.misiko.li/managed-by": "labctl"},
-                "annotations": {"labctl.misiko.li/stack": STACKS[0]},
+                "labels": {"labctl.invalid/owner": "token", "labctl.invalid/managed-by": "labctl"},
+                "annotations": {"labctl.invalid/stack": STACKS[0]},
             }
         }
 
@@ -193,11 +193,11 @@ class HomepageAcceptanceTests(unittest.TestCase):
         for field in ("owner", "manager", "stack", "uid"):
             obj = json.loads(json.dumps(owned))
             if field == "owner":
-                obj["metadata"]["labels"]["labctl.misiko.li/owner"] = "other"
+                obj["metadata"]["labels"]["labctl.invalid/owner"] = "other"
             elif field == "manager":
-                obj["metadata"]["labels"]["labctl.misiko.li/managed-by"] = "other"
+                obj["metadata"]["labels"]["labctl.invalid/managed-by"] = "other"
             elif field == "stack":
-                obj["metadata"]["annotations"]["labctl.misiko.li/stack"] = "other"
+                obj["metadata"]["annotations"]["labctl.invalid/stack"] = "other"
             else:
                 del obj["metadata"]["uid"]
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -208,7 +208,7 @@ class HomepageAcceptanceTests(unittest.TestCase):
                 check(output)
         owned["metadata"]["uid"] = "recorded-uid"
         self.assertEqual(check(json.dumps(owned)), [STACKS[0]])
-        owned["metadata"]["labels"]["labctl.misiko.li/managed-by"] = "other"
+        owned["metadata"]["labels"]["labctl.invalid/managed-by"] = "other"
         with self.assertRaises(ValueError):
             check(json.dumps(owned))
 

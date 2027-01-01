@@ -17,6 +17,9 @@ services:
       homepage.href: https://speedtest.${MYDOMAIN}/
       homepage.description: "Network Performance Estimation"
     x-kubernetes:
+      workload:
+        routerMiddlewares:
+          openspeedtest: publicaccess-k3s@file
       rollout:
         strategy: rolling
 

@@ -38,7 +38,8 @@ services:
       # homepage.widget.key: ${JELLYFIN_API_KEY}
     x-kubernetes:
       workload:
-        omitReadOnlyMounts: [/family-media]
+        routerMiddlewares:
+          jellyfin: publicaccess-k3s-jellyfin@file
         omitPublishedPorts: true
 
 networks:

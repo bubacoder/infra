@@ -27,3 +27,8 @@ files:
     # Runtime logs and caches are disposable; native archives still retain their own payload.
     - /homeassistant/home-assistant.log*
     - /homeassistant/.cache
+runtime:
+  kubernetes:
+    namespace: automation-homeassistant
+    workload: homeassistant
+    container: homeassistant

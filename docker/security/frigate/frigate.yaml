@@ -16,7 +16,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
       - ${STORAGE_FRIGATE}:/media/frigate
       - ${DOCKER_VOLUMES}/frigate:/config
-      - ./config/config.yml:/config/config.yml
+      - ${FRIGATE_CONFIG_FILE:-./config/config.yml}:/config/config.yml
       - type: tmpfs
         target: /tmp/cache
         tmpfs:
@@ -28,6 +28,11 @@ services:
       - 8555:8555/udp  # WebRTC connections
     networks:
       - proxy
+    x-kubernetes:
+      workload:
+        omitReadOnlyMounts:
+          - /etc/localtime
+        omitPublishedPorts: true
     labels:
       traefik.enable: true
       traefik.http.routers.frigate.rule: Host(`frigate.${MYDOMAIN}`)

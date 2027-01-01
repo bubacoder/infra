@@ -11,8 +11,9 @@ services:
       DDCLIENT_HOSTS: "${MYDOMAIN},*.${MYDOMAIN}"
       CLOUDFLARE_DNS_API_TOKEN: ${CLOUDFLARE_DNS_API_TOKEN}
     volumes:
+      # Keep /config writable: the image's init step chmods ddclient.conf.
+      # Seed the tracked configuration into this directory before starting.
       - ${DOCKER_VOLUMES}/ddclient:/config
-      - ./config/ddclient.conf:/config/ddclient.conf:ro
     restart: unless-stopped
     labels:
       homepage.group: Tools

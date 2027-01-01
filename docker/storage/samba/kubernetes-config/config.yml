@@ -1,0 +1,14 @@
+auth:
+  - user: ${ADMIN_USER}
+    group: family
+    uid: 1000
+    gid: 1500
+    password: ${ADMIN_PASSWORD}
+
+share:
+  - name: media
+    path: /samba/media
+    browsable: "yes"
+    readonly: "yes"
+    guestok: "no"
+    validusers: ${ADMIN_USER}

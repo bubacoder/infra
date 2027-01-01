@@ -7,6 +7,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/bubacoder/infra/tools/labctl/internal/konverter/internal/devicepolicy"
@@ -171,7 +172,16 @@ func buildServicePod(name string, service types.ServiceConfig, pullPolicy corev1
 			Message: "explicit Kubernetes-only readiness command controls traffic admission but does not restart the container",
 		})
 	}
-	if probe != nil {
+	if http := options.WorkloadOverrides[name].ReadinessHTTP; http != nil {
+		probe = &corev1.Probe{
+			ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: http.Path, Port: intstr.FromInt32(http.Port)}},
+			PeriodSeconds: 10, TimeoutSeconds: 5, FailureThreshold: 3,
+		}
+		diagnostics = append(diagnostics, diagnostic.Diagnostic{
+			Code: "availability", Path: path + ".readinessProbe",
+			Message: "HTTP readiness checks the Pod endpoint, not response content or ingress",
+		})
+	} else if probe != nil {
 		diagnostics = append(diagnostics, diagnostic.Diagnostic{Code: "approximation", Path: path + ".healthcheck", Message: "healthcheck gates Kubernetes readiness only; no restart/liveness behavior. start_period becomes initial delay, durations round up to seconds; Docker grace/scheduling semantics differ"})
 	}
 	grace, err := terminationGracePeriod(service.StopGracePeriod, name)

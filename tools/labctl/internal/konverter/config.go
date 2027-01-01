@@ -35,6 +35,12 @@ func loadCLIConfigs(paths []string) (cliConfig, error) {
 		if err := yaml.Unmarshal(data, &fields); err != nil {
 			return combined, err
 		}
+		if _, ok := fields["requireForwardAuth"]; ok && len(config.RequireForwardAuth) == 0 {
+			return combined, fmt.Errorf("requireForwardAuth requires a service and hostname")
+		}
+		if _, ok := fields["ingressFrom"]; ok && len(config.IngressFrom) == 0 {
+			return combined, fmt.Errorf("ingressFrom requires a destination; revoke with an empty caller map for that destination")
+		}
 		if node, ok := fields["storage"]; ok {
 			var presence struct {
 				CreateClaims *bool `yaml:"createClaims"`
@@ -105,14 +111,15 @@ func loadCLIConfigs(paths []string) (cliConfig, error) {
 
 // CLI configuration is loaded only at the input boundary, never by conversion.
 type cliConfig struct {
-	Version           int                                                `yaml:"version"`
-	StackProfile      *stackProfileOptions                               `yaml:"stackProfile"`
-	SecretEnvironment map[string]map[string]projectinput.SecretReference `yaml:"secretEnvironment"`
-	HomepageDiscovery bool                                               `yaml:"homepageDiscovery"`
-	NetworkPolicy     *string                                            `yaml:"networkPolicy"`
-	PublishMode       *string                                            `yaml:"publishMode"`
-	Storage           conversion.StorageOptions                          `yaml:"storage"`
-	StorageDefaults   *struct {
+	RequireForwardAuth map[string]string                                  `yaml:"requireForwardAuth"`
+	Version            int                                                `yaml:"version"`
+	StackProfile       *stackProfileOptions                               `yaml:"stackProfile"`
+	SecretEnvironment  map[string]map[string]projectinput.SecretReference `yaml:"secretEnvironment"`
+	HomepageDiscovery  bool                                               `yaml:"homepageDiscovery"`
+	NetworkPolicy      *string                                            `yaml:"networkPolicy"`
+	PublishMode        *string                                            `yaml:"publishMode"`
+	Storage            conversion.StorageOptions                          `yaml:"storage"`
+	StorageDefaults    *struct {
 		StorageClass  string   `yaml:"storageClass"`
 		DefaultSize   string   `yaml:"defaultSize"`
 		CreateClaims  *bool    `yaml:"createClaims"`
@@ -122,6 +129,7 @@ type cliConfig struct {
 	Namespace         *string                                `yaml:"namespace"`
 	NamespaceRoot     *string                                `yaml:"namespaceRoot"`
 	WorkloadOverrides map[string]conversion.WorkloadOverride `yaml:"workloadOverrides"`
+	IngressFrom       map[string]map[string]string           `yaml:"ingressFrom"`
 	LoadBalancer      conversion.LoadBalancerOptions         `yaml:"loadBalancer"`
 	Devices           devicepolicy.Options                   `yaml:"devices"`
 	Traefik           struct {

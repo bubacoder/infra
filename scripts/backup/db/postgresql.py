@@ -1,10 +1,10 @@
 """Dedicated/shared PostgreSQL logical dumps and matching-client validation."""
 
-import shutil
 import subprocess
 from pathlib import Path
 
 from ..common import DB_IDENTIFIER, SERVICE_PART, BackupError, docker_dump, require_paired_files, staged_export, valid_relative_path
+from ..runtime import current_runtime
 
 
 def validate_target(target: dict, path: Path) -> None:
@@ -30,13 +30,19 @@ def validate_target(target: dict, path: Path) -> None:
 
 
 def verify_archive(container: str, archive: Path) -> None:
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
+    # kubectl's stdin stream does not reliably deliver EOF to pg_restore when
+    # that program is the container's direct command. Stage the archive first;
+    # a shell observes EOF, and the subsequent file-based pg_restore terminates.
+    command = [
+        "sh",
+        "-c",
+        "set -eu; umask 077; archive=$(mktemp /tmp/labctl-pg-restore.XXXXXX); "
+        'trap \'rm -f "$archive"\' EXIT; cat >"$archive"; pg_restore --list "$archive" >/dev/null',
+    ]
     with archive.open("rb") as stream:
         try:
             subprocess.run(  # noqa: S603
-                [docker, "exec", "--interactive", "--user", "postgres", container, "pg_restore", "--list"],
+                current_runtime().exec_argv(container, command, user="postgres", interactive=True),
                 stdin=stream,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
@@ -48,15 +54,7 @@ def verify_archive(container: str, archive: Path) -> None:
 
 
 def postgresql_databases(container: str, user: str) -> list[str]:
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
     command = [
-        docker,
-        "exec",
-        "--user",
-        "postgres",
-        container,
         "psql",
         "-U",
         user,
@@ -66,10 +64,9 @@ def postgresql_databases(container: str, user: str) -> list[str]:
         "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname",
     ]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=120)  # noqa: S603
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        names = current_runtime().capture(container, command, user="postgres", timeout=120).splitlines()
+    except BackupError as error:
         raise BackupError(f"Cannot enumerate PostgreSQL databases in {container}") from error
-    names = result.stdout.splitlines()
     if not names or len(names) != len(set(names)) or any(not DB_IDENTIFIER.fullmatch(name) for name in names):
         raise BackupError(f"Unexpected PostgreSQL database names in {container}")
     return names
@@ -78,7 +75,7 @@ def postgresql_databases(container: str, user: str) -> list[str]:
 def export(service: str, target: dict, volumes: Path, export_root: Path) -> Path:
     with staged_export(service, export_root) as run:
         container, user = target["container"], target["user"]
-        prefix = ["docker", "exec", "--user", "postgres", container]
+        prefix = current_runtime().exec_argv(container, [], user="postgres")
         databases = postgresql_databases(container, user) if target.get("all_databases") else [target["database"]]
         files = []
         for database in databases:

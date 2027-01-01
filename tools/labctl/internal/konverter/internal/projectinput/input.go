@@ -48,6 +48,14 @@ type WorkloadOverride struct {
 	RouterMiddlewares  map[string]string `yaml:"routerMiddlewares"`
 	OmitConnections    []string          `yaml:"omitConnections"`
 	ReadinessCommand   []string          `yaml:"readinessCommand"`
+	ReadinessHTTP      *HTTPReadiness    `yaml:"readinessHTTP"`
+	BindSources        map[string]string `yaml:"bindSources"`
+}
+
+// HTTPReadiness targets only the Pod IP, with no custom host or headers.
+type HTTPReadiness struct {
+	Path string `yaml:"path"`
+	Port int32  `yaml:"port"`
 }
 
 // Metadata preserves explicit declarations and snapshots lost during normalization.

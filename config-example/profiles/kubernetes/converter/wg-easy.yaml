@@ -1,0 +1,6 @@
+version: 1
+namespace: security-wg-easy
+storage:
+  # Kernel modules must remain a node path; never copy them into a claim.
+  hostPaths:
+    - /lib/modules

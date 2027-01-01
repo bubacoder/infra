@@ -63,6 +63,19 @@ class PublicAccessTests(unittest.TestCase):
         self.assertEqual(plugin["CrowdsecLapiKeyFile"], "/etc/traefik/crowdsec/bouncer-key")
         self.assertEqual(plugin["CrowdsecLapiHost"], "bootstrap-crowdsec.security-crowdsec.svc:8080")
 
+    def test_jellyfin_webos_frame_exception_is_scoped(self):
+        canonical = yaml.safe_load((ROOT / "docker/core/traefik/config/dynamic/middlewares.yml").read_text())
+        middleware = canonical["http"]["middlewares"]
+        self.assertEqual(middleware["publicaccess-k3s"]["chain"]["middlewares"], ["security-headers"])
+        self.assertEqual(
+            middleware["publicaccess-k3s-jellyfin"]["chain"]["middlewares"],
+            ["jellyfin-frame-compat", "security-headers"],
+        )
+        self.assertEqual(
+            middleware["jellyfin-frame-compat"],
+            {"headers": {"customResponseHeaders": {"X-Frame-Options": ""}}},
+        )
+
     def test_plugin_staging_is_local_bounded_nonprivileged_and_not_controller_fatal(self):
         rendered = self.render()
         values = yaml.safe_load(yaml.safe_load(rendered["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])

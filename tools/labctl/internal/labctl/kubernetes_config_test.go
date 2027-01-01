@@ -431,6 +431,63 @@ services:
 	}
 }
 
+func TestDestinationOwnedDatabaseIngress(t *testing.T) {
+	c, commands, o, config := batchFixture(t)
+	c.convert = nil
+	writeFile(t, filepath.Join(c.DockerStacks, "tools", "first", "first.yaml"), `name: postgresql
+services:
+  postgresql:
+    image: example.invalid/postgres:18
+    restart: always
+    expose: ["5432"]
+    networks: [proxy]
+networks:
+  proxy: {external: true}
+`)
+	writeFile(t, config, "version: 1\nservices:\n  - tools/first:\n      converterConfig: db.yaml\n")
+	apply := func(callers string) kubeObject {
+		t.Helper()
+		writeFile(t, filepath.Join(filepath.Dir(config), "db.yaml"), "version: 1\nnamespace: database-postgresql\nnetworkPolicy: cilium\ningressFrom:\n  database-postgresql/postgresql: "+callers+"\n")
+		if err := c.ApplyKubernetesConfig(context.Background(), commands, config, "", o); err != nil {
+			t.Fatal(err)
+		}
+		var found kubeObject
+		for _, obj := range commands.fake.objects {
+			r := reference(obj)
+			if r.Namespace != "" && r.Namespace != "database-postgresql" {
+				t.Fatal("foreign namespace write", r)
+			}
+			if r.Kind == "CiliumNetworkPolicy" && strings.HasPrefix(r.Name, "allow-from-") {
+				if found != nil {
+					t.Fatal("multiple policies for the same destination")
+				}
+				found = obj
+			}
+		}
+		if found == nil {
+			t.Fatal("missing destination policy")
+		}
+		return found
+	}
+	policy := apply(`{"tools-mattermost/mattermost": "5432/tcp"}`)
+	spec := policy["spec"].(map[string]any)
+	want := map[string]any{
+		"endpointSelector": map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": "database-postgresql", "app.kubernetes.io/instance": "postgresql"}},
+		"description":      "Destination-owned cross-namespace ingress",
+		"ingress": []any{map[string]any{
+			"fromEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": "tools-mattermost", "k8s:app.kubernetes.io/name": "tools-mattermost", "k8s:app.kubernetes.io/instance": "mattermost"}}},
+			"toPorts":       []any{map[string]any{"ports": []any{map[string]any{"port": "5432", "protocol": "TCP"}}}},
+		}},
+	}
+	if !reflect.DeepEqual(spec, want) {
+		t.Fatalf("incorrect ingress scope: %#v", spec)
+	}
+	revoked := apply("{}")
+	if reference(revoked).Name != reference(policy).Name || !reflect.DeepEqual(revoked["spec"].(map[string]any)["ingress"], []any{map[string]any{}}) {
+		t.Fatal("revocation must replace the same policy with Cilium default-deny ingress")
+	}
+}
+
 func TestKubernetesConfigStopsAndReportsPartialProgress(t *testing.T) {
 	c, commands, o, config := batchFixture(t)
 	commands.failStack = "second"

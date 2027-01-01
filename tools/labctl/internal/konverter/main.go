@@ -67,6 +67,8 @@ func pipeline(ctx context.Context, options cliOptions, explicit map[string]bool,
 	var nfsInventoryPath string
 	var namespace, namespaceRoot string
 	var workloadOverrides map[string]conversion.WorkloadOverride
+	var ingressFrom map[string]map[string]string
+	var requireForwardAuth map[string]string
 	var loadBalancerOptions conversion.LoadBalancerOptions
 	var deviceOptions devicepolicy.Options
 	var configSecretEnvironment map[string]map[string]projectinput.SecretReference
@@ -80,6 +82,8 @@ func pipeline(ctx context.Context, options cliOptions, explicit map[string]bool,
 		configSecretEnvironment = config.SecretEnvironment
 		homepageDiscovery = config.HomepageDiscovery
 		workloadOverrides = config.WorkloadOverrides
+		ingressFrom = config.IngressFrom
+		requireForwardAuth = config.RequireForwardAuth
 		if config.Namespace != nil {
 			namespace = *config.Namespace
 		}
@@ -242,6 +246,8 @@ func pipeline(ctx context.Context, options cliOptions, explicit map[string]bool,
 		NFSInventory:                 nfsInventory,
 		Namespace:                    namespace,
 		WorkloadOverrides:            workloadOverrides,
+		IngressFrom:                  ingressFrom,
+		RequireForwardAuth:           requireForwardAuth,
 		NetworkPolicy:                options.networkPolicy,
 		Input:                        &bundle.Metadata,
 		AllowUnsupported:             options.allowUnsupported,
