@@ -34,7 +34,7 @@ func decodeServicesYAML(content []byte, output any) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(output); err != nil {
-		return errors.New("invalid services YAML: unknown, duplicate or malformed fields; use ordered category/name: entries (config migrate converts the old format)")
+		return errors.New("invalid services YAML: unknown, duplicate or malformed fields; use ordered category/name: entries")
 	}
 	var extra any
 	if decoder.Decode(&extra) != io.EOF {

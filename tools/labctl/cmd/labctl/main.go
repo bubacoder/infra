@@ -68,7 +68,6 @@ func usage(writer io.Writer) {
   labctl secret delete (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--yes] NAME
   labctl config apply [--config FILE|--profile NAME] [--mode OPERATION] [--pull-before-start]
   labctl config plan (--config FILE|--profile NAME) [--stack CATEGORY/NAME] [--mode OPERATION] [--convert] [target options]
-  labctl config migrate (--config FILE|--profile NAME) [--backend compose|kubernetes]
   labctl config validate (--config FILE|--profile NAME) [--backend compose|kubernetes]
   labctl config exec (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) --name VAR [--name VAR ...] -- COMMAND [ARG ...]
   labctl config env (--config FILE|--profile NAME) (--stack CATEGORY/NAME|--defaults) [--name VAR ...]

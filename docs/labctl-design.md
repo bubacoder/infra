@@ -110,7 +110,7 @@ services:
       state: up
 ```
 
-`config apply`, `config plan`, `config validate`, `config migrate` and
+`config apply`, `config plan`, `config validate` and
 profile/config-selected `service` commands read this field.
 Use `--config FILE` for an exact file. `--profile NAME` selects
 `config/profiles/NAME/services.yaml`. A supplied `--backend`
@@ -403,13 +403,8 @@ operator-only `note`, and the same settings available under `defaults`:
 | `secrets` | Private file references, merged by key; see managed secrets below |
 | `retireSecretKeys` | Map of original Compose service keys to key lists; per-service stack list replaces its default |
 
-To migrate selected external logging policies to embedded policies, use
-`labctl config migrate --profile NAME --embedded-logging-stack category/name`
-(repeat the stack option as needed). The migration requires each external
-policy to match the corresponding Compose extension, refuses a default external
-policy, and preserves a private backup of the original profile. It does not
-delete external policy files, read credential files or contact the cluster.
-Review the converted plan before applying.
+Put application-specific logging settings in the Compose service's
+`x-kubernetes.applicationLogging` extension.
 
 Relative paths in these settings and secret references resolve beside the
 services manifest; relative paths *inside* converter configs keep Konverter's

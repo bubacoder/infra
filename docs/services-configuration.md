@@ -234,7 +234,3 @@ environment, with selected manifest values overriding it, and does not read
 unrequested secret files. Kubernetes has additional restrictions on helper
 inputs. For the available flags and
 backend-specific behavior, see [Labctl design](labctl-design.md).
-
-`scripts/labctl config migrate --config FILE` converts the old category/name
-list format offline and retains a private backup. It does not start or stop
-services. Do not discard backups or recovery records to bypass a safety check.

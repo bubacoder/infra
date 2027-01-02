@@ -117,23 +117,6 @@ esac
 	}
 }
 
-func TestConfigMigrateIsOffline(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("LABCTL_ROOT", dir)
-	path := filepath.Join(dir, "services.yaml")
-	if err := os.WriteFile(path, []byte("services:\n - dev:\n   - name: httpbin\n     state: down\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "migrate", "--config", path}, &stdout, &stderr); code != 0 {
-		t.Fatalf("%d: %s", code, stderr.String())
-	}
-	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "dev/httpbin:") || !strings.Contains(stdout.String(), "original backup:") {
-		t.Fatal("migration not routed")
-	}
-}
-
 func TestDockerConfigValidateDoesNotReadSecrets(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LABCTL_ROOT", dir)

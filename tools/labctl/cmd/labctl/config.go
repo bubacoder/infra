@@ -17,8 +17,6 @@ func runConfig(ctx context.Context, controller *labctl.Controller, args []string
 			return runConfigPlan(ctx, controller, args[1:], stderr)
 		case "apply":
 			return runConfigApply(ctx, controller, args[1:], stderr)
-		case "migrate":
-			return runConfigMigrate(controller, args[1:], stderr)
 		case "validate":
 			return runConfigValidate(controller, args[1:], stderr)
 		case "exec":
@@ -29,7 +27,7 @@ func runConfig(ctx context.Context, controller *labctl.Controller, args []string
 			return runConfigCompareSecret(controller.Root, args[1:], controller.Out, stderr)
 		}
 	}
-	fmt.Fprintln(stderr, "Error: expected config apply, config plan, config migrate, config validate, config exec, config env or config compare-secret")
+	fmt.Fprintln(stderr, "Error: expected config apply, config plan, config validate, config exec, config env or config compare-secret")
 	return 2
 }
 
@@ -63,54 +61,6 @@ func runConfigValidate(controller *labctl.Controller, args []string, stderr io.W
 		return 1
 	}
 	fmt.Fprintf(controller.Out, "%s services configuration is valid; Secret files not read\n", label)
-	return 0
-}
-
-func runConfigMigrate(controller *labctl.Controller, args []string, stderr io.Writer) int {
-	flags := flag.NewFlagSet("labctl config migrate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	var selector configSelector
-	selector.register(flags, true)
-	var backend string
-	flags.StringVar(&backend, "backend", "", "optional manifest backend assertion")
-	var embeddedStacks []string
-	flags.Func("embedded-logging-stack", "migrate one stack after verifying its embedded logging matches the external policy (repeatable)", func(value string) error {
-		if value == "" {
-			return fmt.Errorf("stack name is required")
-		}
-		embeddedStacks = append(embeddedStacks, value)
-		return nil
-	})
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return 2
-	}
-	filename, selectedBackend, err := selector.resolveBackend(controller.Root, backend)
-	if err != nil {
-		fmt.Fprintln(stderr, "Error:", err)
-		return 2
-	}
-	var backup string
-	if len(embeddedStacks) != 0 {
-		if selectedBackend != "kubernetes" {
-			fmt.Fprintln(stderr, "Error: embedded logging migration requires a Kubernetes profile")
-			return 2
-		}
-		backup, err = labctl.MigrateEmbeddedLogging(filename, controller.DockerStacks, embeddedStacks)
-	} else {
-		backup, err = labctl.MigrateServicesConfig(filename)
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "Error:", err)
-		if backup != "" {
-			fmt.Fprintln(stderr, "Original backup retained:", backup)
-		}
-		return 1
-	}
-	if backup == "" {
-		fmt.Fprintln(controller.Out, "Services file already uses the flat format")
-	} else {
-		fmt.Fprintln(controller.Out, "Migrated services file; original backup:", backup)
-	}
 	return 0
 }
 
