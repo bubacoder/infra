@@ -26,7 +26,7 @@ Apply the private production manifests and host-seeded configs with the
 idempotent platform-extras playbook:
 
 ```sh
-ansible-playbook -i config/recovery/phase4/inventory.yaml \
+ansible-playbook -i config/profiles/colony-k3s/inventory.yaml \
   ansible/playbooks/k3s-platform-extras.yaml \
   -e k3s_platform_extras_acknowledged=true
 ```
@@ -36,7 +36,7 @@ writable config, and seeds ddclient's writable claim without printing private
 values. For a one-off manual route check, the equivalent command is:
 
 ```sh
-kubectl --kubeconfig config/recovery/phase4/kubeconfig --context default \
+kubectl --kubeconfig config/profiles/colony-k3s/kubeconfig --context default \
   apply -f config/kubernetes/host-services/host-services.yaml
 ```
 

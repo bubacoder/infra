@@ -238,24 +238,40 @@ volume view; they do not contact the stopped Docker containers. Each supported
 target declares its namespace, workload and container in the
 `runtime.kubernetes` section of its `backup.yaml`. Kubernetes mode requires an
 explicit absolute kubeconfig and context on the backup host, plus `kubectl`.
-The production migration kubeconfig uses context `default`; the normal
+The Colony K3s profile kubeconfig uses context `default`; the normal
 `kubectl` context is `colony`; `k3s` is the separate Proxmox trial and must not
 be selected for production exports. Production examples:
 
 ```bash
 python3 scripts/backup/run.py database/postgresql \
   --runtime kubernetes \
-  --kubeconfig /home/buba/repos/infra/config/recovery/phase4/kubeconfig \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
   --kube-context default --volumes-root /var/lib/infra/k3s-volumes
 python3 scripts/backup/latest.py \
   --runtime kubernetes \
-  --kubeconfig /home/buba/repos/infra/config/recovery/phase4/kubeconfig \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
   --kube-context default --volumes-root /var/lib/infra/k3s-volumes
 python3 scripts/backup/schedule.py \
   --runtime kubernetes \
-  --kubeconfig /home/buba/repos/infra/config/recovery/phase4/kubeconfig \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
   --kube-context default --volumes-root /var/lib/infra/k3s-volumes --apply
 ```
+
+For an existing schedule still using `config/recovery/phase4/kubeconfig`,
+keep the compatibility link until the installed schedule uses the profile path
+and a scheduled run succeeds.
+
+On the backup host, check the last 24 hours of database backup coverage:
+
+```bash
+task backup:check -- --volumes-root /var/lib/infra/k3s-volumes
+```
+
+The task checks the newest completed local export for every configured target
+against the Kopia export and application snapshots. It exits nonzero if an
+export is missing, stale, or lacks coverage for any required file. It does not
+export data, create snapshots, prune backups, or perform a restore. On Docker
+hosts, omit `--volumes-root` to use the host profile's volume path.
 
 The exporter finds exactly one ready Pod with the configured instance label.
 PostgreSQL uses the container's `gosu postgres` before `psql`, `pg_dump` and

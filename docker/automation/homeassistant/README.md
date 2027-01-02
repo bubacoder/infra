@@ -27,7 +27,7 @@ hostname is kept privately at
 labctl receipts. Restore it with the idempotent platform-extras playbook:
 
 ```bash
-ansible-playbook -i config/recovery/phase4/inventory.yaml \
+ansible-playbook -i config/profiles/colony-k3s/inventory.yaml \
   ansible/playbooks/k3s-platform-extras.yaml \
   -e k3s_platform_extras_acknowledged=true
 ```
@@ -35,7 +35,7 @@ ansible-playbook -i config/recovery/phase4/inventory.yaml \
 For a one-off manual apply, use the private kubeconfig and production context:
 
 ```bash
-kubectl --kubeconfig config/recovery/phase4/kubeconfig --context default \
+kubectl --kubeconfig config/profiles/colony-k3s/kubeconfig --context default \
   apply -f config/kubernetes/homeassistant-host-route.yaml
 ```
 

@@ -102,6 +102,24 @@ def kopia_has_paths(command: list[str], root: str, paths: set[str] | list[str]) 
     return True
 
 
+def check_latest_coverage(service: str, export_root: Path, sources: SnapshotSources, recent_since: datetime) -> None:
+    """Check that the newest local export is recent and present in B2, without pruning."""
+    service_dir = export_root / service.replace("/", "-")
+    exports = completed_exports(service_dir) if service_dir.is_dir() else []
+    if not exports:
+        raise BackupError("No completed local exports")
+    latest = exports[-1]
+    try:
+        started = datetime.strptime(latest.name, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
+        if started < recent_since:
+            raise BackupError("Newest local export is older than 24 hours")
+        covered = kopia_has_export(service, latest, sources.exports, sources.applications, recent_since=recent_since)
+    except (ValueError, KeyError, TypeError) as error:
+        raise BackupError("Invalid export timestamp or backup metadata") from error
+    if not covered:
+        raise BackupError("No recent B2 snapshot coverage for the newest export and required paired files")
+
+
 def prune_local(
     service: str,
     volumes: Path,

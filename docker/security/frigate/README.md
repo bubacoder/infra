@@ -16,7 +16,7 @@ or refresh the writable production copy with the idempotent platform-extras
 playbook:
 
 ```sh
-ansible-playbook -i config/recovery/phase4/inventory.yaml \
+ansible-playbook -i config/profiles/colony-k3s/inventory.yaml \
   ansible/playbooks/k3s-platform-extras.yaml \
   -e k3s_platform_extras_acknowledged=true
 ```

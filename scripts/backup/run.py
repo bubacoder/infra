@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -27,6 +28,19 @@ def run_verify(service, target, volumes, export_root, runtime):
         return runner.verify_latest(service, target, volumes, export_root)
 
 
+def check_all_coverage(services: tuple[str, ...], export_root: Path, sources: kopia.SnapshotSources) -> int:
+    recent_since = datetime.now(UTC) - timedelta(days=1)
+    failures = 0
+    for service in services:
+        try:
+            kopia.check_latest_coverage(service, export_root, sources, recent_since)
+        except (BackupError, OSError) as error:
+            print(f"{service}: {error}", file=sys.stderr)
+            failures += 1
+    print(f"B2 coverage verified for {len(services) - failures}/{len(services)} recent exports and their required paired files")
+    return int(bool(failures))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("service", nargs="?", help="Category/service (for example security/authentik)")
@@ -42,10 +56,12 @@ def main() -> None:
     action.add_argument("--dry-run", action="store_true", help="Check configuration and display the destination without exporting")
     action.add_argument("--verify-latest", action="store_true", help="Check the newest completed export's checksums and archive structure")
     action.add_argument("--run-all", action="store_true", help="Export all configured database services")
+    action.add_argument("--check-coverage", action="store_true", help="Check all recent exports for B2 coverage without changing backups")
     action.add_argument("--prune-all", action="store_true", help="Prune old local exports only after a scheduled Kopia B2 snapshot")
     args = parser.parse_args()
-    if bool(args.service) == bool(args.run_all or args.prune_all):
-        parser.error("Choose one service or --run-all/--prune-all")
+    all_services = args.run_all or args.check_coverage or args.prune_all
+    if bool(args.service) == all_services:
+        parser.error("Choose one service or --run-all/--check-coverage/--prune-all")
     args.service = config.EXPORT_ALIASES.get(args.service, args.service)
 
     def runtime_for(target: dict):
@@ -58,9 +74,13 @@ def main() -> None:
     try:
         volumes = config.explicit_volume_root(args.volumes_root) or config.docker_volumes(args.host)
         export_root = config.backup_root(args.host, volumes)
-        if args.run_all or args.prune_all:
+        if all_services:
+            services = config.configured_services(args.host, export_root)
+            sources = kopia.SnapshotSources(args.kopia_source, args.kopia_volumes_source)
+            if args.check_coverage:
+                sys.exit(check_all_coverage(services, export_root, sources))
             failed = False
-            for service in config.configured_services(args.host, export_root):
+            for service in services:
                 try:
                     if args.prune_all:
                         removed = kopia.prune_local(
@@ -68,7 +88,7 @@ def main() -> None:
                             volumes,
                             export_root,
                             args.keep_local,
-                            sources=kopia.SnapshotSources(args.kopia_source, args.kopia_volumes_source),
+                            sources=sources,
                         )
                         print(f"{service}: B2 export and required paired snapshot coverage verified; removed {len(removed)} old local exports")
                     else:

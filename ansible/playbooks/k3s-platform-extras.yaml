@@ -6,7 +6,7 @@
   vars:
     k3s_platform_repo_root: /home/buba/repos/infra
     k3s_platform_kubectl: /usr/local/bin/kubectl
-    k3s_platform_kubeconfig: "{{ k3s_platform_repo_root }}/config/recovery/phase4/kubeconfig"
+    k3s_platform_kubeconfig: "{{ k3s_platform_repo_root }}/config/profiles/colony-k3s/kubeconfig"
     k3s_platform_context: default
     k3s_platform_manifests:
       - "{{ k3s_platform_repo_root }}/config/kubernetes/host-services/host-services.yaml"
