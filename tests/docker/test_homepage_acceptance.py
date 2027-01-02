@@ -83,12 +83,14 @@ class HomepageAcceptanceTests(unittest.TestCase):
         self.assertEqual(icon.read_text(), "existing work")
 
     def test_labctl_owns_operation_timeout(self):
-        args = SimpleNamespace(state_dir=self.state, labctl="labctl", kubeconfig="config", context="test", konverter="konverter")
+        args = SimpleNamespace(state_dir=self.state, labctl="labctl", kubeconfig="config", context="test")
         for operation in ("up", "down"):
             with self.subTest(operation=operation), patch("scripts.homepage_acceptance.run") as run:
                 labctl(args, {}, operation, STACKS[0])
-                self.assertIn("--timeout", run.call_args.args[0])
-                self.assertEqual(run.call_args.args[0][run.call_args.args[0].index("--timeout") + 1], "4m")
+                argv = run.call_args.args[0]
+                self.assertNotIn("--konverter", argv)
+                self.assertIn("--timeout", argv)
+                self.assertEqual(argv[argv.index("--timeout") + 1], "4m")
                 self.assertIsNone(run.call_args.kwargs["timeout"])
 
     def test_timeout_diagnostics_are_private(self):
@@ -109,8 +111,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
             "192.0.2.1",
             "--labctl",
             "labctl",
-            "--konverter",
-            "konverter",
         ]
         error = subprocess.TimeoutExpired("synthetic", 240, output=b"private stdout\xff", stderr=b"private stderr")
         with (
@@ -145,8 +145,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
             "192.0.2.1",
             "--labctl",
             "labctl",
-            "--konverter",
-            "konverter",
         ]
         with (
             patch("scripts.homepage_acceptance.ROOT", self.root),
@@ -174,8 +172,8 @@ class HomepageAcceptanceTests(unittest.TestCase):
         owned = {
             "metadata": {
                 "uid": "live-uid",
-                "labels": {"labctl.misiko.li/owner": "token", "labctl.misiko.li/managed-by": "labctl"},
-                "annotations": {"labctl.misiko.li/stack": STACKS[0]},
+                "labels": {"labctl.invalid/owner": "token", "labctl.invalid/managed-by": "labctl"},
+                "annotations": {"labctl.invalid/stack": STACKS[0]},
             }
         }
 
@@ -195,11 +193,11 @@ class HomepageAcceptanceTests(unittest.TestCase):
         for field in ("owner", "manager", "stack", "uid"):
             obj = json.loads(json.dumps(owned))
             if field == "owner":
-                obj["metadata"]["labels"]["labctl.misiko.li/owner"] = "other"
+                obj["metadata"]["labels"]["labctl.invalid/owner"] = "other"
             elif field == "manager":
-                obj["metadata"]["labels"]["labctl.misiko.li/managed-by"] = "other"
+                obj["metadata"]["labels"]["labctl.invalid/managed-by"] = "other"
             elif field == "stack":
-                obj["metadata"]["annotations"]["labctl.misiko.li/stack"] = "other"
+                obj["metadata"]["annotations"]["labctl.invalid/stack"] = "other"
             else:
                 del obj["metadata"]["uid"]
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -210,7 +208,7 @@ class HomepageAcceptanceTests(unittest.TestCase):
                 check(output)
         owned["metadata"]["uid"] = "recorded-uid"
         self.assertEqual(check(json.dumps(owned)), [STACKS[0]])
-        owned["metadata"]["labels"]["labctl.misiko.li/managed-by"] = "other"
+        owned["metadata"]["labels"]["labctl.invalid/managed-by"] = "other"
         with self.assertRaises(ValueError):
             check(json.dumps(owned))
 
@@ -240,7 +238,6 @@ class HomepageAcceptanceTests(unittest.TestCase):
         args = SimpleNamespace(
             state_dir=self.state,
             labctl=tool,
-            konverter=tool,
             kubeconfig=tool,
             ingress_ip="192.0.2.1",
             context="test",

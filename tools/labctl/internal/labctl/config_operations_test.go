@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 )
 
 func TestConfiguredDockerServiceSelectsOnlyRegisteredStack(t *testing.T) {
@@ -116,7 +118,7 @@ services:
 	if err := c.ServiceConfig(context.Background(), commands, "kubernetes", config, "up", "tools/missing", DockerOptions{}, options); err == nil || len(commands.fake.calls) != before {
 		t.Fatal("unregistered service caused cluster calls")
 	}
-	options.Konverter = ""
+
 	if err := os.Remove(filepath.Join(filepath.Dir(config), "common.yaml")); err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +146,9 @@ services:
   - tools/second: {}
 `)
 	target.StateDir = filepath.Join(c.Root, "not-created")
-	target.Konverter = ""
+
 	options := PlanOptions{Stack: "tools/second", Mode: "down", Kubernetes: target}
-	if err := c.PlanConfig(context.Background(), nil, config, "kubernetes", options); err != nil {
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", options); err != nil {
 		t.Fatal(err)
 	}
 	var plan deploymentPlan
@@ -165,11 +167,11 @@ services:
 	}
 	out.Reset()
 	options.Convert = true
-	if err := c.PlanConfig(context.Background(), nil, config, "kubernetes", options); err != nil {
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", options); err != nil {
 		t.Fatal("down plan attempted conversion", err)
 	}
 	out.Reset()
-	if err := c.PlanConfig(context.Background(), nil, config, "kubernetes", PlanOptions{Kubernetes: target}); err != nil {
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Kubernetes: target}); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(out.Bytes(), &plan); err != nil || len(plan.Stacks) != 2 ||
@@ -178,36 +180,19 @@ services:
 	}
 }
 
-type privateConversion struct {
-	fake       *fakeKubernetes
-	fail       bool
-	diagnostic string
-}
-
-func (p privateConversion) Run(ctx context.Context, executable string, in Invocation) error {
-	p.fake.t.Helper()
-	if executable != "converter" {
-		p.fake.t.Fatal("offline plan contacted cluster")
-	}
-	_, _ = io.WriteString(in.Stdout, "synthetic-private-diagnostic")
-	_, _ = io.WriteString(in.Stderr, "synthetic-private-diagnostic")
-	_, _ = io.WriteString(in.Stderr, p.diagnostic)
-	if p.fail {
-		return errors.New("synthetic-private-error")
-	}
-	return p.fake.Run(ctx, executable, in)
-}
-
 func TestPlanReportsSafeConversionErrorAndStack(t *testing.T) {
-	c, f, target := kubeFixture(t)
+	c, _, target := kubeFixture(t)
 	config := filepath.Join(c.Root, "profile", "services.yaml")
 	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n  - tools/demo: {}\n")
 	writeFile(t, filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), "services: {demo: {image: synthetic}}\n")
 	var out, diagnostics bytes.Buffer
 	c.Out, c.Err = &out, &diagnostics
-	err := c.PlanConfig(context.Background(), privateConversion{fake: f, fail: true, diagnostic: "\nError: openat kubernetes.yaml: no such file or directory\n"}, config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
+	c.convert = func(context.Context, konverter.Options) (konverter.Result, error) {
+		return konverter.Result{}, konverter.ErrRequiredStackProfileMissing
+	}
+	err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
 	if err == nil || !strings.Contains(err.Error(), "tools/demo") ||
-		!strings.Contains(err.Error(), "kubernetes.yaml") || strings.Contains(err.Error()+diagnostics.String(), "synthetic-private") {
+		!strings.Contains(err.Error(), "required stack profile") || strings.Contains(err.Error()+diagnostics.String(), "synthetic-private") {
 		t.Fatalf("unsafe or unhelpful error: %v", err)
 	}
 }
@@ -217,38 +202,68 @@ func TestPlanReportsSecretConsumerErrorAndStack(t *testing.T) {
 	config := filepath.Join(c.Root, "profile", "services.yaml")
 	writeFile(t, config, "version: 1\nbackend: kubernetes\nservices:\n  - tools/demo:\n      secrets: {MISSING_KEY: {file: synthetic-private-path}}\n")
 	writeFile(t, filepath.Join(c.DockerStacks, "tools", "demo", "demo.yaml"), "services: {demo: {environment: {OTHER: value}}}\n")
-	err := c.PlanConfig(context.Background(), nil, config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
+	err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Kubernetes: target, Convert: true})
 	if err == nil || !strings.Contains(err.Error(), "tools/demo") || !strings.Contains(err.Error(), "MISSING_KEY") ||
 		strings.Contains(err.Error(), "synthetic-private-path") {
 		t.Fatalf("unsafe or unhelpful error: %v", err)
 	}
 }
 
-func TestPlanDiagnosticFilteringIsBoundedAndFailClosed(t *testing.T) {
-	var diagnostic cappedDiagnostic
-	input := strings.Repeat("x", 80*1024) + "\nError: openat kubernetes.yaml: no such file or directory\n"
-	if n, err := diagnostic.Write([]byte(input)); err != nil || n != len(input) || diagnostic.Len() != 64*1024 {
-		t.Fatal("converter diagnostics were not capped")
+func TestPlanDiagnosticFilteringIsFailClosed(t *testing.T) {
+	err := safePlanConversionError(errors.New("synthetic-private-error"))
+	if !strings.Contains(err.Error(), "withheld") || strings.Contains(err.Error(), "synthetic-private") {
+		t.Fatal(err)
 	}
-	var copied cappedDiagnostic
-	if _, err := io.Copy(&copied, io.LimitReader(strings.NewReader(input), int64(len(input)))); err != nil || copied.Len() != 64*1024 {
-		t.Fatal("copied converter diagnostics were not capped")
+	if err := safePlanConversionError(conversionValidationError("invalid converter output")); !strings.Contains(err.Error(), "invalid converter output") {
+		t.Fatal(err)
 	}
-	if _, err := io.WriteString(&copied, input); err != nil || copied.Len() != 64*1024 {
-		t.Fatal("string converter diagnostics were not capped")
+}
+
+func TestOfflineMigrationProfile(t *testing.T) {
+	root, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, text := range []string{
-		"Error: openat synthetic-private.yaml: no such file or directory",
-		"Error: openat kubernetes.yaml: no such file or directory synthetic-private-value",
-		strings.Repeat("x", 80*1024),
-	} {
-		err := safePlanConversionError(errors.New("synthetic-private-error"), text)
-		if !strings.Contains(err.Error(), "withheld") || strings.Contains(err.Error(), "synthetic-private") {
-			t.Fatalf("unsafe diagnostic: %v", err)
+	var out, diagnostics bytes.Buffer
+	c := New(root, "offline", nil, &out, &diagnostics)
+	config := filepath.Join(root, "config-example/profiles/kubernetes/offline.yaml")
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", PlanOptions{Convert: true}); err != nil {
+		t.Fatal(err)
+	}
+	var plan deploymentPlan
+	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.LiveChecks || plan.SecretValuesRead || len(plan.Stacks) != 10 {
+		t.Fatal("expected a complete offline preview")
+	}
+	for _, stack := range plan.Stacks {
+		ns := strings.ReplaceAll(stack.Stack, "/", "-")
+		grants, routes := 0, 0
+		for _, resource := range stack.Resources {
+			if resource.Kind == "Namespace" && resource.Name != ns || resource.Kind != "Namespace" && resource.Namespace != ns {
+				t.Fatal("unexpected namespace", stack.Stack, resource)
+			}
+			if resource.Kind == "CiliumNetworkPolicy" && strings.HasPrefix(resource.Name, "allow-from-") {
+				grants++
+			}
+			if resource.Kind == "IngressRoute" {
+				routes++
+			}
+			if stack.Stack == "automation/esphome-device-builder" && resource.Kind == "Service" {
+				t.Fatal("disconnected stack published a Service")
+			}
 		}
-	}
-	if err := safePlanConversionError(errors.New("invalid converter output"), ""); !strings.Contains(err.Error(), "invalid converter output") {
-		t.Fatal("safe labctl validation error was withheld")
+		wantGrants, wantRoutes := 0, 1
+		switch stack.Stack {
+		case "database/postgresql", "database/mongodb":
+			wantGrants, wantRoutes = 1, 0
+		case "automation/esphome-device-builder":
+			wantRoutes = 0
+		}
+		if !stack.ResourcesEvaluated || len(stack.Resources) == 0 || grants != wantGrants || routes != wantRoutes {
+			t.Fatal("unexpected migration resources", stack.Stack, grants, routes)
+		}
 	}
 }
 
@@ -275,7 +290,12 @@ services:
 	var out, diagnostics bytes.Buffer
 	c.Out, c.Err = &out, &diagnostics
 	options := PlanOptions{Kubernetes: target, Convert: true}
-	if err := c.PlanConfig(context.Background(), privateConversion{fake: f}, config, "kubernetes", options); err != nil {
+	c.convert = func(ctx context.Context, options konverter.Options) (konverter.Result, error) {
+		result, err := f.convert(ctx, options)
+		result.Warnings = []string{"synthetic-private-warning"}
+		return result, err
+	}
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", options); err != nil {
 		t.Fatal(err)
 	}
 	var plan deploymentPlan
@@ -292,24 +312,21 @@ services:
 			found = true
 		}
 	}
-	if !found || strings.Contains(out.String()+diagnostics.String(), "synthetic-private") || len(f.calls) != 1 {
+	if !found || strings.Contains(out.String()+diagnostics.String(), "synthetic-private") || len(f.conversions) != 1 {
 		t.Fatal("unsafe or incomplete conversion preview")
 	}
-	args := f.calls[0].args
-	if slices.Contains(args, "--env") {
-		t.Fatal("secret value passed to converter")
-	}
-	outputPath := args[slices.Index(args, "--output")+1]
-	if _, err := os.Stat(filepath.Dir(outputPath)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("conversion workspace retained")
+	if len(f.conversions[0].Environment) != 0 || f.conversions[0].SecretEnvironment["app"]["TOKEN"].Name != "app-credentials" {
+		t.Fatal("secret references were not passed safely")
 	}
 	out.Reset()
-	err := c.PlanConfig(context.Background(), privateConversion{fake: f, fail: true}, config, "kubernetes", options)
+	f.convertErr = true
+	err := c.PlanConfig(context.Background(), config, "kubernetes", options)
+	f.convertErr = false
 	if err == nil || strings.Contains(err.Error()+out.String()+diagnostics.String(), "synthetic-private") {
 		t.Fatal("conversion failure leaked diagnostics")
 	}
 	f.generated = generatedFixture
-	if err := c.PlanConfig(context.Background(), privateConversion{fake: f}, config, "kubernetes", options); err == nil ||
+	if err := c.PlanConfig(context.Background(), config, "kubernetes", options); err == nil ||
 		!strings.Contains(err.Error(), "not referenced") {
 		t.Fatal("preview silently proposed an unused managed Secret")
 	}
@@ -331,7 +348,7 @@ services:
 	writeFile(t, override, "services: {app: {devices: ['/synthetic-device']}}\n")
 	var out bytes.Buffer
 	c := New(root, "unused", nil, &out, io.Discard)
-	if err := c.PlanConfig(context.Background(), nil, config, "compose", PlanOptions{}); err != nil {
+	if err := c.PlanConfig(context.Background(), config, "compose", PlanOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var plan deploymentPlan

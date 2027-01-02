@@ -13,7 +13,7 @@ services:
       LC_ALL: ${OBSIDIAN_LC_ALL:-}
     volumes:
       - ${DOCKER_VOLUMES}/obsidian:/config
-      - ${STORAGE_OBSIDIAN}:/config/vaults
+      - ${STORAGE_OBSIDIAN}:/vaults
     shm_size: "1gb"
     networks:
       - proxy

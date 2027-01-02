@@ -4,74 +4,60 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 	"gopkg.in/yaml.v3"
 )
 
-// convert uses only explicitly selected inputs. The caller owns the private
-// staging directory and its cleanup, including generated manifests.
-func (b *kubernetesBackend) convert(ctx context.Context, compose, dir string) ([]kubeObject, error) {
-	output := filepath.Join(dir, "generated.yaml")
-	args := []string{"--compose", compose, "--output", output}
-	if b.options.EmbeddedApplicationLogging {
-		args = append(args, "--embedded-application-logging")
+// convert passes only explicit inputs and secret references to the engine.
+func (b *kubernetesBackend) convert(ctx context.Context, compose string) ([]kubeObject, error) {
+	options := konverter.Options{
+		ComposeFile:       compose,
+		ConfigFiles:       b.options.ConverterConfigs,
+		Environment:       b.options.Environment,
+		ClusterEnvPath:    b.options.ClusterEnvPath,
+		EnvOverlayPath:    b.options.EnvOverlayPath,
+		LoggingPolicy:     b.options.LoggingPolicy,
+		DependencyPolicy:  b.options.DependencyPolicy,
+		SecretMounts:      make(map[string]konverter.SecretReference, len(b.options.SecretMounts)),
+		SecretEnvironment: make(map[string]map[string]konverter.SecretReference, len(b.options.SecretEnvironment)),
 	}
-	names := make([]string, 0, len(b.options.SecretMounts))
-	for name := range b.options.SecretMounts {
-		names = append(names, name)
+	for name, ref := range b.options.SecretMounts {
+		options.SecretMounts[name] = konverter.SecretReference{Name: ref.Name, Key: ref.Key}
 	}
-	sort.Strings(names)
-	for _, name := range names {
-		ref := b.options.SecretMounts[name]
-		args = append(args, "--secret-map", name+"="+ref.Name+"/"+ref.Key)
-	}
-	for _, config := range b.options.ConverterConfigs {
-		args = append(args, "--config", config)
-	}
-	if len(b.options.SecretEnvironment) > 0 {
-		config, err := yaml.Marshal(map[string]any{"version": 1, "secretEnvironment": b.options.SecretEnvironment})
-		if err != nil {
-			return nil, errors.New("could not encode secret environment references")
-		}
-		path := filepath.Join(dir, "secret-references.yaml")
-		if err := os.WriteFile(path, config, 0600); err != nil {
-			return nil, errors.New("could not stage secret environment references")
-		}
-		args = append(args, "--config", path)
-	}
-	for _, option := range []struct{ flag, value string }{
-		{"--cluster-env-path", b.options.ClusterEnvPath},
-		{"--env-overlay-path", b.options.EnvOverlayPath},
-		{"--logging-policy", b.options.LoggingPolicy},
-		{"--dependency-policy", b.options.DependencyPolicy},
-	} {
-		if option.value != "" {
-			args = append(args, option.flag, option.value)
+	for service, refs := range b.options.SecretEnvironment {
+		options.SecretEnvironment[service] = map[string]konverter.SecretReference{}
+		for name, ref := range refs {
+			options.SecretEnvironment[service][name] = konverter.SecretReference{Name: ref.Name, Key: ref.Key}
 		}
 	}
-	for _, env := range b.options.Environment {
-		if key, _, ok := strings.Cut(env, "="); !ok || key == "" {
-			return nil, errors.New("--env requires KEY=VALUE")
-		}
-		args = append(args, "--env", env)
+	convert := konverter.Convert
+	if b.controller.convert != nil {
+		convert = b.controller.convert
 	}
-	if err := b.commands.Run(ctx, b.options.Konverter, Invocation{Args: args, Stdout: b.controller.Out, Stderr: b.controller.Err}); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(output)
+	result, err := convert(ctx, options)
 	if err != nil {
+		return nil, fmt.Errorf("conversion failed: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return b.decode(data)
+	for _, warning := range result.Warnings {
+		fmt.Fprintln(b.controller.Err, "Warning:", warning)
+	}
+	return b.decode(result.Manifest)
 }
+
+// Only fixed, input-independent validation diagnostics use this type, so the
+// offline preview can report them without relaying private inputs.
+type conversionValidationError string
+
+func (e conversionValidationError) Error() string { return string(e) }
 
 func desiredReplicas(object kubeObject) (int, error) {
 	spec, _ := object["spec"].(map[string]any)
@@ -95,25 +81,25 @@ func (b *kubernetesBackend) decode(data []byte) ([]kubeObject, error) {
 		if err := decoder.Decode(&raw); err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, errors.New("invalid converter output")
+			return nil, conversionValidationError("invalid converter output")
 		}
 		object := kubeObject(raw)
 		r := reference(object)
 		if !allowedResource(r) || r.Kind == "Secret" || r.Name == "" || object.metadata() == nil ||
 			strings.ContainsAny(r.Name, "/\\") || seen[r.key()] {
-			return nil, errors.New("unsupported, unnamed or duplicate generated resource")
+			return nil, conversionValidationError("unsupported, unnamed or duplicate generated resource")
 		}
 		seen[r.key()] = true
 		if r.Kind == "Namespace" {
 			if namespace != "" || r.Namespace != "" || r.Name == "default" ||
 				strings.HasPrefix(r.Name, "kube-") {
-				return nil, errors.New("expected one non-system stack namespace")
+				return nil, conversionValidationError("expected one non-system stack namespace")
 			}
 			namespace = r.Name
 		}
 		if r.workload() {
 			if replicas, err := desiredReplicas(object); err != nil || replicas < 0 {
-				return nil, errors.New("Deployment must have an explicit nonnegative replica count")
+				return nil, conversionValidationError("Deployment must have an explicit nonnegative replica count")
 			}
 			workloads++
 		}
@@ -133,21 +119,18 @@ func (b *kubernetesBackend) decode(data []byte) ([]kubeObject, error) {
 		objects = append(objects, object)
 	}
 	if namespace == "" || workloads == 0 {
-		return nil, errors.New("converter output requires a namespace and at least one Deployment")
+		return nil, conversionValidationError("converter output requires a namespace and at least one Deployment")
 	}
 	for _, object := range objects {
 		r := reference(object)
 		if !clusterScopedResource(r) && r.Namespace != namespace {
-			return nil, errors.New("generated resources must use the stack namespace")
+			return nil, conversionValidationError("generated resources must use the stack namespace")
 		}
 		if clusterScopedResource(r) && r.Namespace != "" {
-			return nil, errors.New("cluster-scoped resources must not specify a namespace")
+			return nil, conversionValidationError("cluster-scoped resources must not specify a namespace")
 		}
 	}
 	if err := validateAccessObjects(objects, namespace); err != nil {
-		return nil, err
-	}
-	if _, err := catalogDescriptors(objects); err != nil {
 		return nil, err
 	}
 	// Establish storage, config and network boundaries before starting Pods.

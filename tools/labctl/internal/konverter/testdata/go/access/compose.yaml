@@ -1,0 +1,8 @@
+name: access-example
+services:
+  dashboard:
+    image: nginx:stable
+    restart: unless-stopped
+  ordinary:
+    image: nginx:stable
+    restart: unless-stopped

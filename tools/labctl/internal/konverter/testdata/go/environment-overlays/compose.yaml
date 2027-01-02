@@ -1,0 +1,15 @@
+name: ${PROJECT_NAME:-synthetic-overlay}
+services:
+  worker:
+    image: example.invalid/synthetic-worker:1
+    container_name: synthetic-different-name
+    environment:
+      BACKEND_URL: ${APP_BACKEND_URL:?backend required}
+      LOG_LEVEL: ${APP_LOG_LEVEL:-info}
+      EMPTY: ${EMPTY-default}
+      FALLBACK: ${EMPTY:-fallback}
+      LITERAL: unchanged
+  control:
+    image: example.invalid/synthetic-control:1
+    environment:
+      BACKEND_URL: ${APP_BACKEND_URL:?backend required}

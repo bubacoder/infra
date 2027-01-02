@@ -109,7 +109,9 @@ retention and snapshot selection.
 Generated thumbs/encoded video and native `immich-db-backup-*.sql.gz` duplicates
 are excluded from B2; use our checked logical exports for DB recovery. Native SQL
 backups remain local. The named ML-model cache is not captured by the bind-source
-snapshot and can be re-downloaded when available.
+snapshot and can be re-downloaded when available. K3s mounts the data claim at
+`/data`, so generated `encoded-video` and `thumbs` directories are ignored at
+the application root as well as below `library/` in the Docker layout.
 
 ### Post-restore check
 

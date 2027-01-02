@@ -10,3 +10,12 @@ files:
   ignore:
     # Live MongoDB storage is covered by the full-instance archive export.
     - /mongodb/data
+runtime:
+  kubernetes:
+    namespace: database-mongodb
+    workload: mongodb
+    container: mongodb
+    writer:
+      namespace: infra-unifi-network-application
+      workload: unifi-network-application
+      container: unifi-network-application

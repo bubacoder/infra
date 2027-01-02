@@ -15,9 +15,10 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.backup.common import DEFAULT_KOPIA_SOURCE, DEFAULT_KOPIA_VOLUMES_SOURCE, ROOT, BackupError  # noqa: E402
-from scripts.backup.config import backup_root, docker_volumes  # noqa: E402
+from scripts.backup.config import backup_root, docker_volumes, explicit_volume_root  # noqa: E402
 
 MARKERS = ("# managed:infra-db-backup-export", "# managed:infra-db-backup-prune", "# managed:infra-db-backup-snapshot")
+CRON_PATH = "/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/bin:/bin"
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,10 @@ class Schedule:
     kopia_source: str
     kopia_volumes_source: str = DEFAULT_KOPIA_VOLUMES_SOURCE
     snapshot_time: str = "01:15"
+    runtime: str = "docker"
+    kubeconfig: str = ""
+    kube_context: str = ""
+    volumes_root: str = ""
 
 
 def cron_time(value: str) -> tuple[int, int]:
@@ -49,15 +54,27 @@ def cron_entries(settings: Schedule, python: Path = Path(sys.executable), root: 
         raise BackupError("Invalid Kopia source path")
     log = shlex.quote(str(Path.home() / "infra-db-backup.log"))
     command = f"{shlex.quote(str(python))} {shlex.quote(str(root / 'scripts/backup/run.py'))}"
-    prefix = "umask 077; "
+    prefix = f"PATH={shlex.quote(CRON_PATH)}; umask 077; "
     export = cron_time(settings.export_time)
     prune = cron_time(settings.prune_time)
     snapshot = cron_time(settings.snapshot_time)
     snapshot_command = f"{shlex.quote(str(python))} {shlex.quote(str(root / 'scripts/backup/latest.py'))}"
+    if settings.runtime not in {"docker", "kubernetes"}:
+        raise BackupError("Backup runtime must be docker or kubernetes")
+    runtime_args = ""
+    if settings.runtime == "kubernetes":
+        if not Path(settings.kubeconfig).is_absolute() or "\x00" in settings.kubeconfig or not settings.kube_context:
+            raise BackupError("Kubernetes schedule requires an absolute kubeconfig and explicit context")
+        runtime_args = f" --runtime kubernetes --kubeconfig {shlex.quote(settings.kubeconfig)} --kube-context {shlex.quote(settings.kube_context)}"
+    volume_args = ""
+    if settings.volumes_root:
+        if not Path(settings.volumes_root).is_absolute():
+            raise BackupError("Volume view must be an absolute path")
+        volume_args = f" --volumes-root {shlex.quote(settings.volumes_root)}"
     return [
-        f"{export[0]} {export[1]} * * * {prefix}{command} --host {shlex.quote(settings.host)} --run-all >> {log} 2>&1 {MARKERS[0]}",
-        f"{prune[0]} {prune[1]} * * * {prefix}{command} --host {shlex.quote(settings.host)} --prune-all --keep-local {settings.keep} --kopia-source {shlex.quote(settings.kopia_source)} --kopia-volumes-source {shlex.quote(settings.kopia_volumes_source)} >> {log} 2>&1 {MARKERS[1]}",
-        f"{snapshot[0]} {snapshot[1]} * * * {prefix}{snapshot_command} --host {shlex.quote(settings.host)} --kopia-source {shlex.quote(settings.kopia_source)} >> {log} 2>&1 {MARKERS[2]}",
+        f"{export[0]} {export[1]} * * * {prefix}{command} --host {shlex.quote(settings.host)} --run-all{runtime_args}{volume_args} >> {log} 2>&1 {MARKERS[0]}",
+        f"{prune[0]} {prune[1]} * * * {prefix}{command} --host {shlex.quote(settings.host)} --prune-all --keep-local {settings.keep} --kopia-source {shlex.quote(settings.kopia_source)} --kopia-volumes-source {shlex.quote(settings.kopia_volumes_source)}{volume_args} >> {log} 2>&1 {MARKERS[1]}",
+        f"{snapshot[0]} {snapshot[1]} * * * {prefix}{snapshot_command} --host {shlex.quote(settings.host)} --kopia-source {shlex.quote(settings.kopia_source)}{runtime_args}{volume_args} >> {log} 2>&1 {MARKERS[2]}",
     ]
 
 
@@ -81,13 +98,25 @@ def configure(args: argparse.Namespace) -> None:
     """Validate settings and apply them without modifying unrelated jobs."""
     if args.apply and os.geteuid() == 0:
         raise BackupError("Install the crontab as the non-root Docker host user")
-    volumes = docker_volumes(args.host)
+    volumes = explicit_volume_root(args.volumes_root) or docker_volumes(args.host)
     exports = backup_root(args.host, volumes)
     if args.apply and exports.stat().st_uid != os.getuid():
         raise BackupError(f"Backup root belongs to another user: {exports}")
     if shutil.which("crontab") is None:
         raise BackupError("crontab executable not found")
-    settings = Schedule(args.host, args.time, args.prune_time, args.keep_local, args.kopia_source, args.kopia_volumes_source, args.snapshot_time)
+    settings = Schedule(
+        args.host,
+        args.time,
+        args.prune_time,
+        args.keep_local,
+        args.kopia_source,
+        args.kopia_volumes_source,
+        args.snapshot_time,
+        args.runtime,
+        args.kubeconfig,
+        args.kube_context,
+        volumes_root=args.volumes_root,
+    )
     entries = [] if args.remove else cron_entries(settings)
     if not args.apply:
         print("\n".join(entries))
@@ -109,6 +138,10 @@ def main() -> None:
     parser.add_argument("--keep-local", type=int, default=7, help="Completed exports to retain per service (default: 7)")
     parser.add_argument("--kopia-source", default=DEFAULT_KOPIA_SOURCE, help="Kopia B2 scheduled database-export source")
     parser.add_argument("--kopia-volumes-source", default=DEFAULT_KOPIA_VOLUMES_SOURCE, help="Kopia source containing paired application files")
+    parser.add_argument("--runtime", choices=("docker", "kubernetes"), default="docker", help="Database export backend (default: docker)")
+    parser.add_argument("--volumes-root", default="", help="Existing K3s volume view for file-backed exports")
+    parser.add_argument("--kubeconfig", default="", help="Absolute kubeconfig for Kubernetes exports")
+    parser.add_argument("--kube-context", default="", help="Explicit context for Kubernetes exports")
     parser.add_argument("--apply", action="store_true", help="Install/update the three marked cron entries")
     parser.add_argument("--remove", action="store_true", help="Remove the three marked cron entries (requires --apply)")
     args = parser.parse_args()

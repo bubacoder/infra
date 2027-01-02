@@ -160,7 +160,6 @@ func TestKubernetesNamespaceAccess(t *testing.T) {
 }
 
 func TestKubernetesRealKonverterAccess(t *testing.T) {
-	binary := realKonverterBinary(t)
 	c, f, o := kubeFixture(t)
 	directory := filepath.Join(c.DockerStacks, "tools", "demo")
 	writeFile(t, filepath.Join(directory, "demo.yaml"), `name: demo
@@ -199,7 +198,8 @@ services:
 	config := filepath.Join(c.Root, "converter.yaml")
 	writeFile(t, config, "version: 1\nnamespace: tools-demo\nhomepageDiscovery: true\nstackProfile:\n  file: kubernetes.yaml\n  missing: error\n")
 	o.ConverterConfigs = []string{config}
-	commands := &realConversion{fake: f, binary: binary}
+	c.convert = nil
+	commands := f
 	for _, operation := range []string{"up", "down", "up"} {
 		if err := c.KubernetesService(context.Background(), commands, operation, "tools/demo", o); err != nil {
 			t.Fatal(err)

@@ -1,0 +1,152 @@
+---
+- name: Apply reviewed platform routes and host-seeded application configs
+  hosts: k3s_existing_hosts
+  gather_facts: false
+  become: true
+  vars:
+    k3s_platform_repo_root: /home/buba/repos/infra
+    k3s_platform_kubectl: /usr/local/bin/kubectl
+    k3s_platform_kubeconfig: "{{ k3s_platform_repo_root }}/config/profiles/colony-k3s/kubeconfig"
+    k3s_platform_context: default
+    k3s_platform_manifests:
+      - "{{ k3s_platform_repo_root }}/config/kubernetes/host-services/host-services.yaml"
+      - "{{ k3s_platform_repo_root }}/config/kubernetes/homeassistant-host-route.yaml"
+    k3s_platform_frigate_config: "{{ k3s_platform_repo_root }}/docker/security/frigate/kubernetes-config/config.yml"
+    k3s_platform_ddclient_config: "{{ k3s_platform_repo_root }}/docker/infra/ddclient/config/ddclient.conf"
+    k3s_platform_ddclient_namespace: infra-ddclient
+  tasks:
+    - name: Require one explicitly acknowledged host
+      ansible.builtin.assert:
+        that:
+          - k3s_platform_extras_acknowledged | default(false) | bool
+          - groups['k3s_existing_hosts'] | length == 1
+          - k3s_platform_repo_root is match('^/[a-zA-Z0-9_./-]+$')
+        fail_msg: Select exactly one host and acknowledge the platform-extras apply.
+
+    - name: Check private manifests on the controller
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ k3s_platform_manifests }}"
+      register: k3s_platform_manifest_state
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    - name: Require every private manifest
+      ansible.builtin.assert:
+        that:
+          - k3s_platform_manifest_state.results | map(attribute='stat.exists') | select('equalto', true) | list | length == k3s_platform_manifests | length
+        fail_msg: Private platform manifests are missing; restore them before applying.
+
+    - name: Check for private manifest changes
+      ansible.builtin.command:
+        argv:
+          - "{{ k3s_platform_kubectl }}"
+          - --kubeconfig
+          - "{{ k3s_platform_kubeconfig }}"
+          - --context
+          - "{{ k3s_platform_context }}"
+          - diff
+          - -f
+          - "{{ item }}"
+      loop: "{{ k3s_platform_manifests }}"
+      register: k3s_platform_manifest_diff
+      changed_when: k3s_platform_manifest_diff.rc | default(0) == 1
+      failed_when: k3s_platform_manifest_diff.rc | default(0) > 1
+      delegate_to: localhost
+      become: false
+      no_log: true
+      check_mode: false
+
+    - name: Apply changed private manifests
+      ansible.builtin.command:
+        argv:
+          - "{{ k3s_platform_kubectl }}"
+          - --kubeconfig
+          - "{{ k3s_platform_kubeconfig }}"
+          - --context
+          - "{{ k3s_platform_context }}"
+          - apply
+          - -f
+          - "{{ item.item }}"
+      loop: "{{ k3s_platform_manifest_diff.results }}"
+      when:
+        - item.rc | default(0) == 1
+        - not ansible_check_mode
+      changed_when: true
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Install the reviewed Frigate writable config
+      ansible.builtin.copy:
+        src: "{{ k3s_platform_frigate_config }}"
+        dest: /var/lib/infra/frigate/config.yml
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      register: k3s_platform_frigate_install
+
+    - name: Restart Frigate after a config change
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, --namespace=security-frigate, rollout, restart, deployment/frigate]
+      when:
+        - k3s_platform_frigate_install is changed
+        - not ansible_check_mode
+      changed_when: true
+      no_log: true
+
+    - name: Read the bound ddclient claim
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - --namespace={{ k3s_platform_ddclient_namespace }}
+          - get
+          - pvc
+          - -o
+          - json
+      register: k3s_platform_ddclient_pvc
+      changed_when: false
+      check_mode: false
+
+    - name: Select the single bound ddclient claim
+      ansible.builtin.set_fact:
+        k3s_platform_ddclient_claims: >-
+          {{ (k3s_platform_ddclient_pvc.stdout | from_json)['items']
+             | selectattr('status.phase', 'equalto', 'Bound') | list }}
+
+    - name: Require one ddclient claim
+      ansible.builtin.assert:
+        that:
+          - k3s_platform_ddclient_claims | length == 1
+        fail_msg: Expected exactly one bound ddclient PVC.
+
+    - name: Resolve the ddclient config destination
+      ansible.builtin.set_fact:
+        k3s_platform_ddclient_destination: "/var/lib/rancher/k3s/storage/{{ (k3s_platform_ddclient_claims | first).spec.volumeName }}_{{ k3s_platform_ddclient_namespace }}_{{ (k3s_platform_ddclient_claims | first).metadata.name }}/ddclient.conf"
+
+    - name: Install ddclient config into its writable claim
+      ansible.builtin.copy:
+        src: "{{ k3s_platform_ddclient_config }}"
+        dest: "{{ k3s_platform_ddclient_destination }}"
+        owner: "1000"
+        group: "1000"
+        mode: "0600"
+      register: k3s_platform_ddclient_install
+
+    - name: Restart ddclient after a config change
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/k3s
+          - kubectl
+          - --namespace={{ k3s_platform_ddclient_namespace }}
+          - rollout
+          - restart
+          - deployment/ddclient
+      when:
+        - k3s_platform_ddclient_install is changed
+        - not ansible_check_mode
+      changed_when: true
+      no_log: true

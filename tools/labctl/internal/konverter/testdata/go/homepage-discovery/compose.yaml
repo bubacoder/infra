@@ -1,0 +1,15 @@
+name: dashboard-test
+services:
+  web:
+    image: example.invalid/web:1
+    restart: always
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.web.rule: Host(`web.example.invalid`)
+      traefik.http.routers.web.middlewares: localaccess@file
+      traefik.http.services.web.loadbalancer.server.port: "8080"
+      homepage.group: Development
+      homepage.name: Web test
+      homepage.icon: web.png
+      homepage.href: https://web.example.invalid/
+      homepage.description: Synthetic discovery test

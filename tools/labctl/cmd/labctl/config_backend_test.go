@@ -35,7 +35,6 @@ func TestManifestBackendSelection(t *testing.T) {
 		{[]string{"config", "validate", "--profile", "compose"}, 0, "Docker services configuration is valid"},
 		{[]string{"config", "validate", "--profile", "kubernetes"}, 0, "Kubernetes services configuration is valid"},
 		{[]string{"config", "validate", "--profile", "kubernetes", "--backend", "compose"}, 1, "conflicts"},
-		{[]string{"config", "migrate", "--config", kube}, 0, "already uses the flat format"},
 	} {
 		var out, stderr bytes.Buffer
 		code := run(context.Background(), test.args, &out, &stderr)
@@ -51,7 +50,7 @@ func TestManifestBackendSelection(t *testing.T) {
 	if err := os.Rename(kube, filepath.Join(unique, "services.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"validate", "apply", "migrate"} {
+	for _, command := range []string{"validate", "apply"} {
 		var out, stderr bytes.Buffer
 		code := run(context.Background(), []string{"config", command, "--profile", "unique"}, &out, &stderr)
 		if command == "apply" {

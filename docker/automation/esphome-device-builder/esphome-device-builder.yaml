@@ -4,7 +4,7 @@ services:
     image: esphome/esphome:2026.10@sha256:3a32372dfbd6d3b7c65cf6f5a86b06282cc9b5799a25dcb1fcbca4843fb88b27
     container_name: esphome-device-builder
     restart: unless-stopped
-    network_mode: host
+    network_mode: ${ESPHOME_NETWORK_MODE:-host}
     environment:
       TZ: ${TIMEZONE}
       # Host networking exposes the dashboard outside Traefik. Authentication is
@@ -13,6 +13,12 @@ services:
       ESPHOME_PASSWORD: ${ESPHOME_PASSWORD:-}
     # kics-scan ignore-block
     volumes:
+      # Restore the existing device configuration before first start (see README).
+      - type: bind
+        source: ${DOCKER_VOLUMES:?DOCKER_VOLUMES is required}/esphome-device-builder/config
+        target: /config
+        bind:
+          create_host_path: false
       - /etc/localtime:/etc/localtime:ro
     # Not needed due to 'network_mode: host'
     # ports:
@@ -23,8 +29,13 @@ services:
     # For USB device passthrough (uncomment and adjust as needed):
     # devices:
     #  - /dev/ttyUSB0:/dev/ttyUSB0
+    x-kubernetes:
+      workload:
+        omitReadOnlyMounts: [/etc/localtime]
+      hostNetwork: true
+      disableTraefik: true
     labels:
-      traefik.enable: true
+      traefik.enable: "${ESPHOME_TRAEFIK_ENABLED:-true}"
       traefik.http.routers.esphome-device-builder.rule: Host(`esphome.${MYDOMAIN}`)
       traefik.http.routers.esphome-device-builder.middlewares: localaccess@file
       traefik.http.services.esphome-device-builder.loadbalancer.server.port: 6052

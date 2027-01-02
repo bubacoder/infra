@@ -1,0 +1,13 @@
+version: 1
+devices:
+  policy: enabled
+  profiles:
+    amd-render-shared:
+      sharing: shared
+      mappings:
+        - source: /dev/dri/renderD128
+          target: /dev/dri/renderD128
+          permissions: rwm
+      resource:
+        name: example.com/amd-render-shared
+        quantity: 1

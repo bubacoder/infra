@@ -775,6 +775,107 @@ class NativeBootstrapTests(unittest.TestCase):
         self.assertNotEqual(run(True, True, check=False).returncode, 0)
         self.assertEqual(chart.read_bytes(), before)
 
+    def test_existing_host_swap_and_cilium_first_start_and_reapply(self) -> None:
+        # Exercise the actual role boundaries, paths and receipts. Replace the
+        # installer and all host/service probes, never starting a real server.
+        roles = self.root / "ansible/roles"
+        host = self.root / "host"
+        host.mkdir()
+        for path in ("cgroup.controllers", "system.slice/memory.swap.max"):
+            (host / path).parent.mkdir(exist_ok=True)
+            (host / path).touch()
+        server = roles / "k3s/tasks"
+        network = roles / "k3s_cilium/tasks"
+        play = yaml.safe_load((self.root / "ansible/playbooks/k3s-existing-host.yaml").read_text())[0]
+        play.pop("pre_tasks")
+        play.update(hosts="localhost", gather_facts=False)
+        play["vars"].update(
+            k3s_existing_network="cilium",
+            k3s_swap_enabled=True,
+            k3s_swap_version="v1.36.5+k3s1",
+            k3s_ingress_ports_enabled=True,
+            k3s_existing_compiled={},
+            k3s_traefik={"enabled": True, "http_port": 18080, "https_port": 18443},
+            ansible_facts={
+                "os_family": "Debian",
+                "service_mgr": "systemd",
+                "architecture": "x86_64",
+                "swaptotal_mb": 8192,
+                "swapfree_mb": 4096,
+                "memtotal_mb": 32768,
+                "services": {"k3s.service": {"state": "running"}},
+            },
+        )
+        (network / "verify.yaml").write_text("- ansible.builtin.assert: {that: fixture_started}\n")
+        install = [
+            {"ansible.builtin.assert": {"that": ["k3s_cilium_pins.results | length == 2"]}},
+            {"ansible.builtin.include_tasks": "swap-configure.yaml"},
+            {"ansible.builtin.copy": {"content": "synthetic", "dest": str(host / "k3s.service"), "mode": "0600"}},
+            {"ansible.builtin.file": {"path": str(host / "runtime/bootstrap-traefik"), "state": "directory"}},
+            {"ansible.builtin.set_fact": {"fixture_started": True}},
+        ]
+        (server / "install.yaml").write_text(yaml.safe_dump(install))
+        for file in (
+            server / "preflight.yaml",
+            server / "swap-preflight.yaml",
+            server / "swap-configure.yaml",
+            server / "unified-ingress-preflight.yaml",
+            network / "existing-host.yaml",
+            network / "configure.yaml",
+            network / "inspect.yaml",
+        ):
+            text = file.read_text()
+            for original, relative in (
+                ("/etc/systemd/system/k3s.service", "k3s.service"),
+                ("/sys/fs/cgroup", "."),
+                ("/etc/rancher/k3s", "settings"),
+                ("/var/lib/rancher/k3s", "runtime"),
+                ("/usr/local/bin/k3s", "bin"),
+            ):
+                text = text.replace(original, str(host / relative))
+            text = (
+                text.replace("become: true", "become: false")
+                .replace("owner: root", f"owner: '{os.getuid()}'")
+                .replace("group: root", f"group: '{os.getgid()}'")
+            )
+            text = (
+                text.replace("uid == 0", f"uid == {os.getuid()}")
+                .replace("gid == 0", f"gid == {os.getgid()}")
+                .replace("default(-1) == 0", f"default(-1) == {os.getuid()}")
+            )
+            tasks = yaml.safe_load(text)
+            for task in tasks:
+                if "ansible.builtin.command" in task:
+                    value = "k3s version v1.36.5+k3s1" if task["register"] == "k3s_swap_installed_version" else "fixture"
+                    task["ansible.builtin.command"] = {"argv": ["/usr/bin/echo", value]}
+                if "ansible.builtin.service_facts" in task:
+                    task.clear()
+                    task["ansible.builtin.debug"] = {"msg": "Using fixture service facts"}
+            file.write_text(yaml.safe_dump(tasks))
+        filename = "existing-host.yaml"
+        (self.root / "ansible/playbooks" / filename).write_text(yaml.safe_dump([play]))
+        config = host / "settings/config.yaml.d"
+        config.mkdir(parents=True)
+        self.assertNotEqual(self.run_play(filename, check=False).returncode, 0)
+        self.assertFalse((host / "runtime").exists())
+        config.rmdir()
+        self.run_play(filename)
+        receipt = host / "runtime/agent/etc/infra-swap-receipt"
+        self.assertIn("network=cilium", receipt.read_text())
+        self.assertIn("changed=0", self.run_play(filename).stdout)
+        for path in (config / ".foreign", config / "20-bootstrap-cilium.yaml", host / "runtime/server/manifests/bootstrap-cilium.yaml", receipt):
+            original = path.read_bytes() if path.exists() else None
+            path.write_bytes(b"foreign\n")
+            with self.subTest(path=path):
+                result = self.run_play(filename, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Install the pinned server after network preparation", result.stdout)
+                self.assertEqual(path.read_bytes(), b"foreign\n")
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+
     def test_cilium_verification_is_read_only_and_rejects_failed_rollouts(self) -> None:
         source = yaml.safe_load((ROOT / "ansible/roles/k3s_cilium/tasks/verify.yaml").read_text())
         for task in source:
@@ -913,10 +1014,12 @@ class NativeBootstrapTests(unittest.TestCase):
         role = self.root / "ansible/roles/k3s/tasks"
         service = self.root / "k3s.service"
         installer = self.root / "install.sh"
-        source = yaml.safe_load((role / "main.yaml").read_text())
-        source[0].pop("become")
-        tasks = source[0]["block"]
-        tasks[1]["ansible.builtin.stat"]["path"] = str(service)
+        preflight = yaml.safe_load((role / "preflight.yaml").read_text())[0]
+        preflight.pop("become", None)
+        preflight["block"][1]["ansible.builtin.stat"]["path"] = str(service)
+        install_role = yaml.safe_load((role / "install.yaml").read_text())[0]
+        install_role.pop("become", None)
+        tasks = install_role["block"]
         install = next(task["block"] for task in tasks if task.get("when") == "not k3s_service.stat.exists")
         install[0] = {"ansible.builtin.set_fact": {"test_k3s_downloads": "{{ test_k3s_downloads | default(0) | int + 1 }}"}}
         install[1]["ansible.builtin.file"]["path"] = str(self.root / "cache")
@@ -927,7 +1030,15 @@ class NativeBootstrapTests(unittest.TestCase):
         for index, task in enumerate(tasks):
             if "ansible.builtin.systemd_service" in task:
                 tasks[index] = {"ansible.builtin.set_fact": {"test_k3s_started": True}}
-        (role / "main.yaml").write_text(yaml.safe_dump(source))
+        (role / "main.yaml").write_text(
+            yaml.safe_dump(
+                [
+                    preflight,
+                    install_role,
+                    {"ansible.builtin.import_tasks": "verify.yaml"},
+                ]
+            )
+        )
         (role / "verify.yaml").write_text(
             yaml.safe_dump([{"ansible.builtin.set_fact": {"test_k3s_verifications": "{{ test_k3s_verifications | default(0) | int + 1 }}"}}])
         )

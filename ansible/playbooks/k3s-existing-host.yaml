@@ -1,0 +1,79 @@
+---
+- name: Install an explicitly selected K3s server on an existing host
+  hosts: k3s_existing_hosts
+  gather_facts: true
+  pre_tasks:
+    - name: Require explicit existing-host and ingress review
+      ansible.builtin.assert:
+        that:
+          - k3s_existing_host_acknowledged | default(false) | bool
+          - k3s_swap_enabled | default(false) | bool
+          - k3s_ingress_ports_enabled | default(false) | bool
+          - k3s_existing_network | default('flannel') in ['flannel', 'cilium']
+        fail_msg: Review the target, swap and ingress requirements and explicitly enable both shared-host profiles.
+    - name: Require exactly one explicitly selected existing host
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_existing_hosts'] | length == 1
+          - k3s_existing_traefik_token_file is defined
+          - k3s_existing_acme_email is defined
+          - k3s_traefik.enabled | default(false) | bool
+          - k3s_traefik.http_port | default(0) | int == k3s_ingress_http_port | int
+          - k3s_traefik.https_port | default(0) | int == k3s_ingress_https_port | int
+        fail_msg: Select exactly one host and supply the documented unified Traefik settings and private token file.
+    - name: Compile the unified Traefik profile and resolve its private token on the controller
+      ansible.builtin.command:
+        argv: [python3, -m, scripts.bootstrap.existing_host_traefik]
+        chdir: "{{ playbook_dir }}/../.."
+        stdin: >-
+          {{ {'name': inventory_hostname, 'email': k3s_existing_acme_email,
+              'settings': k3s_traefik, 'token_file': k3s_existing_traefik_token_file} | to_json }}
+        stdin_add_newline: false
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: k3s_existing_prepare_result
+      no_log: true
+    - name: Retain the compiled inputs privately for the managed adapter
+      ansible.builtin.set_fact:
+        k3s_existing_compiled: "{{ k3s_existing_prepare.stdout | from_json }}"
+      no_log: true
+      vars:
+        k3s_existing_prepare: "{{ k3s_existing_prepare_result }}"
+  vars:
+    bootstrap:
+      name: "{{ inventory_hostname }}"
+      target: existing-host
+      k3s: {crowdsec: {enabled: false}}
+  tasks:
+    - name: Inspect the original host before staging any networking files
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: preflight
+
+    - name: Refuse implicit Cilium removal
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: check-absent
+      when: k3s_existing_network | default('flannel') == 'flannel'
+
+    - name: Prepare or validate the explicitly selected shared-host Cilium profile
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: existing-host
+      vars:
+        k3s_cilium_preflight_installed: "{{ k3s_service.stat.exists }}"
+      when: k3s_existing_network | default('flannel') == 'cilium'
+
+    - name: Install the pinned server after network preparation
+      ansible.builtin.include_role:
+        name: k3s
+        tasks_from: install
+
+    - name: Verify the selected Cilium rollouts after server readiness
+      ansible.builtin.include_role:
+        name: k3s_cilium
+        tasks_from: verify
+      when:
+        - k3s_existing_network | default('flannel') == 'cilium'
+        - not ansible_check_mode

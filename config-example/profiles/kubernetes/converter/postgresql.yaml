@@ -1,0 +1,5 @@
+version: 1
+namespace: database-postgresql
+ingressFrom:
+  database-postgresql/postgresql:
+    tools-mattermost/mattermost: 5432/tcp

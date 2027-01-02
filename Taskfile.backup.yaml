@@ -1,6 +1,11 @@
 version: '3'
 
 tasks:
+  check:
+    desc: Check recent database exports and their paired files in Kopia B2 (read-only)
+    cmds:
+      - python3 scripts/backup/run.py --check-coverage {{.CLI_ARGS}}
+
   config:
     desc: Create a compressed backup of the configuration directory
     cmds:

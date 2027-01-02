@@ -2,17 +2,35 @@
 - name: Inspect ownership before writing any cluster configuration
   ansible.builtin.include_tasks: inspect.yaml
 
+- name: Validate an explicitly selected Traefik port change
+  ansible.builtin.include_tasks: ports.yaml
+  when: k3s_traefik.http_port is defined or k3s_traefik.https_port is defined
+
 - name: Read bundled chart configuration privately to detect conflicting overrides
   ansible.builtin.command:
     argv: [/usr/local/bin/k3s, kubectl, --namespace=kube-system, get, helmchart, traefik, -o=json]
   register: k3s_traefik_chart_result
   changed_when: false
   no_log: true
+  when: not k3s_traefik_initial_skip | default(false) | bool
+
+- name: Read the skipped packaged chart before first deployment
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/manifests/traefik.yaml
+  register: k3s_traefik_packaged_chart
+  no_log: true
+  when: k3s_traefik_initial_skip | default(false) | bool
 
 - name: Decode the chart configuration without displaying values
   ansible.builtin.set_fact:
-    k3s_traefik_chart: "{{ (k3s_traefik_chart_result.stdout | from_json).spec }}"
-    k3s_traefik_base_values: "{{ ((k3s_traefik_chart_result.stdout | from_json).spec.valuesContent | default('') | from_yaml) or {} }}"
+    k3s_traefik_chart: >-
+      {{ ((k3s_traefik_packaged_chart.content | b64decode | from_yaml_all | list | selectattr('metadata.name', 'equalto', 'traefik') | list | first).spec)
+         if k3s_traefik_initial_skip | default(false) | bool else (k3s_traefik_chart_result.stdout | from_json).spec }}
+  no_log: true
+
+- name: Decode the bundled chart values
+  ansible.builtin.set_fact:
+    k3s_traefik_base_values: "{{ (k3s_traefik_chart.valuesContent | default('') | from_yaml) or {} }}"
   no_log: true
 
 - name: Require the validated bundled chart and no conflicting base inputs
@@ -23,6 +41,9 @@
           - k3s_traefik_chart.chart.endswith('/' + k3s_traefik_supported_chart)
           - k3s_traefik_chart.valuesSecrets | default([]) | length == 0
           - k3s_traefik_chart.set | default({}) | list | select('match', '^(additionalArguments|additionalVolumeMounts|experimental|volumes|env|persistence|deployment|updateStrategy|podSecurityContext|certificatesResolvers|providers)($|\.|\[)') | list | length == 0
+          - (k3s_traefik.http_port is not defined) or (k3s_traefik_chart.set | default({}) | list | select('match', '^(ports|service)($|\.|\[)') | list | length == 0)
+          - (k3s_traefik.http_port is not defined) or (k3s_traefik_base_values.ports | default({}) | length == 0)
+          - (k3s_traefik.http_port is not defined) or (k3s_traefik_base_values.service.spec.type | default('LoadBalancer') == 'LoadBalancer')
           - k3s_traefik_base_values.additionalArguments | default([]) | length == 0
           - k3s_traefik_base_values.volumes | default([]) | length == 0
           - k3s_traefik_base_values.env | default([]) | length == 0
@@ -50,6 +71,10 @@
   ansible.builtin.command:
     argv: [/usr/local/bin/k3s, kubectl, get, storageclass, "{{ k3s_traefik.storage_class }}", -o=name]
   changed_when: false
+  register: k3s_traefik_storage_class
+  until: k3s_traefik_storage_class.rc == 0
+  retries: 60
+  delay: 5
 
 - name: Require the generated CrowdSec credential when its integration is selected
   ansible.builtin.assert:
@@ -69,7 +94,7 @@
   ansible.builtin.assert:
     that:
       - (k3s_traefik_pvc_result.stdout | from_json).spec.storageClassName == k3s_traefik.storage_class
-      - (k3s_traefik_pvc_result.stdout | from_json).spec.resources.requests.storage == (lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-traefik-pvc.yaml') | from_yaml).spec.resources.requests.storage
+      - (k3s_traefik_pvc_result.stdout | from_json).spec.resources.requests.storage == (k3s_traefik_documents['k3s-traefik-pvc.yaml'] | from_yaml).spec.resources.requests.storage
     fail_msg: Existing ACME claim class/size differs. Explicit storage migration is required; the claim is not replaced or resized.
   when: "'persistentvolumeclaim' in k3s_traefik_receipt.uids"
 
@@ -97,7 +122,7 @@
 
 - name: Copy compiler-generated public resources verbatim, without re-templating Go expressions
   ansible.builtin.copy:
-    src: "{{ hostvars.localhost.bootstrap_input_dir }}/k3s-traefik-{{ item }}.yaml"
+    content: "{{ k3s_traefik_documents['k3s-traefik-' + item + '.yaml'] }}"
     dest: "{{ k3s_traefik_directory }}/{{ item }}.yaml"
     owner: root
     group: root
@@ -162,6 +187,7 @@
   when:
     - k3s_traefik_secret_stat.stat.checksum != k3s_traefik_receipt.secret_checksum | default('')
     - k3s_traefik_paths.results[1].stat.exists
+    - not k3s_traefik_initial_skip | default(false) | bool
   changed_when: true
 
 - name: Record acknowledged credential refresh so retries do not lose a pending rotation
@@ -180,3 +206,4 @@
 
 - name: Verify the installed profile independently
   ansible.builtin.include_tasks: verify.yaml
+  when: not k3s_traefik_initial_skip | default(false) | bool

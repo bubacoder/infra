@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,7 @@ if __package__ in (None, ""):
 from scripts.backup import config, runner  # noqa: E402
 from scripts.backup.common import DEFAULT_KOPIA_CONTAINER, DEFAULT_KOPIA_SOURCE, BackupError, private_directory  # noqa: E402
 from scripts.backup.kopia_policy import container_command  # noqa: E402
+from scripts.backup.runtime import DockerRuntime, build_runtime, use_runtime  # noqa: E402
 
 SERVICE_ERRORS = (BackupError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
@@ -28,6 +30,25 @@ class PreparedView:
     path: Path
     included: int
     failures: tuple[str, ...] = ()
+
+
+_runtime: ContextVar[tuple[str, str, str]] = ContextVar("latest_runtime", default=("docker", "", ""))
+
+
+def configure_runtime(name: str, kubeconfig: str = "", context: str = "") -> None:
+    """Set the process-wide backend for verified candidates."""
+    if name not in {"docker", "kubernetes"}:
+        raise BackupError("Unknown backup runtime")
+    if name == "kubernetes" and (not Path(kubeconfig).is_absolute() or not context):
+        raise BackupError("Kubernetes snapshots require an absolute kubeconfig and context")
+    _runtime.set((name, kubeconfig, context))
+
+
+def verify_candidate(service: str, target: dict, volumes: Path, export: Path) -> None:
+    name, kubeconfig, context = _runtime.get()
+    runtime = build_runtime(name, target, kubeconfig, context) if name == "kubernetes" else DockerRuntime()
+    with use_runtime(runtime):
+        runner.verify_export(service, target, volumes, export)
 
 
 def link_export(export: Path, destination: Path) -> None:
@@ -56,7 +77,7 @@ def link_export(export: Path, destination: Path) -> None:
 def stage_candidate(service: str, target: dict, volumes: Path, export: Path, destination: Path) -> bool:
     """Revalidate a candidate before linking it; stale data is useful but degraded."""
     private_directory(export)
-    runner.verify_export(service, target, volumes, export)
+    verify_candidate(service, target, volumes, export)
     manifest = json.loads((export / "manifest.json").read_text())
     created_at = datetime.fromisoformat(manifest["created_at"])
     now = datetime.now(UTC)
@@ -171,8 +192,8 @@ def check_mount(prefix: list[str], view: Path, source: str) -> None:
         raise BackupError(f"Kopia must mount {view} read-only at {source}; recreate its container before snapshotting")
 
 
-def snapshot_latest(host: str, *, source: str = DEFAULT_KOPIA_SOURCE, prepare_only: bool = False) -> PreparedView:
-    volumes = config.docker_volumes(host)
+def snapshot_latest(host: str, *, source: str = DEFAULT_KOPIA_SOURCE, prepare_only: bool = False, volumes_root: str | None = None) -> PreparedView:
+    volumes = config.explicit_volume_root(volumes_root) or config.docker_volumes(host)
     export_root = config.backup_root(host, volumes)
     private_directory(export_root)
     with (export_root / ".latest.lock").open("a+b") as lock:
@@ -192,11 +213,16 @@ def snapshot_latest(host: str, *, source: str = DEFAULT_KOPIA_SOURCE, prepare_on
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="localhost", help="Docker host configuration")
+    parser.add_argument("--volumes-root", help="Existing K3s volume view for file-backed verification (default: profile DOCKER_VOLUMES)")
     parser.add_argument("--kopia-source", default=DEFAULT_KOPIA_SOURCE)
     parser.add_argument("--prepare-only", action="store_true", help="Populate the view for migration without creating a snapshot")
+    parser.add_argument("--runtime", choices=("docker", "kubernetes"), default="docker", help="Database verification backend")
+    parser.add_argument("--kubeconfig", default="", help="Absolute kubeconfig for Kubernetes verification")
+    parser.add_argument("--kube-context", default="", help="Explicit context for Kubernetes verification")
     args = parser.parse_args()
     try:
-        result = snapshot_latest(args.host, source=args.kopia_source, prepare_only=args.prepare_only)
+        configure_runtime(args.runtime, args.kubeconfig, args.kube_context)
+        result = snapshot_latest(args.host, source=args.kopia_source, prepare_only=args.prepare_only, volumes_root=args.volumes_root)
         action = "prepared" if args.prepare_only else "snapshotted"
         print(f"Latest export view {action}: {result.path}; {result.included} services included", flush=True)
         if result.failures:

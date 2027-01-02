@@ -75,11 +75,11 @@ func readPrivateStateFile(root, path string) ([]byte, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > catalogRecordLimit {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > stateRecordLimit {
 		return nil, errors.New("state must be a private bounded regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, catalogRecordLimit+1))
-	if err != nil || len(data) > catalogRecordLimit {
+	data, err := io.ReadAll(io.LimitReader(f, stateRecordLimit+1))
+	if err != nil || len(data) > stateRecordLimit {
 		return nil, errors.New("cannot read bounded state")
 	}
 	current, err := os.Lstat(path)

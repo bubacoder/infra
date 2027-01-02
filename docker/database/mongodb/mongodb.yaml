@@ -28,10 +28,15 @@ services:
       mongodb-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      # The image forks a temporary loopback mongod during first-run setup.
+      # Only the final server replaces the entrypoint as PID 1.
+      test: ["CMD-SHELL", "grep -qx mongod /proc/1/comm && exec mongosh --quiet --eval \"db.adminCommand('ping')\""]
       interval: 10s
       timeout: 5s
       retries: 5
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
     labels:
       traefik.enable: false
       homepage.group: Storage

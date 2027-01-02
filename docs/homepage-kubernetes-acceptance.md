@@ -8,7 +8,7 @@ It never reads Docker host environment files or production application data.
 
 ## Scope and prerequisites
 
-- Build the reviewed Konverter and labctl binaries before preparing a run.
+- Build the reviewed labctl binary before preparing a run; conversion is embedded.
 - Use explicit absolute binary and kubeconfig paths, context, expected cluster
   UID and ingress IP. Kubeconfig contents are not printed or copied by this
   runner; labctl uses its existing private target snapshot boundary.
@@ -40,16 +40,15 @@ python3 scripts/homepage_acceptance.py prepare \
   --nfs-inventory /absolute/path/to/nfs-inventory.yaml \
   --kubeconfig /absolute/path/to/kubeconfig --context YOUR_CONTEXT \
   --cluster-uid EXPECTED_KUBE_SYSTEM_UID --ingress-ip YOUR_INGRESS_IP \
-  --labctl /absolute/path/to/labctl \
-  --konverter /absolute/path/to/konverter
+  --labctl /absolute/path/to/labctl
 ```
 
 For `up`, `verify` and `down`, repeat the state directory, kubeconfig, context,
-cluster UID, ingress IP and binary arguments. The namespace and input selection
-come from the retained plan; no new Konverter flags are introduced.
+cluster UID, ingress IP and labctl binary argument. The namespace and input
+selection come from the retained plan.
 
-The common converter config enables stack profiles and Homepage label
-translation. Per-stack config declares namespaces and Homepage's fresh logs
+The common converter config enables Homepage label translation; Homepage's
+Compose service declares its Kubernetes settings. Per-stack config declares namespaces and Homepage's fresh logs
 claim. Absolute media binds are matched exactly in a derived NFS inventory.
 All configuration generation is in the tracked runner, not manual patches.
 

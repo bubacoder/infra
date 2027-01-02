@@ -97,11 +97,18 @@ func TestUninstallJournalAndPendingWorkload(t *testing.T) {
 	}
 	var persisted stackReceipt
 	data, _ := os.ReadFile(b.stateFile)
-	if err := strictCatalogJSON(data, &persisted); err != nil || !persisted.Uninstall.Selected[workload.key()] {
+	if err := strictStateJSON(data, &persisted); err != nil || !persisted.Uninstall.Selected[workload.key()] {
 		t.Fatalf("missing durable intent: %v", err)
 	}
 	if err := b.uninstall(context.Background(), true, true); err == nil {
 		t.Fatal("allowed data selection change")
+	}
+	legacy := filepath.Join(dir, "catalog", "tools", "demo.json")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("legacy evidence"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	delete(f.objects, workload.key())
 	f.pending = false
@@ -110,6 +117,9 @@ func TestUninstallJournalAndPendingWorkload(t *testing.T) {
 	}
 	if len(f.paths) != 1 {
 		t.Fatalf("retained PVC was deleted: %v", f.paths)
+	}
+	if data, err := os.ReadFile(legacy); err != nil || string(data) != "legacy evidence" {
+		t.Fatal("resuming uninstall changed legacy evidence")
 	}
 }
 
@@ -159,6 +169,9 @@ func TestPVCConsumerOwnershipAndPostDelete(t *testing.T) {
 	pod["spec"] = map[string]any{}
 	if err := b.checkPVCConsumers(context.Background(), true, nil); err == nil {
 		t.Fatal("dependent Pod without PVC reference accepted")
+	}
+	if err := b.checkPVCConsumers(context.Background(), true, map[string]kubeObject{}); err == nil {
+		t.Fatal("dependent Pod accepted when no claims were selected for deletion")
 	}
 }
 
@@ -249,7 +262,7 @@ func TestUninstallDoesNotCompleteWhileResourceRemains(t *testing.T) {
 	}
 }
 
-func TestUninstallRejectsUnjournaledAbsenceAndWithdrawsEmptyCatalog(t *testing.T) {
+func TestUninstallRejectsUnjournaledAbsenceAndPreservesLegacyFiles(t *testing.T) {
 	dir := t.TempDir()
 	r := resourceRecord{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "demo", Name: "app", UID: "uid"}
 	f := &uninstallCommands{objects: map[string]kubeObject{}}
@@ -264,46 +277,20 @@ func TestUninstallRejectsUnjournaledAbsenceAndWithdrawsEmptyCatalog(t *testing.T
 		"labels":      map[string]any{ownerLabel: "owner", managerLabel: fieldManager},
 		"annotations": map[string]any{stackAnnotation: "tools/demo"},
 	}}
-	record, _ := json.Marshal(b.catalogRecord([]catalogEntry{}))
-	if err := os.WriteFile(b.catalogPath(), record, 0600); err != nil {
+	legacy := filepath.Join(dir, "catalog", "tools", "demo.json")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	record := []byte("legacy recovery evidence")
+	if err := os.WriteFile(legacy, record, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.uninstall(context.Background(), true, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(b.catalogPath()); !os.IsNotExist(err) {
-		t.Fatal("empty catalog was not withdrawn")
-	}
-	names, _ := filepath.Glob(filepath.Join(dir, "catalog-history", "withdrawn-*"))
-	if len(names) != 1 {
-		t.Fatalf("catalog recovery evidence missing: %v", names)
-	}
-	saved, _ := os.ReadFile(names[0])
-	if !bytes.Equal(saved, record) {
-		t.Fatal("withdrawn catalog changed")
-	}
-}
-
-func TestUninstallRejectsNonemptyCatalog(t *testing.T) {
-	dir := t.TempDir()
-	b := &kubernetesBackend{controller: &Controller{Out: io.Discard, Err: io.Discard},
-		options: KubernetesOptions{StateDir: dir},
-		receipt: stackReceipt{Version: 1, Stack: "tools/demo", Cluster: "cluster", Owner: "owner"}}
-	if _, err := b.checkCatalogDestination(); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := json.Marshal(b.catalogRecord([]catalogEntry{{}}))
-	if err := os.WriteFile(b.catalogPath(), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.uninstall(context.Background(), true, false); err == nil {
-		t.Fatal("nonempty catalog accepted")
-	}
-	if b.receipt.Uninstall != nil {
-		t.Fatal("journal created before catalog validation")
-	}
-	if _, err := os.Stat(b.catalogPath()); err != nil {
-		t.Fatal("catalog was removed")
+	saved, err := os.ReadFile(legacy)
+	if err != nil || !bytes.Equal(saved, record) {
+		t.Fatal("legacy recovery evidence changed")
 	}
 }
 
@@ -345,12 +332,12 @@ func TestUninstallPreviewAndGuardedDelete(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte(`"uninstalling": true`)) {
 		t.Fatalf("receipt not retained: %v", err)
 	}
-	if err := strictCatalogJSON(data, &stackReceipt{}); err != nil {
+	if err := strictStateJSON(data, &stackReceipt{}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestUninstallRejectsForeignAndUnsafeCatalog(t *testing.T) {
+func TestUninstallRejectsForeignUID(t *testing.T) {
 	dir := t.TempDir()
 	r := resourceRecord{APIVersion: "v1", Kind: "Secret", Namespace: "demo", Name: "secret", UID: "expected"}
 	f := &uninstallCommands{objects: map[string]kubeObject{r.key(): {"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{"name": "secret", "namespace": "demo", "uid": "other", "resourceVersion": "1"}}}}
@@ -362,15 +349,5 @@ func TestUninstallRejectsForeignAndUnsafeCatalog(t *testing.T) {
 	}
 	if len(f.bodies) != 0 || b.receipt.Uninstalling {
 		t.Fatal("mutated before validation")
-	}
-	if err := os.WriteFile(b.catalogPath(), []byte(`{}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	f.objects[r.key()] = kubeObject{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]any{
-		"name": "secret", "namespace": "demo", "uid": "expected", "resourceVersion": "1",
-		"annotations": map[string]any{stackAnnotation: "tools/demo"},
-	}}
-	if err := b.uninstall(context.Background(), true, true); err == nil || !strings.Contains(err.Error(), "catalog") || b.receipt.Uninstalling || len(f.bodies) != 0 {
-		t.Fatalf("unsafe catalog was not rejected before deletion: %v", err)
 	}
 }

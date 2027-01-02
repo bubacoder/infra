@@ -1,0 +1,17 @@
+name: storage-example
+services:
+  worker:
+    image: example.invalid/worker:1
+    user: "1000:1000"
+    volumes:
+      - /srv/app/data:/data
+      - /srv/media:/media:ro
+      - /srv/optional:/optional:ro
+    ports:
+      - 8080:8080
+      - 5353:5353/udp
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.worker.middlewares: original-auth@file
+      traefik.http.routers.worker.rule: Host(`worker.example.invalid`)
+      traefik.http.services.worker.loadbalancer.server.port: "8080"

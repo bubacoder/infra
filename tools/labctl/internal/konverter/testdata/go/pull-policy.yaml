@@ -1,0 +1,29 @@
+name: synthetic-pull-policy
+x-worker: &worker
+  image: busybox:1.37.0
+  command: [sleep, '3600']
+services:
+  always:
+    <<: *worker
+    pull_policy: '${SYNTHETIC_POLICY:-always}'
+  never:
+    <<: *worker
+    pull_policy: never
+  missing:
+    <<: *worker
+    pull_policy: missing
+  latest:
+    <<: *worker
+    image: busybox:latest
+    pull_policy: missing
+  untagged:
+    <<: *worker
+    image: busybox
+    pull_policy: missing
+  digest:
+    <<: *worker
+    image: busybox@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    pull_policy: missing
+  control:
+    <<: *worker
+    image: busybox

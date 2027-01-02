@@ -42,6 +42,18 @@ against the same repository or create a new repository to fix a connection issue
   [`backup.yaml`](backup.yaml) excludes this instance's disposable cache/logs.
   Cross-application rules remain in
   [`docker/backup.yaml`](../../backup.yaml).
+- The K3s volume view is generated automatically. `scripts/backup/k3s_volume_view.py`
+  discovers bound PVCs, derives each backup target from its namespace and live
+  Pod mounts, records the result in PVC annotations, and caches it in the
+  private `config/backup/k3s-volume-view-targets.json` for scaled-down workloads
+  and rebuilds. Host sources such as Frigate's writable config and the gated
+  PostgreSQL path are built in. Kopia mounts the resulting view at the
+  historical application source path `/sources/local/docker-volumes`; the old
+  Docker tree is mounted separately at `/sources/local/docker-volumes-rollback`
+  for rollback only. `/sources/local/postgresql-data` is a manual supplementary
+  physical PostgreSQL source; logical exports remain authoritative. The view
+  intentionally omits code-server's live `/home/buba/repos` mount and Obsidian's
+  live vault mount; the separate `/sources/local/repos` source protects them.
 
 The host backup scripts use the shared `DEFAULT_KOPIA_CONTAINER` setting in
 `scripts/backup/common.py`; changing the container name must update that setting

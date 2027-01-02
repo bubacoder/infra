@@ -2,7 +2,7 @@
 
 ## Scope and safety
 
-Validate the real labctl and Konverter binaries using tracked Compose sources and
+Validate labctl and its embedded conversion using tracked Compose sources and
 pinned images against an explicitly selected cluster. Platform services remain
 Ansible-owned. Confirm the cluster identity before making changes, use isolated
 test namespaces and fresh storage, and keep test routes local-only.

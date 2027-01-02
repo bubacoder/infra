@@ -1,0 +1,10 @@
+name: synthetic-no-new-privileges
+services:
+  locked:
+    image: busybox:1.37.0
+    command: [sleep, '3600']
+    security_opt:
+      - no-new-privileges:true
+  control:
+    image: busybox:1.37.0
+    command: [sleep, '3600']

@@ -1,0 +1,172 @@
+---
+- name: Configure the acquisition-only CrowdSec agent
+  become: true
+  vars:
+    k3s_traefik_directory: "{{ k3s_crowdsec_agent_directory }}"
+    k3s_traefik_namespace: "{{ k3s_crowdsec_agent.namespace }}"
+    k3s_traefik_manager: infra-bootstrap-crowdsec-agent
+    k3s_traefik_resources: "{{ k3s_crowdsec_agent_resources }}"
+  block:
+    - name: Validate the explicitly selected agent profile
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_agent.enabled | default(false)
+          - k3s_crowdsec_agent.namespace is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
+          - k3s_crowdsec_agent_lapi_url is match('^http://[a-z0-9.-]+:8080/$')
+        fail_msg: Select the existing-host compiler profile for the CrowdSec agent.
+
+    - name: Require the LAPI namespace before inspecting agent resources
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, get, namespace, "{{ k3s_crowdsec_agent.namespace }}", -o=name]
+      changed_when: false
+
+    - name: Inspect exact resource identities and private recovery paths
+      ansible.builtin.include_tasks: "{{ role_path }}/../k3s_traefik/tasks/inspect.yaml"
+
+    - name: Read the existing owned agent claim without changing storage
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec_agent.namespace }}", get, pvc, bootstrap-crowdsec-agent, -o=json]
+      register: k3s_crowdsec_agent_claim
+      changed_when: false
+      when: "'persistentvolumeclaim' in k3s_traefik_receipt.uids"
+
+    - name: Refuse automatic agent storage migration or resizing
+      ansible.builtin.assert:
+        that:
+          - (k3s_crowdsec_agent_claim.stdout | from_json).spec.storageClassName == (k3s_crowdsec_agent_desired.spec.storageClassName)
+          - (k3s_crowdsec_agent_claim.stdout | from_json).spec.resources.requests.storage == (k3s_crowdsec_agent_desired.spec.resources.requests.storage)
+        fail_msg: Preserve existing CrowdSec agent storage; resizing/migration requires separate approval.
+      vars:
+        k3s_crowdsec_agent_desired: "{{ lookup('ansible.builtin.file', k3s_crowdsec_agent_input_dir + '/k3s-crowdsec-agent-pvc.yaml') | from_yaml }}"
+      when: "'persistentvolumeclaim' in k3s_traefik_receipt.uids"
+
+    - name: Create the private agent management directory
+      ansible.builtin.file:
+        path: "{{ k3s_crowdsec_agent_directory }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Save the ownership receipt before staging resources
+      ansible.builtin.copy:
+        content: "{{ k3s_traefik_receipt | to_nice_yaml }}"
+        dest: "{{ k3s_crowdsec_agent_directory }}/receipt.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Stage compiler-generated public manifests verbatim
+      ansible.builtin.copy:
+        src: "{{ k3s_crowdsec_agent_input_dir }}/k3s-crowdsec-{{ item.file }}"
+        dest: "{{ k3s_crowdsec_agent_directory }}/{{ item.file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop: "{{ k3s_crowdsec_agent_resources | rejectattr('kind', 'equalto', 'secret') | list }}"
+      loop_control:
+        label: "{{ item.kind }}"
+
+    - name: Check the private agent credential file on first installation
+      ansible.builtin.stat:
+        path: "{{ k3s_crowdsec_agent_credentials_file }}"
+        follow: false
+        get_checksum: false
+      register: k3s_crowdsec_agent_credential_state
+      delegate_to: localhost
+      become: false
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Require a regular owner-private agent credential file
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_agent_credentials_file is match('^/[a-zA-Z0-9_./-]+$')
+          - k3s_crowdsec_agent_credential_state.stat.isreg | default(false)
+          - not k3s_crowdsec_agent_credential_state.stat.islnk | default(false)
+          - k3s_crowdsec_agent_credential_state.stat.mode == '0600'
+        fail_msg: Supply a dedicated agent machine credential file; never reuse LAPI credentials.
+      no_log: true
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Read the dedicated agent credential only on first installation
+      ansible.builtin.slurp:
+        src: "{{ k3s_crowdsec_agent_credentials_file }}"
+      register: k3s_crowdsec_agent_credential_file
+      no_log: true
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Validate and bind the agent credential to the internal LAPI URL
+      ansible.builtin.set_fact:
+        k3s_crowdsec_agent_credentials: >-
+          {{ {'url': k3s_crowdsec_agent_lapi_url,
+              'login': (k3s_crowdsec_agent_credential_file.content | b64decode | from_yaml).login,
+              'password': (k3s_crowdsec_agent_credential_file.content | b64decode | from_yaml).password} }}
+      no_log: true
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Require complete machine credentials without displaying them
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_agent_credentials.login is string
+          - k3s_crowdsec_agent_credentials.login | length > 0
+          - k3s_crowdsec_agent_credentials.password is string
+          - k3s_crowdsec_agent_credentials.password | length > 0
+        fail_msg: The dedicated agent machine credential is incomplete.
+      no_log: true
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Stage the Secret manifest privately
+      ansible.builtin.copy:
+        content: >-
+          {{ {'apiVersion': 'v1', 'kind': 'Secret',
+              'metadata': {'name': 'bootstrap-crowdsec-agent-api',
+                           'namespace': k3s_crowdsec_agent.namespace,
+                           'labels': {'app.kubernetes.io/name': 'bootstrap-crowdsec-agent',
+                                      'app.kubernetes.io/managed-by': 'infra-bootstrap-crowdsec-agent',
+                                      'infra.bootstrap/deployment': bootstrap.name}},
+              'type': 'Opaque',
+              'data': {'local_api_credentials.yaml': k3s_crowdsec_agent_credentials | to_yaml | b64encode}}
+             | to_nice_yaml }}
+        dest: "{{ k3s_crowdsec_agent_directory }}/agent-secret.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      when: "'secret' not in k3s_traefik_receipt.uids"
+
+    - name: Hand over only receipt-owned create writers before validating changed values
+      ansible.builtin.include_tasks: "{{ role_path }}/../k3s_traefik/tasks/ownership.yaml"
+      loop: "{{ k3s_crowdsec_agent_active_resources }}"
+      loop_control:
+        loop_var: k3s_traefik_resource
+        label: "{{ k3s_traefik_resource.kind }}"
+      when: k3s_traefik_resource.kind in k3s_traefik_receipt.uids
+
+    - name: Validate every namespaced resource before applying any of them
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, apply, --server-side, --field-manager=infra-bootstrap-crowdsec-agent, --dry-run=server, --validate=strict, "-f={{ k3s_crowdsec_agent_directory }}/{{ item.file }}"]
+      loop: "{{ k3s_crowdsec_agent_active_resources }}"
+      loop_control:
+        label: "{{ item.kind }}"
+      changed_when: false
+      no_log: true
+
+    - name: Apply agent resources and record each UID
+      ansible.builtin.include_tasks: "{{ role_path }}/../k3s_traefik/tasks/resource.yaml"
+      loop: "{{ k3s_crowdsec_agent_active_resources }}"
+      loop_control:
+        loop_var: k3s_traefik_resource
+        label: "{{ k3s_traefik_resource.kind }}"
+
+    - name: Stop after staging the agent storage
+      ansible.builtin.meta: end_role
+      when: not k3s_crowdsec_agent_start_enabled | bool
+
+    - name: Wait for the agent rollout
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec_agent.namespace }}", rollout, status, deployment/bootstrap-crowdsec-agent, --timeout=300s]
+      changed_when: false
+
+    - name: Independently verify owned configuration and readiness
+      ansible.builtin.include_tasks: verify.yaml

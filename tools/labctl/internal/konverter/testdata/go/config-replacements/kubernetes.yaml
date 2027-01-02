@@ -1,0 +1,7 @@
+version: 1
+configFiles:
+  dashboard:
+    - target: /app/config/kubernetes.yaml
+      source: kubernetes-config/kubernetes.yaml
+    - target: /app/config/docker.yaml
+      source: kubernetes-config/docker.yaml

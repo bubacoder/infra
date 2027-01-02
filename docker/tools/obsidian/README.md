@@ -35,8 +35,9 @@ revocation, local recovery, and absence of a direct browser route.
 
 ## Backup
 
-The vault bind mount lives under `${ADMIN_HOME}/repos/today/vault`, not
-`${DOCKER_VOLUMES}`. Kopia B2's **repos** source contains `today/vault`; CouchDB
+Open `/vaults` as the vault in Obsidian. It binds the host's
+`${ADMIN_HOME}/repos/today/vault` independently of the desktop settings at
+`/config`. Kopia B2's **repos** source contains `today/vault`; CouchDB
 LiveSync is protected by the separate CouchDB export and Docker-volumes
 snapshot on a different schedule. Preserve the original sync/encryption settings.
 See the [backup guide](../../../docs/backup.md) for coverage, retention and snapshot selection.

@@ -1,0 +1,18 @@
+name: synthetic-protocols
+services:
+  internal:
+    image: busybox:1.37.0
+    hostname: synthetic-internal
+    command: [sleep, '3600']
+    expose:
+      - '18080/tcp'
+      - '18080/udp'
+  published:
+    image: busybox:1.37.0
+    hostname: synthetic-published
+    command: [sleep, '3600']
+    ports:
+      - '31053:18080/tcp'
+      - target: 18080
+        published: '31053'
+        protocol: udp

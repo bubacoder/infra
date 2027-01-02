@@ -1,0 +1,13 @@
+filenames:
+  - /host/var/log/auth.log
+labels:
+  type: syslog
+---
+# K3s writes CRI-framed container logs. Keep this separate from the Docker
+# rollback acquisition file; adding application sources is a later, reviewed
+# operation with per-source replay and parser tests.
+filenames:
+  - /host/var/log/pods/kube-system_traefik-*/*/*.log
+labels:
+  type: containerd
+  program: traefik

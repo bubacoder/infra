@@ -1,0 +1,128 @@
+---
+- name: Manage the K3s local-path volume view for host backups
+  hosts: k3s_existing_hosts
+  gather_facts: false
+  become: true
+  vars:
+    k3s_volume_view_repo_root: /home/buba/repos/infra
+    k3s_volume_view_python: /home/linuxbrew/.linuxbrew/bin/python3
+    k3s_volume_view_unit: /etc/systemd/system/k3s-volume-view.service
+    k3s_kopia_ui_forward_unit: /etc/systemd/system/k3s-kopia-ui-forward.service
+    k3s_kopia_ui_forward_bind: 10.42.0.11
+    k3s_kopia_ui_forward_port: 9080
+  tasks:
+    - name: Require one explicitly acknowledged host
+      ansible.builtin.assert:
+        that:
+          - k3s_volume_view_acknowledged | default(false) | bool
+          - groups['k3s_existing_hosts'] | length == 1
+          - k3s_volume_view_repo_root is match('^/[a-zA-Z0-9_./-]+$')
+          - k3s_volume_view_python is match('^/[a-zA-Z0-9_./-]+$')
+          - k3s_kopia_ui_forward_bind is match('^[0-9.]+$')
+          - k3s_kopia_ui_forward_port is number
+        fail_msg: Select exactly one host and acknowledge the backup view installation.
+
+    - name: Inspect the existing unit without following symlinks
+      ansible.builtin.stat:
+        path: "{{ k3s_volume_view_unit }}"
+        follow: false
+        get_checksum: false
+      register: k3s_volume_view_unit_state
+
+    - name: Read an existing unit before replacing it
+      ansible.builtin.slurp:
+        src: "{{ k3s_volume_view_unit }}"
+      when: k3s_volume_view_unit_state.stat.exists
+      register: k3s_volume_view_existing_unit
+
+    - name: Refuse to overwrite a foreign unit
+      ansible.builtin.assert:
+        that:
+          - "'k3s_volume_view.py' in (k3s_volume_view_existing_unit.content | b64decode)"
+      when: k3s_volume_view_unit_state.stat.exists
+
+    - name: Remove obsolete static view entries from fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^.* /var/lib/infra/k3s-volumes/.*$'
+        state: absent
+      register: k3s_volume_view_fstab
+
+    - name: Install the managed unit
+      ansible.builtin.template:
+        src: k3s-volume-view.service.j2
+        dest: "{{ k3s_volume_view_unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: k3s_volume_view_unit_install
+      notify: Restart k3s-volume-view
+
+    - name: Enable the view before Docker and Kopia
+      ansible.builtin.systemd_service:
+        name: k3s-volume-view.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Verify the complete view
+      ansible.builtin.command:
+        argv:
+          - "{{ k3s_volume_view_python }}"
+          - "{{ k3s_volume_view_repo_root }}/scripts/backup/k3s_volume_view.py"
+          - --check
+      register: k3s_volume_view_check
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Inspect the existing Kopia UI forward unit without following symlinks
+      ansible.builtin.stat:
+        path: "{{ k3s_kopia_ui_forward_unit }}"
+        follow: false
+        get_checksum: false
+      register: k3s_kopia_ui_forward_unit_state
+
+    - name: Read an existing Kopia UI forward unit before replacing it
+      ansible.builtin.slurp:
+        src: "{{ k3s_kopia_ui_forward_unit }}"
+      when: k3s_kopia_ui_forward_unit_state.stat.exists
+      register: k3s_kopia_ui_forward_existing_unit
+
+    - name: Refuse to overwrite a foreign Kopia UI forward unit
+      ansible.builtin.assert:
+        that:
+          - "'socat' in (k3s_kopia_ui_forward_existing_unit.content | b64decode)"
+          - "'127.0.0.1' in (k3s_kopia_ui_forward_existing_unit.content | b64decode)"
+      when: k3s_kopia_ui_forward_unit_state.stat.exists
+
+    - name: Install the managed Kopia UI forward unit
+      ansible.builtin.template:
+        src: k3s-kopia-ui-forward.service.j2
+        dest: "{{ k3s_kopia_ui_forward_unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: k3s_kopia_ui_forward_unit_install
+      notify: Restart k3s-kopia-ui-forward
+
+    - name: Enable the Kopia UI forward
+      ansible.builtin.systemd_service:
+        name: k3s-kopia-ui-forward.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Restart k3s-volume-view
+      ansible.builtin.systemd_service:
+        name: k3s-volume-view.service
+        state: restarted
+      when: not ansible_check_mode
+
+    - name: Restart k3s-kopia-ui-forward
+      ansible.builtin.systemd_service:
+        name: k3s-kopia-ui-forward.service
+        state: restarted
+      when: not ansible_check_mode

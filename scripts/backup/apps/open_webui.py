@@ -115,8 +115,6 @@ def ensure_model(root: Path, config: dict) -> dict:
     cache = root / "cache/embedding/models/models--sentence-transformers--all-MiniLM-L6-v2"
     if not cache.resolve().is_relative_to(root.resolve()):
         raise ModelArchiveError("Embedding cache points outside the application's data directory")
-    if (cache / "refs/main").read_text().strip() != config["revision"]:
-        raise ModelArchiveError("Live embedding model revision changed; update the pin and retain the previous archive")
     offline = root / "offline-models"
     private_dir(offline)
     parent = offline / "all-MiniLM-L6-v2"
@@ -125,9 +123,22 @@ def ensure_model(root: Path, config: dict) -> dict:
         (parent / ".lock").chmod(0o600)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         destination = parent / config["revision"]
+        refs = cache / "refs/main"
         if destination.exists():
             private_dir(destination)
-            return verify_model(root, config)
+            manifest = verify_model(root, config)
+            # A restored offline archive remains usable when the reproducible
+            # cache is absent. If a live cache is present, its revision must
+            # still agree with the pinned archive definition.
+            if refs.is_symlink() or (refs.exists() and not refs.is_file()):
+                raise ModelArchiveError("Embedding cache revision is not a regular file")
+            if refs.exists() and refs.read_text().strip() != config["revision"]:
+                raise ModelArchiveError("Live embedding model revision changed; update the pin and retain the previous archive")
+            return manifest
+        if refs.is_symlink() or not refs.is_file():
+            raise ModelArchiveError("Offline embedding archive unavailable and live embedding cache is missing")
+        if refs.read_text().strip() != config["revision"]:
+            raise ModelArchiveError("Live embedding model revision changed; update the pin and retain the previous archive")
         source = cache / "snapshots" / config["revision"]
         with tempfile.TemporaryDirectory(prefix=".incomplete-", dir=parent) as temporary:
             staging = Path(temporary)

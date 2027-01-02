@@ -80,6 +80,20 @@ for the PostgreSQL user. Because Compose inserts it directly into a connection
 URL, use a password consisting only of URL-unreserved characters
 (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`). Never commit the credential.
 
+For the K3s trial, labctl instead maps the complete database connection URL
+from the `MM_SQLSETTINGS_DATASOURCE` secret to the container environment. Keep
+that URL in the profile's private `secrets/mattermost/database-url` file; it
+must identify the separately provisioned Kubernetes database and role. Do not
+copy the Docker host's credentials. Keep the trial's caller-side connection
+omission and configure [destination-owned ingress](../../../tools/labctl/internal/konverter/docs/networking.md#destination-owned-database-ingress)
+on PostgreSQL. With the example namespaces the private URL must target
+`postgresql.database-postgresql.svc.cluster.local:5432`. Verify DNS, a login
+as the application role, and denial from an unrelated workload before use.
+Keep the [HTTP readiness probe](../../../config-example/profiles/kubernetes/converter/mattermost.yaml)
+alongside the connection omission. Without it the Deployment can report
+availability before the server listens. If a port-forward closes on connection
+refusal, establish a new tunnel once the server is ready.
+
 ### Deployment
 
 Deploy Mattermost using the standard workflow:
@@ -238,3 +252,21 @@ and plugin state as part of recovery.
 Check the local system ping, sign in, open a known channel/message and download
 one existing attachment. Restore the original config/secrets and paired uploads
 with the database before evaluating missing data.
+
+For an isolated Kubernetes rehearsal, use the following checks:
+
+1. With outbound integrations, jobs and notifications disabled, create a
+   synthetic account, post in a test channel and attach a small known file.
+   Record the post and file IDs and file digest privately.
+2. Stop only the rehearsal stack with labctl. Confirm its Pod is gone and
+   there are no remaining database sessions before capturing a custom-format
+   dump and the five paired directories above. Verify both archive checksums.
+3. Restore into a **different empty database** owned by the application
+   role and a **different empty directory** preserving numeric ownership.
+   Prepare writable logs separately. Point the private connection URL and
+   volume root at the restored copy, then use labctl to start the same image.
+4. Confirm the new database has the application sessions, the old one has
+   none and the Pod mounts the restored paths. Sign in again and fetch the
+   original post and attachment by ID. Compare contents without creating
+   replacement objects. Test the browser/WebSocket path separately; a
+   direct API check does not exercise ingress.

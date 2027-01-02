@@ -24,3 +24,13 @@ policies:
       monthly: 6
       annual: 0
     application_ignores: true
+  - source: /sources/local/postgresql-data
+    manual: true
+    retention:
+      latest: 10
+      hourly: 48
+      daily: 7
+      weekly: 4
+      monthly: 6
+      annual: 0
+    ignore: []

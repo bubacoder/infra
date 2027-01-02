@@ -116,7 +116,7 @@ Run commands from the repository root:
 | `task --list-all` | Discover the available tasks |
 | `task ui` | Open the TaskUI task selector |
 | `task test` | Run the Go and Python unit tests |
-| `task dev:test-labctl` | Run focused labctl and Compose-rendering checks |
+| `task dev:test-labctl` | Run labctl and Konverter tests and validate the example profile |
 | `task dev:test-compose` | Run Docker Compose and service integration tests |
 | `task dev:test-backup` | Run backup tooling tests |
 | `task bootstrap:test` | Run only bootstrap Python and Proxmox shell tests |

@@ -12,6 +12,7 @@ CONFIGMAP = "bootstrap-traefik-dynamic"
 PVC = "bootstrap-traefik-acme"
 CLOUDFLARE_RESOURCE = "bootstrap-traefik-cloudflare"
 FIELDS = {"enabled", "domain", "admin_cidr", "middlewares", "acme_environment", "storage_class", "storage_size"}
+PORT_FIELDS = {"http_port", "https_port"}
 
 
 class TraefikError(Exception):
@@ -38,7 +39,59 @@ def storage_quantity(value):
     raise TraefikError("storage_size cannot be represented exactly.")
 
 
-def selected_policy(root, names, crowdsec_settings=None):
+def outpost_routes(root, selected, slugs):
+    """Project only reviewed single-app callbacks; never accept arbitrary upstreams."""
+    chain = {"chain": {"middlewares": ["local-ip-allowlist", "authentik"]}}
+    ranges = ["127.0.0.1/32", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", '{{env "LOCAL_ACCESS_ADMIN_CIDR"}}']
+    path = "/outpost.goauthentik.io/auth/traefik"
+    auth = {"forwardAuth": {"address": "http://authentik-server:9000" + path, "trustForwardHeader": True}}
+    if (
+        selected.get("localaccess-authentik") != chain
+        or selected.get("localaccess") != {"chain": {"middlewares": ["local-ip-allowlist"]}}
+        or selected.get("local-ip-allowlist") != {"ipAllowList": {"sourceRange": ranges}}
+        or selected.get("authentik") != auth
+    ):
+        raise TraefikError("ForwardAuth requires the reviewed local allowlist, localaccess and localaccess-authentik chains.")
+    upstream = "http://server.core-authentik.svc.cluster.local:9000"
+    selected["authentik"]["forwardAuth"]["address"] = upstream + path
+    try:
+        apps = yaml.safe_load((root / "docker/core/authentik/config/apps.yaml").read_text())["applications"]
+        callbacks = yaml.safe_load((root / "docker/core/traefik/config/dynamic/authentik-outposts.yml").read_text())["http"]["routers"]
+        routers = {}
+        hosts = set()
+        for slug in slugs:
+            (provider,) = [app["provider"] for app in apps if app["slug"] == slug]
+            match = re.fullmatch(r"https://([a-z0-9-]+)\.\$\{MYDOMAIN\}/", provider["external_host"])
+            if not match or provider["type"] != "proxy_forward_auth" or provider["mode"] != "forward_single":
+                raise TraefikError("ForwardAuth requires a single-app provider with a canonical external host.")
+            host = match[1]
+            if not dns_name(host) or host in hosts:
+                raise TraefikError("ForwardAuth requires unique DNS labels.")
+            hosts.add(host)
+            name = f"authentik-{slug}-outpost"
+            router = {
+                "rule": "Host(`" + host + '.{{env "MYDOMAIN"}}`) && PathPrefix(`/outpost.goauthentik.io/`)',
+                "priority": 100,
+                "middlewares": ["localaccess@file"],
+                "service": "authentik-outpost",
+            }
+            if callbacks[name] != router:
+                raise TraefikError("ForwardAuth callback differs from the reviewed local route.")
+            routers[name] = {**router, "entryPoints": ["websecure"], "tls": {}}
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        raise TraefikError("ForwardAuth requires matching single-app providers and reviewed local callback routes.") from None
+    return {"routers": routers, "services": {"authentik-outpost": {"loadBalancer": {"servers": [{"url": upstream}]}}}}
+
+
+def selected_policy(root, names, crowdsec_settings=None, https_port=None, forward_auth=None):
+    if forward_auth is not None and (
+        not isinstance(forward_auth, list)
+        or not forward_auth
+        or any(not isinstance(slug, str) or not re.fullmatch("[a-z0-9-]+", slug) for slug in forward_auth)
+        or len(set(forward_auth)) != len(forward_auth)
+        or "authentik" in names
+    ):
+        raise TraefikError("Select unique Authentik application slugs and use the protected chain only.")
     directory = root / "docker/core/traefik/config/dynamic"
     try:
         policy = yaml.safe_load((directory / "middlewares.yml").read_text())
@@ -57,6 +110,9 @@ def selected_policy(root, names, crowdsec_settings=None):
         if name in selected:
             return
         definition = catalog[name]
+        if name == "authentik" and forward_auth:
+            selected[name] = copy.deepcopy(definition)
+            return
         if isinstance(definition, dict) and "plugin" in definition and crowdsec_settings and crowdsec_settings.get("enabled"):
             if __package__:
                 from .crowdsec import plugin_definition  # noqa: PLC0415 -- adapter shares validation helpers with this module
@@ -79,6 +135,11 @@ def selected_policy(root, names, crowdsec_settings=None):
             visit(child)
         active.remove(name)
         selected[name] = copy.deepcopy(definition)
+        redirect = selected[name].get("redirectScheme")
+        if https_port is not None and https_port != 443 and isinstance(redirect, dict) and redirect.get("scheme") == "https":
+            if "port" in redirect and str(redirect["port"]) != str(https_port):
+                raise TraefikError("Shared HTTPS redirect specifies a conflicting port.")
+            redirect["port"] = str(https_port)
 
     for name in names:
         visit(name)
@@ -98,6 +159,8 @@ def selected_policy(root, names, crowdsec_settings=None):
     if "{{" in re.sub(r'\{\{\s*env\s+"MYDOMAIN"\s*\}\}', "", tls_text):
         raise TraefikError("Shared TLS policy has an unsupported template dependency.")
     dynamic = {"http": {"middlewares": selected}}
+    if forward_auth:
+        dynamic["http"].update(outpost_routes(root, selected, forward_auth))
     if "tls" in policy:
         if not isinstance(policy["tls"], dict) or set(policy["tls"]) - {"options"}:
             raise TraefikError("Shared middleware TLS policy may define options only; stores belong to the canonical TLS file.")
@@ -114,8 +177,22 @@ def validate_profile(config, root):
         if set(settings) != {"enabled"} or role:
             raise TraefikError("Disabled Traefik settings require only enabled: false and no k3s_traefik role; disabling does not uninstall it.")
         return
-    if set(settings) != FIELDS or not role or "k3s" not in config["roles"] or config["roles"].index("k3s") > config["roles"].index("k3s_traefik"):
+    if (
+        not set(settings) >= FIELDS
+        or set(settings) - FIELDS - PORT_FIELDS - {"forward_auth_apps"}
+        or ("forward_auth_apps" in settings and settings["forward_auth_apps"] is None)
+        or not role
+        or "k3s" not in config["roles"]
+        or config["roles"].index("k3s") > config["roles"].index("k3s_traefik")
+    ):
         raise TraefikError("Enabled Traefik requires all documented settings and ordered roles k3s, k3s_traefik.")
+    if PORT_FIELDS & set(settings):
+        if not set(settings) >= PORT_FIELDS:
+            raise TraefikError("Select both Traefik HTTP and HTTPS ports together.")
+        if any(type(settings[key]) is not int or not 1 <= settings[key] <= 65535 for key in PORT_FIELDS):
+            raise TraefikError("Traefik HTTP and HTTPS ports must be integers between 1 and 65535.")
+        if settings["http_port"] == settings["https_port"]:
+            raise TraefikError("Traefik HTTP and HTTPS ports must be distinct.")
     domain = settings["domain"]
     if not dns_name(domain) or "." not in domain or not domain.rsplit(".", 1)[1][0].isalpha():
         raise TraefikError("k3s.traefik.domain requires a fully qualified lowercase DNS name.")
@@ -136,7 +213,7 @@ def validate_profile(config, root):
     names = settings["middlewares"]
     if not isinstance(names, list) or not names or any(not isinstance(name, str) for name in names) or len(set(names)) != len(names):
         raise TraefikError("Select a nonempty list of unique shared middleware names.")
-    selected_policy(root, names, config.get("k3s", {}).get("crowdsec"))
+    selected_policy(root, names, config.get("k3s", {}).get("crowdsec"), settings.get("https_port"), settings.get("forward_auth_apps"))
 
 
 def manifests(config, root):
@@ -157,6 +234,7 @@ def manifests(config, root):
     values = {
         "deployment": {"replicas": 1},
         "updateStrategy": {"type": "Recreate", "rollingUpdate": None},
+        "logs": {"access": {"enabled": True, "format": "json"}},
         "podSecurityContext": {
             "runAsUser": 65532,
             "runAsGroup": 65532,
@@ -188,6 +266,11 @@ def manifests(config, root):
             }
         },
     }
+    if set(settings) >= PORT_FIELDS:
+        values["ports"] = {
+            "web": {"exposedPort": settings["http_port"]},
+            "websecure": {"exposedPort": settings["https_port"]},
+        }
     crowdsec_settings = config.get("k3s", {}).get("crowdsec", {})
     if crowdsec_settings.get("enabled"):
         if __package__:
@@ -196,7 +279,11 @@ def manifests(config, root):
             from crowdsec import add_plugin_values  # noqa: PLC0415 -- direct-script equivalent, avoids circular import
         add_plugin_values(values, crowdsec_settings)
     objects = {
-        "configmap": resource("ConfigMap", CONFIGMAP, data=selected_policy(root, settings["middlewares"], crowdsec_settings)),
+        "configmap": resource(
+            "ConfigMap",
+            CONFIGMAP,
+            data=selected_policy(root, settings["middlewares"], crowdsec_settings, settings.get("https_port"), settings.get("forward_auth_apps")),
+        ),
         "pvc": resource(
             "PersistentVolumeClaim",
             PVC,

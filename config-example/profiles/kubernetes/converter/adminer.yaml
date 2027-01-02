@@ -1,0 +1,3 @@
+version: 1
+requireForwardAuth:
+  adminer: adminer.apps.example.invalid

@@ -94,7 +94,7 @@ func (c *Controller) kubernetesStatus(ctx context.Context, commands Commands, st
 	if target.Kubeconfig == "" || target.Context == "" || target.StateDir == "" {
 		return status, errors.New("Kubernetes requires explicit --context, --kubeconfig and --state-dir")
 	}
-	if target.Konverter != "" || conversionInputsSpecified(target) {
+	if conversionInputsSpecified(target) {
 		return status, errors.New("status does not accept conversion inputs")
 	}
 	// Unlike deployment, inspection must not initialize a new state directory.

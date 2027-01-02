@@ -1,0 +1,11 @@
+name: commands
+services:
+  z-worker:
+    image: busybox:1.37
+    container_name: background-worker
+    entrypoint: /bin/sh
+    command: ["-c", "echo ready; sleep 3600"]
+    restart: unless-stopped
+  a-worker:
+    image: busybox:1.37
+    command: 'echo "hello world"'

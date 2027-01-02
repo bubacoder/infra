@@ -17,3 +17,8 @@ debian_docker_host_hold_docker_packages: false
 
 # Persistent host path used by Docker Compose bind mounts.
 debian_docker_host_volumes_path: /srv/docker-volumes
+
+# Default Docker stdout/stderr retention for newly created containers.
+debian_docker_host_manage_log_rotation: true
+debian_docker_host_log_max_size: "10m"
+debian_docker_host_log_max_file: "3"

@@ -4,11 +4,20 @@ Register to dashboard, subscribe to blocklists: [Safer Together - CrowdSec Conso
 Configure the host firewall bouncer with
 `ansible/roles/debian_base/tasks/50-crowdsec.yaml`. The detection engine runs in
 Docker; the firewall bouncer runs as a host systemd service.
-The published LAPI port binds only to `127.0.0.1:7080` for the host bouncer;
-Traefik connects directly to `crowdsec:8080` over the Docker network.
-Docker log acquisition also requires
-[`core/docker-socket-proxy`](../docker-socket-proxy/README.md) to be running
-before CrowdSec.
+The published LAPI port binds only to `127.0.0.1:7080` for the host bouncer.
+K3s Traefik access logs are acquired from CRI files; CrowdSec no longer needs
+the Docker socket or `core/docker-socket-proxy`.
+
+## Kubernetes
+
+K3s uses the separately managed
+[bootstrap CrowdSec role](../../../ansible/roles/k3s_crowdsec/README.md).
+The existing-host production path keeps LAPI and the acquisition agent as
+separate workloads and preserves the host firewall bouncer endpoint. It is
+documented in the
+[CrowdSec production K3s migration runbook](../../../docs/crowdsec-k3s-migration.md).
+After cutover, the Docker definition remains only for rollback; do not start
+that writer while K3s owns LAPI/CAPI.
 
 ## Enforcement
 
@@ -110,3 +119,52 @@ Useful commands - execute within the container like `docker exec crowdsec <comma
 - Image: [crowdsecurity/crowdsec - Docker Image](https://hub.docker.com/r/crowdsecurity/crowdsec)
 - Source: [GitHub - crowdsecurity/example-docker-compose: Example integration of crowdsec in docker-compose](https://github.com/crowdsecurity/example-docker-compose)
 - Tutorial: https://docs.ibracorp.io/crowdsec/
+
+## K3s ingress enforcement
+
+After the 2026-12-27 ingress cutover, K3s Traefik owns ports 80/443. Public
+routes use the K3s `publicaccess-k3s` chain for HTTP security headers; the
+Docker Traefik HTTP bouncer is no longer in the request path. IP-based LAPI
+decisions are enforced by the host CrowdSec firewall bouncer in the host
+INPUT/FORWARD chains (including `DOCKER-USER`) before traffic reaches
+ServiceLB. A test decision was observed in the host ipset during cutover.
+
+Keep the CrowdSec LAPI/firewall bouncer healthy; stopping the Docker CrowdSec
+container would remove this enforcement unless an equivalent native LAPI and
+agent are deployed first. Verify decisions and bouncer pulls before relying
+on public routes.
+
+## K3s Traefik access-log acquisition
+
+K3s Traefik writes JSON access logs to stdout. The bootstrap Traefik adapter
+enables them with:
+
+```yaml
+logs:
+  access:
+    enabled: true
+    format: json
+```
+
+`config/acquis.yaml` reads the CRI files directly from
+`/var/log/pods/kube-system_traefik-*/*/*.log`, which is mounted read-only into
+the CrowdSec container. The `containerd` and `traefik` labels select the
+installed `crowdsecurity/cri-logs` and `crowdsecurity/traefik-logs` parsers.
+Docker socket acquisition and `docker-socket-proxy` are retired.
+
+Validate the parser and acquisition before recreating CrowdSec:
+
+```bash
+docker exec crowdsec cscli explain --type containerd \
+  --labels program:traefik \
+  --log '2026-12-28T12:00:00.000000000Z stdout F {"ClientHost":"198.51.100.10",'
+'"ClientAddr":"198.51.100.10:12345","RequestHost":"ha.example.invalid",'
+'"RequestMethod":"GET","RequestPath":"/","RequestProtocol":"HTTP/2.0",'
+'"DownstreamStatus":200,"time":"2026-12-28T12:00:00Z"}'
+docker exec crowdsec cscli metrics show acquisition
+```
+
+The synthetic parser check reached the `crowdsecurity/http-crawl-non_statics`
+scenario. After enabling access logs, the acquisition metrics showed the new
+Traefik CRI file being read and parsed. Host firewall enforcement remains the
+bouncer's responsibility; log acquisition does not replace LAPI decisions.

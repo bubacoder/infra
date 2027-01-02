@@ -27,6 +27,9 @@ services:
       # - 5443:5443/udp # add if you are going to run AdGuard Home as a DNSCrypt server
     networks:
       - proxy
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
     labels:
       traefik.enable: true
       traefik.http.routers.adguardhome.middlewares: localaccess@file

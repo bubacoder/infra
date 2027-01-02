@@ -1,5 +1,13 @@
 # Scripts
 
+## Local storage preflight
+
+`python3 scripts/check_local_storage.py --help` checks an existing local
+application directory against independently pinned mount and ownership
+metadata without creating files. See [scope and example](../config/recovery/k8s-migration/STORAGE.md#local-preflight-and-remaining-gates).
+`publish_postgresql_storage.py` is the privileged, boot-time consumer used
+by the [PostgreSQL host gate](../docker/database/postgresql/README.md#host-mount-gate).
+
 ## System Cleanup
 
 `system-cleanup.sh` reports and optionally clears regenerable Debian/Ubuntu caches. It never removes Docker images, containers, volumes, VM disks, or user files. Run `task utils:system-cleanup` to inspect cleanup candidates, or `task utils:system-cleanup-apply` to clear APT, Docker build, and Snap download caches while retaining 1 GB of journal logs. Use `scripts/system-cleanup.sh --help` to select an individual component, including disabled Snap revisions.

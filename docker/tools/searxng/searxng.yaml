@@ -22,11 +22,6 @@ services:
       - DAC_OVERRIDE
       - CHOWN
       - FOWNER
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
     networks:
       - searxng-backend
 
@@ -43,11 +38,6 @@ services:
       SEARXNG_SECRET: ${SEARXNG_SECRET}
       # https://docs.searxng.org/admin/settings/settings_valkey.html
       SEARXNG_VALKEY_URL: "valkey://searxng-redis:6379/0"
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "1m"
-        max-file: "1"
     networks:
       - searxng-backend
       - proxy

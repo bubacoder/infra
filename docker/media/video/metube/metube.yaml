@@ -12,7 +12,9 @@ services:
       YTDL_OPTIONS: "{\"cookiefile\":\"/cookies/cookies.txt\"}"
     volumes:
       - ${STORAGE_DOWNLOADS}/youtube:/downloads
-      - ${INFRA_CONFIG_PATH:-"./metube"}/metube-cookies.txt:/cookies/cookies.txt
+    secrets:
+      - source: metube-cookies
+        target: /cookies/cookies.txt
     networks:
       - proxy
     labels:
@@ -28,3 +30,7 @@ services:
 networks:
   proxy:
     external: true
+
+secrets:
+  metube-cookies:
+    file: ${METUBE_COOKIES_PATH}

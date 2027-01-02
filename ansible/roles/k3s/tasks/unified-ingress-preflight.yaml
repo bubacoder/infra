@@ -1,0 +1,47 @@
+---
+- name: Validate the unified existing-host ingress settings
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_enabled | default(false) | bool
+      - k3s_swap_version == 'v1.36.5+k3s1'
+      - k3s_existing_compiled is defined
+      - k3s_traefik.enabled | default(false) | bool
+      - k3s_traefik.http_port == k3s_ingress_http_port | int
+      - k3s_traefik.https_port == k3s_ingress_https_port | int
+    fail_msg: Unified ingress requires the validated managed profile and reviewed K3s v1.36.5+k3s1 release.
+
+- name: Inspect exclusive ingress ownership paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - /var/lib/rancher/k3s/server/manifests/infra-traefik-ports.yaml
+    - /var/lib/rancher/k3s/agent/etc/infra-ingress-receipt
+    - /var/lib/rancher/k3s/server/manifests/traefik.yaml.skip
+    - /var/lib/rancher/k3s/bootstrap-traefik
+  register: k3s_unified_paths
+
+- name: Refuse port-only, incomplete or unowned configurations
+  ansible.builtin.assert:
+    that:
+      - k3s_unified_paths.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list | length == 0
+      - not k3s_unified_paths.results[0].stat.exists
+      - not k3s_unified_paths.results[1].stat.exists
+      - not k3s_unified_paths.results[2].stat.exists
+      - k3s_service.stat.exists == k3s_unified_paths.results[3].stat.exists
+    fail_msg: Foreign or interrupted Traefik state requires separate recovery; no resources were adopted or removed.
+
+- name: Inspect local TCP sockets before the first installation
+  ansible.builtin.command:
+    argv: [ss, -H, -ltn]
+  register: k3s_unified_sockets
+  changed_when: false
+  when: not k3s_service.stat.exists
+
+- name: Refuse requested ingress ports already listening
+  ansible.builtin.assert:
+    that:
+      - k3s_unified_sockets.stdout_lines | select('search', ':' ~ (item | string) ~ '\\s') | list | length == 0
+    fail_msg: A requested ingress port is already listening; inspect Docker, host and firewall bindings.
+  loop: "{{ [k3s_ingress_http_port | int, k3s_ingress_https_port | int] }}"
+  when: not k3s_service.stat.exists

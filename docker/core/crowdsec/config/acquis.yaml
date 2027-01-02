@@ -8,13 +8,6 @@ filenames:
 labels:
   type: traefik
 ---
-source: docker
-docker_host: tcp://docker-socket-proxy:2375
-container_name:
-  - authentik-server
-labels:
-  type: authentik
----
 filenames:
   - /var/log/vaultwarden.log
 labels:
@@ -29,3 +22,12 @@ filenames:
   - /var/log/endlessh/*
 labels:
   type: endlessh
+---
+# K3s container logs are in CRI format. The Traefik access log is emitted as
+# JSON on stdout; label the stream so the installed cri-logs and Traefik
+# parsers can process it.
+filenames:
+  - /var/log/pods/kube-system_traefik-*/*/*.log
+labels:
+  type: containerd
+  program: traefik

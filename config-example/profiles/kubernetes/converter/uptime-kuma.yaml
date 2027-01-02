@@ -1,0 +1,3 @@
+version: 1
+requireForwardAuth:
+  uptime-kuma: uptime-kuma.apps.example.invalid

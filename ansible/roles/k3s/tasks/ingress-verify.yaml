@@ -1,0 +1,44 @@
+---
+- name: Wait for Traefik Service ports to match the selected profile
+  become: true
+  ansible.builtin.command:
+    argv: [/usr/local/bin/k3s, kubectl, -n, kube-system, get, service, traefik, -o=json]
+  register: k3s_ingress_service
+  changed_when: false
+  until:
+    - k3s_ingress_service.rc == 0
+    - (k3s_ingress_service.stdout | from_json).spec.type == 'LoadBalancer'
+    - (k3s_ingress_service.stdout | from_json).spec.ports | selectattr('name', 'equalto', 'web') | selectattr('port', 'equalto', k3s_ingress_http_port | int) | list | length == 1
+    - (k3s_ingress_service.stdout | from_json).spec.ports | selectattr('name', 'equalto', 'websecure') | selectattr('port', 'equalto', k3s_ingress_https_port | int) | list | length == 1
+  retries: 60
+  delay: 5
+
+- name: Wait for the matching ServiceLB DaemonSet to reconcile and become ready
+  become: true
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - -n
+      - kube-system
+      - get
+      - daemonsets
+      - -l
+      - svccontroller.k3s.cattle.io/svcname=traefik,svccontroller.k3s.cattle.io/svcnamespace=kube-system
+      - -o=json
+  register: k3s_ingress_lb
+  changed_when: false
+  until:
+    - k3s_ingress_lb.rc == 0
+    - (k3s_ingress_lb.stdout | from_json)['items'] | length == 1
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.observedGeneration | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].metadata.generation | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int > 0
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.numberReady | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.numberAvailable | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
+    - (k3s_ingress_lb.stdout | from_json)['items'][0].status.updatedNumberScheduled | default(0) | int == (k3s_ingress_lb.stdout | from_json)['items'][0].status.desiredNumberScheduled | int
+    - >-
+      ((k3s_ingress_lb.stdout | from_json)['items'][0].spec.template.spec.containers |
+       map(attribute='ports') | flatten | map(attribute='hostPort') | list | sort) ==
+      ([k3s_ingress_http_port | int, k3s_ingress_https_port | int] | sort)
+  retries: 60
+  delay: 5

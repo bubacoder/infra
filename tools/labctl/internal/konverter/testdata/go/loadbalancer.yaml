@@ -1,0 +1,23 @@
+name: synthetic-publishing
+services:
+  dns:
+    image: example.invalid/synthetic-dns:1
+    ports:
+      - "53:5353/tcp"
+      - "53:5353/udp"
+    expose:
+      - "3000"
+  mqtt:
+    image: example.invalid/synthetic-mqtt:1
+    ports:
+      - "1883:1883"
+      - "8883:8883"
+      - "9001:9001"
+      - "10001:10001/udp"
+    expose:
+      - "2112"
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.web.loadbalancer.server.port: "9001"
+      traefik.http.routers.web.rule: Host(`mqtt.example.invalid`)
+      traefik.http.routers.web.middlewares: synthetic-auth@file

@@ -34,6 +34,15 @@ The databases themselves don't need to pre-exist — Mongo creates them lazily o
 
 ## Kubernetes preparation
 
+The K3s trial profile selects `mongodb.database-mongodb.svc.cluster.local`,
+declares private files for the UniFi Mongo username and password, disables the
+Traefik route and omits published device ports. It also omits the cross-namespace
+Mongo connection policy. Keep that omission and configure
+[destination-owned ingress](../../../tools/labctl/internal/konverter/docs/networking.md#destination-owned-database-ingress)
+on MongoDB for the actual UniFi namespace and service on TCP 27017.
+Provision a separate Mongo account, verify login and test denial from an
+unrelated workload. Do not direct real devices to the trial.
+
 Docker keeps `MONGO_HOST=mongodb` by default. For separate Konverter projects,
 explicitly supply `UNIFI_MONGO_HOST=mongodb.mongodb.svc` at the conversion input
 boundary. MongoDB declares internal `expose: ["27017"]`; its `mongodb` ClusterIP
@@ -67,12 +76,9 @@ Real secrets must be managed privately, never copied into regression fixtures.
 
 ### Kubernetes file-log preparation
 
-The draft `x-konverter.applicationLogging` in the Compose service selects only
-`server.log`. It is activated when `embeddedApplicationLogging` is enabled,
-including by an inherited profile default; set `embeddedApplicationLogging:
-false` for this stack until its mount is ready. The current
-Compose service has no separate `/config/logs` mount, so this draft cannot be
-used with it. A future design needs a dedicated log PVC while retaining the
+The Compose service does not declare `x-kubernetes.applicationLogging`: it has
+no separate `/config/logs` mount. A future design for `server.log` needs a
+dedicated log PVC while retaining the
 application configuration claim at `/config`; the relay must not mount that
 configuration claim. Konverter does not currently generate that extra mount.
 

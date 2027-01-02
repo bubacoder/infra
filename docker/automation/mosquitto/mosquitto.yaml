@@ -26,13 +26,12 @@ services:
       homepage.icon: mosquitto.png
       homepage.href: https://mosquitto.${MYDOMAIN}/
       homepage.description: "Open-source MQTT broker"
-    x-konverter:
-      rollout:
-        strategy: recreate
-      applicationLogging:
-        console:
-          adapter: mosquitto
-          target: /mosquitto/config/mosquitto.conf
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
+      configFiles:
+        - target: /mosquitto/config/mosquitto.conf
+          source: kubernetes-config/mosquitto.conf
 
 networks:
   proxy:

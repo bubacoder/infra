@@ -1,0 +1,129 @@
+---
+- name: Validate pinned version and memory reservations
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_version is match('^v1\.[0-9]+\.[0-9]+\+k3s[0-9]+$')
+      - ((k3s_swap_version.split('.') + ['0'])[1] | int) >= 34
+      - k3s_swap_system_reserved_memory is match('^[1-9][0-9]*(Mi|Gi)$')
+      - k3s_swap_kube_reserved_memory is match('^[1-9][0-9]*(Mi|Gi)$')
+      - ansible_facts.swaptotal_mb | default(0) | int > 0
+      - (ansible_facts.swapfree_mb | default(0) | int) * 10 >= (ansible_facts.swaptotal_mb | default(0) | int)
+      - >-
+        ((k3s_swap_system_reserved_memory | regex_replace('(Mi|Gi)$', '') | int) *
+         (1024 if k3s_swap_system_reserved_memory.endswith('Gi') else 1)) +
+        ((k3s_swap_kube_reserved_memory | regex_replace('(Mi|Gi)$', '') | int) *
+         (1024 if k3s_swap_kube_reserved_memory.endswith('Gi') else 1))
+        < (ansible_facts.memtotal_mb | default(0) | int)
+    fail_msg: >-
+      Opt-in swap requires active swap with at least 10% free, reservations below
+      physical memory and a pinned K3s v1.34+ release. Investigate host pressure
+      rather than disabling swap or bypassing this check.
+
+- name: Inspect swap and configuration paths without reading credentials
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - /sys/fs/cgroup/cgroup.controllers
+    - /sys/fs/cgroup/system.slice/memory.swap.max
+    - /etc/rancher/k3s/config.yaml
+    - /etc/rancher/k3s/config.yaml.d
+    - /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    - /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-infra-swap.conf
+    - /var/lib/rancher/k3s/server
+    - /var/lib/rancher/k3s/agent/etc/infra-swap-receipt
+    - /usr/local/bin/k3s
+  register: k3s_swap_paths
+
+- name: Require cgroup v2 swap accounting and an isolated K3s configuration
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_paths.results[0].stat.exists
+      - k3s_swap_paths.results[1].stat.exists
+      - k3s_swap_paths.results | selectattr('stat.islnk', 'defined') | selectattr('stat.islnk') | list | length == 0
+      - not k3s_swap_paths.results[2].stat.exists
+      - k3s_swap_paths.results[3].stat.exists == (k3s_service.stat.exists and k3s_existing_network | default('flannel') == 'cilium')
+      - not k3s_swap_paths.results[4].stat.exists or (k3s_swap_paths.results[4].stat.isdir | default(false) and not k3s_swap_paths.results[4].stat.islnk | default(false))
+      - not k3s_service.stat.exists or (k3s_service.stat.isreg | default(false) and not k3s_service.stat.islnk | default(false) and k3s_service.stat.uid | default(-1) == 0)
+      - not k3s_service.stat.exists or k3s_swap_paths.results[5].stat.exists
+      - not k3s_service.stat.exists or k3s_swap_paths.results[7].stat.exists
+      - k3s_service.stat.exists or not k3s_swap_paths.results[6].stat.exists
+      - k3s_service.stat.exists or not k3s_swap_paths.results[4].stat.exists
+      - k3s_service.stat.exists or not k3s_swap_paths.results[7].stat.exists
+      - k3s_service.stat.exists or not k3s_swap_paths.results[8].stat.exists
+      - not k3s_swap_paths.results[5].stat.exists or (k3s_swap_paths.results[5].stat.isreg | default(false) and not k3s_swap_paths.results[5].stat.islnk | default(false) and k3s_swap_paths.results[5].stat.uid == 0)
+      - not k3s_swap_paths.results[7].stat.exists or (k3s_swap_paths.results[7].stat.isreg | default(false) and not k3s_swap_paths.results[7].stat.islnk | default(false) and k3s_swap_paths.results[7].stat.uid == 0 and k3s_swap_paths.results[7].stat.mode == '0600')
+    fail_msg: >-
+      Swap mode requires cgroup v2 swap accounting and an isolated role-managed
+      installation. Existing K3s configuration or an unowned server requires
+      separate review; no configuration was changed.
+
+- name: Find existing kubelet drop-ins
+  ansible.builtin.find:
+    paths: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+    file_type: any
+    hidden: true
+  register: k3s_swap_dropins
+  when: k3s_swap_paths.results[4].stat.exists
+
+- name: Refuse additional kubelet drop-ins
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_dropins.files | map(attribute='path') | map('basename') | difference(['00-k3s-defaults.conf', '90-infra-swap.conf']) | length == 0
+    fail_msg: Other kubelet drop-ins require separate precedence and ownership review.
+  when: k3s_swap_paths.results[4].stat.exists
+
+- name: Read the existing swap drop-in privately
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-infra-swap.conf
+  register: k3s_swap_existing
+  no_log: true
+  when: k3s_swap_paths.results[5].stat.exists
+
+- name: Read the existing swap ownership receipt privately
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/agent/etc/infra-swap-receipt
+  register: k3s_swap_receipt
+  no_log: true
+  when: k3s_swap_paths.results[7].stat.exists
+
+- name: Require the matching swap ownership receipt
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_receipt.content | b64decode == lookup('ansible.builtin.template', 'infra-swap-receipt.j2')
+    fail_msg: The swap receipt differs; investigate existing state without overwriting it.
+  when: k3s_swap_paths.results[7].stat.exists
+
+- name: Refuse to adopt or modify existing kubelet swap settings
+  ansible.builtin.assert:
+    that:
+      - k3s_swap_existing.content | b64decode == lookup('ansible.builtin.template', '90-infra-swap.conf.j2')
+    fail_msg: Existing swap settings differ; review changes and restart separately.
+  when: k3s_swap_paths.results[5].stat.exists
+
+- name: Inspect existing K3s service arguments privately
+  ansible.builtin.command:
+    argv: [systemctl, show, k3s.service, --property=ExecStart, --value]
+  register: k3s_swap_exec
+  changed_when: false
+  no_log: true
+  when: k3s_service.stat.exists
+
+- name: Inspect the existing K3s service state
+  ansible.builtin.service_facts:
+  when: k3s_service.stat.exists
+
+- name: Refuse an existing service with custom K3s arguments
+  ansible.builtin.assert:
+    that:
+      - "'--' not in k3s_swap_exec.stdout"
+      - not (k3s_access.enabled | default(false))
+      - ansible_facts.services.get('k3s.service', {}).get('state') == 'running'
+    fail_msg: Existing custom K3s arguments or API access settings need separate review.
+  when: k3s_service.stat.exists
+
+- name: Refuse API configuration in the isolated swap profile
+  ansible.builtin.assert:
+    that:
+      - not (k3s_access.enabled | default(false))
+    fail_msg: The isolated swap profile does not manage K3s API configuration.

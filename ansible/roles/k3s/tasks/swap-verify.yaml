@@ -1,0 +1,22 @@
+---
+- name: Read the effective kubelet configuration from the local API
+  become: true
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/k3s
+      - kubectl
+      - get
+      - "--raw=/api/v1/nodes/{{ ansible_facts.nodename | lower }}/proxy/configz"
+      - --request-timeout=10s
+  register: k3s_swap_effective
+  changed_when: false
+  no_log: true
+
+- name: Require effective swap and reservation settings
+  ansible.builtin.assert:
+    that:
+      - not (k3s_swap_effective.stdout | from_json).kubeletconfig.failSwapOn
+      - (k3s_swap_effective.stdout | from_json).kubeletconfig.memorySwap.swapBehavior == 'LimitedSwap'
+      - (k3s_swap_effective.stdout | from_json).kubeletconfig.systemReserved.memory == k3s_swap_system_reserved_memory
+      - (k3s_swap_effective.stdout | from_json).kubeletconfig.kubeReserved.memory == k3s_swap_kube_reserved_memory
+    fail_msg: Effective kubelet settings do not match the swap profile; investigate configuration precedence.

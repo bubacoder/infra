@@ -9,9 +9,13 @@ Alternative: OpenVSCode Server
 The k3s profile uses a private password file and `localaccess@file`, not the
 Docker ForwardAuth configuration below. The password file is referenced from
 the private services profile; do not copy it into configuration or logs.
-Fresh PVCs hold the configuration, repositories and SSH directory; they do not
-contain the Docker host's existing repositories or keys. Sudo is not configured.
-Back up the PVC contents and the private credential before changing storage.
+Production K3s mounts `/home/buba/repos` directly at `/config/repos`, so the
+editor sees the same live repositories as the host. The configuration and SSH
+directories remain on PVCs. Kopia's separate `repos` source protects the live
+repository tree; the old copied `code-server/repos` PVC is retained only for
+rollback and is no longer in the application-volume backup view. Sudo is not
+configured. Back up the configuration/SSH claims and private credential before
+changing storage.
 
 ## References
 

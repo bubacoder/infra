@@ -1,5 +1,15 @@
 # Backup and recovery
 
+> **Production state (2026-12-28):** database exports use the Kubernetes
+> runtime, and file-backed exports use the K3s volume view at
+> `/var/lib/infra/k3s-volumes`. The daily export, latest-view snapshot and
+> prune jobs are installed with those explicit settings. Kopia's existing
+> application source path `/sources/local/docker-volumes` now points at that
+> K3s view; the old Docker tree is mounted separately at
+> `/sources/local/docker-volumes-rollback` and is not the active source.
+> Physical PostgreSQL data has a supplementary Kopia source; logical exports
+> remain the authoritative restore path.
+
 Kopia B2 snapshots checked database/native exports separately from application
 files. Application-specific recovery steps live in the service READMEs below.
 
@@ -104,6 +114,10 @@ share the lock. The Kopia UI or a direct snapshot command bypasses that coordina
 | `security/wg-easy` | `database.sqlite3` | [wg-easy](../docker/security/wg-easy/README.md#recovery) |
 | `automation/homeassistant` | `homeassistant.tar`, `database.sqlite3` | [Home Assistant](../docker/automation/homeassistant/README.md#recovery) |
 | `ai/qdrant` | `full.snapshot`, `inventory.json` | [Qdrant](../docker/ai/qdrant/README.md#recovery-and-post-restore-check) |
+| `core/crowdsec` | `database.sqlite3` | [CrowdSec recovery](crowdsec-k3s-migration.md#restore-crowdsec-state) |
+
+CrowdSec is included in the scheduled set after its K3s claims and first
+verified export; Colony now schedules 14 targets including Home Assistant.
 
 Every export includes `manifest.json` with artifact sizes and SHA-256 hashes.
 Export IDs are independent of Compose directory categories. In particular,
@@ -170,6 +184,153 @@ are preserved. `--remove --apply` removes those entries. The prune job records
 `--kopia-source /sources/local/db-backups` and
 `--kopia-volumes-source /sources/local/docker-volumes`. Ensure exports finish
 before the DB snapshot, and pruning starts after both snapshots complete.
+
+### K3s volume view
+
+File-backed exports and paired application files need a stable host view of
+K3s local-path claims. `scripts/backup/k3s_volume_view.py` discovers every
+bound PVC, derives its target from the namespace and live Pod mounts, and
+resolves the current PV directory names from Kubernetes on every run. Targets
+are stored in PVC annotations and the automatically maintained private
+`config/backup/k3s-volume-view-targets.json` cache, so PVC recreation, new
+workloads and scaled-to-zero applications do not need a hand-maintained map.
+Only nonstandard application layouts need a code-level override; host sources
+for Frigate and the gated PostgreSQL path are built in.
+
+`k3s-volume-view.service` runs the resolver after `k3s.service` and
+`infra-postgresql-storage.service`, before Docker, and is a Docker dependency.
+It prunes stale mounts and creates missing ones, and can be rerun safely. It
+waits for the Kubernetes API and fails closed rather than starting Kopia with
+an incomplete view. No static fstab entries are required. Install and update
+the unit through `ansible/playbooks/k3s-backup-view.yaml`; do not hand-edit the
+installed unit.
+
+```bash
+# Read-only verification (root is required to inspect the K3s storage roots).
+sudo /home/linuxbrew/.linuxbrew/bin/python3 \
+  scripts/backup/k3s_volume_view.py --check
+
+# Reapply the automatic view after a target/layout change.
+sudo /home/linuxbrew/.linuxbrew/bin/python3 \
+  scripts/backup/k3s_volume_view.py --apply
+```
+
+Kopia mounts this view at its existing application source path
+`/sources/local/docker-volumes`, so policies and paired-file checks keep their
+identity. The old Docker tree remains mounted read-only at
+`/sources/local/docker-volumes-rollback` for rollback inspection, but is not a
+scheduled source. Do not delete the Docker tree or its B2 snapshots until the
+separate retention/cleanup review.
+
+The view has 62 entries. Code-server and Obsidian now mount the live
+`/home/buba/repos` and `/home/buba/repos/today/vault` host paths respectively,
+so `code-server/repos` and `obsidian/vaults` are intentionally absent from the
+application-volume view. The separate **repos** Kopia source protects that live
+tree. The old copied claims remain available for rollback but are no longer
+mounted into the view or included in application snapshots.
+
+### Kubernetes export runtime
+
+Every export target has a Kubernetes runtime path. PostgreSQL-backed targets,
+MongoDB, CouchDB, Qdrant and Home Assistant use the selected K3s workload or a
+loopback port-forward. SQLite exports read their files directly from the K3s
+volume view; they do not contact the stopped Docker containers. Each supported
+target declares its namespace, workload and container in the
+`runtime.kubernetes` section of its `backup.yaml`. Kubernetes mode requires an
+explicit absolute kubeconfig and context on the backup host, plus `kubectl`.
+The Colony K3s profile kubeconfig uses context `default`; the normal
+`kubectl` context is `colony`; `k3s` is the separate Proxmox trial and must not
+be selected for production exports. Production examples:
+
+```bash
+python3 scripts/backup/run.py database/postgresql \
+  --runtime kubernetes \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
+  --kube-context default --volumes-root /var/lib/infra/k3s-volumes
+python3 scripts/backup/latest.py \
+  --runtime kubernetes \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
+  --kube-context default --volumes-root /var/lib/infra/k3s-volumes
+python3 scripts/backup/schedule.py \
+  --runtime kubernetes \
+  --kubeconfig "$PWD/config/profiles/colony-k3s/kubeconfig" \
+  --kube-context default --volumes-root /var/lib/infra/k3s-volumes --apply
+```
+
+For an existing schedule still using `config/recovery/phase4/kubeconfig`,
+keep the compatibility link until the installed schedule uses the profile path
+and a scheduled run succeeds.
+
+On the backup host, check the last 24 hours of database backup coverage:
+
+```bash
+task backup:check -- --volumes-root /var/lib/infra/k3s-volumes
+```
+
+The task checks the newest completed local export for every configured target
+against the Kopia export and application snapshots. It exits nonzero if an
+export is missing, stale, or lacks coverage for any required file. It does not
+export data, create snapshots, prune backups, or perform a restore. On Docker
+hosts, omit `--volumes-root` to use the host profile's volume path.
+
+The exporter finds exactly one ready Pod with the configured instance label.
+PostgreSQL uses the container's `gosu postgres` before `psql`, `pg_dump` and
+`pg_restore --list`; MongoDB reads its root credential from the container and
+streams `mongodump --archive --gzip`. MongoDB scales the configured writer
+Deployment to zero for the dump and restores its previous replica count. The
+writer must be in the same backup runtime configuration. Keep these exports
+outside labctl deployments; scaling is a maintenance operation.
+
+Home Assistant uses a loopback port-forward for its backup API; its native
+archive must still appear under the configured host data view and its token
+must remain in the host profile's private secrets. A missing host path fails
+the export rather than silently using another copy. `--run-all`, `latest.py`
+and the schedule's export/snapshot entries carry the selected runtime.
+Pruning remains a Kopia coverage operation.
+
+On 2026-12-24, disposable K3s exports of shared PostgreSQL (three databases
+plus roles) and MongoDB passed local manifest, checksum and native validation.
+MongoDB returned from 1 to 0 to 1 writer replica, and both archives were verified
+by `verify_latest` through the same runtime. A Qdrant collection and its native
+snapshot passed through a loopback port-forward. A CouchDB database and the
+required system databases passed through the container-local API; the export
+copied shards from the mounted host view. A Home Assistant native backup and
+standalone recorder database passed through a loopback port-forward with the
+host data view mounted over SSHFS. SQLite export remains file-based and is
+covered by the backup tests.
+
+A complete 13-target `run.py --run-all --runtime kubernetes` rehearsal then
+exported every configured target. The first pass exported 11; fixture issues
+were a wrong synthetic Open WebUI model revision and an expired Home Assistant
+token. After correcting them, `latest.py --prepare-only --runtime kubernetes`
+verified all 13 targets and built the latest view. A separate Docker network-
+isolated restore from that view recovered one Mattermost user and three posts
+into a fresh PostgreSQL 18 cluster. A fresh MongoDB 7 restore recovered 91
+`unifi` collections, 10 `unifi_stat` collections and the synthetic probe document.
+These are synthetic schedule/recovery checks, not production data or a
+substitute for target credentials, storage and B2 verification.
+
+**Production cutover evidence (2026-12-28):** all 13 targets exported through
+the Kubernetes runtime, and `latest.py` verified all 13 before publishing the
+recorded DB snapshot. The K3s volume view then passed a
+current production Mattermost restore: 99 tables, 11 users and 10 file
+references; a synthetic account authenticated through the restored
+application and an existing attachment was present on disk. The PostgreSQL
+cluster was relocated to `/var/lib/infra/postgresql` with its system
+identifier and table counts intact. The first full K3s-view application
+snapshot completed and is recorded in private migration evidence; all 13
+targets then passed B2 export/paired-file coverage checks. Its 107 GB logical
+size exposed a K3s path mismatch: Immich's data claim mounts at `/data`, so
+`encoded-video` and `thumbs` are at the application root instead of under
+`library/`. The ignore rules now cover both layouts; the next estimate is
+24.7 GB. The manual physical PostgreSQL source is active; its snapshot ID is
+recorded in private migration evidence. Logical exports remain the
+authoritative restore path. Scheduled application snapshots on 2026-12-29 and
+2026-12-30 completed with zero errors; the snapshot IDs are recorded in private
+migration evidence. After the live-host repository/vault
+exclusions, the next source estimate is 8.5 GB. Old recovery data must not be
+pruned until the next policy-correct scheduled cycle and the restore evidence
+have been reviewed together.
 
 ### Migrate the existing whole-history DB source
 
@@ -264,6 +425,10 @@ MongoDB job can leave UniFi stopped; check its running state.
 2. Restore to a separate destination, verify artifact sizes/hashes against
    `manifest.json`, and check the native format. Use the appropriate application
    README above for destination paths, compatible images, ownership and secrets.
+   For an isolated restore, `scripts.backup.runner.verify_artifacts` checks local
+   files against the target and manifest without invoking the source DB client.
+   Check paired paths separately and run native checks at the destination.
+   See the [PostgreSQL rehearsal](../docker/database/postgresql/README.md#isolated-rehearsal).
 3. Recover the original host/Compose configuration, repository password and
    application keys. Database backups do not replace master passwords, recovery
    codes or independent unlock material. Restore identity before dependent SSO apps.

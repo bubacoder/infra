@@ -15,7 +15,7 @@ func TestConfigDispatchErrors(t *testing.T) {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			code := run(context.Background(), args, &stdout, &stderr)
-			if code != 2 || stdout.Len() != 0 || stderr.String() != "Error: expected config apply, config plan, config migrate, config validate, config exec, config env or config compare-secret\n" {
+			if code != 2 || stdout.Len() != 0 || stderr.String() != "Error: expected config apply, config plan, config validate, config exec, config env or config compare-secret\n" {
 				t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 			}
 		})
@@ -24,7 +24,7 @@ func TestConfigDispatchErrors(t *testing.T) {
 
 func TestConfigHandlersRejectExtraArgumentsAndKeepHelpExitCode(t *testing.T) {
 	t.Setenv("LABCTL_ROOT", t.TempDir())
-	for _, command := range []string{"apply", "migrate", "validate"} {
+	for _, command := range []string{"apply", "validate"} {
 		for _, argument := range []string{"unexpected", "--help"} {
 			t.Run(command+"_"+argument, func(t *testing.T) {
 				var stdout, stderr bytes.Buffer
@@ -57,7 +57,6 @@ func TestOfflineConfigHandlersAcceptShortConfigFlag(t *testing.T) {
 		command string
 		output  string
 	}{
-		{"migrate", "Services file already uses the flat format\n"},
 		{"validate", "Docker services configuration is valid; Secret files not read\n"},
 	} {
 		t.Run(test.command, func(t *testing.T) {

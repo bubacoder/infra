@@ -54,6 +54,36 @@ or break-glass account.
 Confirm an `admins` member can sign in through OIDC, a non-member is denied,
 the imported peers remain intact, and WireGuard clients continue connecting.
 
+## Kubernetes preparation
+
+The converter supports the explicit `NET_ADMIN` and `SYS_MODULE` capabilities,
+UDP 51820 publication and the OIDC environment. Use a per-stack converter file
+with the kernel module path kept as a hostPath:
+
+```yaml
+version: 1
+namespace: security-wg-easy
+storage:
+  hostPaths: [/lib/modules]
+```
+
+A public example is [converter/wg-easy.yaml](../../../config-example/profiles/kubernetes/converter/wg-easy.yaml).
+The profile's storage policy must also map the `/etc/wireguard` data directory
+to an appropriate claim and restore the v15 state before startup. Keep
+`/lib/modules` read-only and verify the node has the WireGuard module or kernel
+support. The UDP service requires an available LoadBalancer/NodePort address
+and firewall path; Traefik only covers the web UI. Verify external peer
+handshakes, forwarding and DNS, not just Pod readiness. Restore the original
+OIDC client settings and peers before disabling password authentication.
+
+The Kubernetes profile registers this stack using the same
+`secrets/wg-easy/WG_EASY_AUTHENTIK_CLIENT_ID` and
+`WG_EASY_AUTHENTIK_CLIENT_SECRET` references as Colony. Keep the files
+private and verify the Authentik provider accepts the target redirect URI.
+A disposable deployment started `wg0`, published UDP 51820 and served the
+initial setup UI. An external peer handshake and restored v15 state remain
+target acceptance checks.
+
 ## Backup
 
 `backup.yaml` exports `wg-easy-v15/wg-easy.db` online each night under

@@ -7,7 +7,7 @@
     "cluster": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"},
     "images": {
       "type": "object",
-      "required": ["loki", "fluentBit", "prometheus", "grafana", "nodeExporter", "query", "kubeStateMetrics"],
+      "required": ["loki", "fluentBit", "prometheus", "grafana", "nodeExporter", "query", "kubeStateMetrics", "alertmanager", "ntfy"],
       "additionalProperties": false,
       "properties": {
         "loki": {"$ref": "#/definitions/image"},
@@ -16,7 +16,9 @@
         "grafana": {"$ref": "#/definitions/image"},
         "nodeExporter": {"$ref": "#/definitions/image"},
         "query": {"$ref": "#/definitions/image"},
-        "kubeStateMetrics": {"$ref": "#/definitions/image"}
+        "kubeStateMetrics": {"$ref": "#/definitions/image"},
+        "alertmanager": {"$ref": "#/definitions/image"},
+        "ntfy": {"$ref": "#/definitions/image"}
       }
     },
     "loki": {
@@ -81,7 +83,34 @@
     },
     "nodeExporter": {"$ref": "#/definitions/resourceComponent"},
     "kubeStateMetrics": {"$ref": "#/definitions/resourceComponent"},
-    "query": {"$ref": "#/definitions/resourceComponent"}
+    "alertmanager": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "ntfySecret", "ntfyHost", "resources"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "ntfySecret": {"type": "string", "pattern": "^$|^[a-z0-9][a-z0-9-]{0,62}$"},
+        "ntfyHost": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]*[a-z0-9]$"},
+        "resources": {"$ref": "#/definitions/resources"}
+      }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resources", "crowdsec"],
+      "properties": {
+        "resources": {"$ref": "#/definitions/resources"},
+        "crowdsec": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "namespace"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "not": {"enum": ["default", "kube-system", "kube-public", "kube-node-lease"]}}
+          }
+        }
+      }
+    }
   },
   "definitions": {
     "image": {"type": "string", "pattern": "^[^\\s]+@sha256:[a-f0-9]{64}$"},

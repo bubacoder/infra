@@ -1,0 +1,35 @@
+name: stateful-example
+services:
+  permissions:
+    image: busybox:1.37.0
+    command: [sh, -c, 'chown -R 999:999 /data']
+    volumes: [database:/data]
+  database:
+    image: example.invalid/database:1
+    environment:
+      DATABASE_PASSWORD: synthetic-test-password
+    volumes: [database:/data]
+    shm_size: 128mb
+    expose: [5432]
+    depends_on:
+      permissions:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, database-ready]
+  web:
+    image: nginx:stable
+    depends_on:
+      database:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    secrets: [oauth]
+    logging:
+      driver: json-file
+      options: {max-size: 1m, max-file: "1"}
+secrets:
+  oauth:
+    file: /does-not-exist-and-must-not-be-read
+volumes:
+  database:
+    external: true

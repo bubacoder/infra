@@ -17,16 +17,15 @@ import (
 // Target/ownership settings cannot vary by entry. Conversion settings are the
 // same bounded inputs supported by KubernetesService, never arbitrary flags.
 type kubernetesSettings struct {
-	ConverterConfig            string                         `yaml:"converterConfig"`
-	ClusterEnvPath             string                         `yaml:"clusterEnvPath"`
-	EnvOverlayPath             string                         `yaml:"envOverlayPath"`
-	EmbeddedApplicationLogging *bool                          `yaml:"embeddedApplicationLogging"`
-	LoggingPolicy              string                         `yaml:"loggingPolicy"`
-	DependencyPolicy           string                         `yaml:"dependencyPolicy"`
-	Environment                map[string]string              `yaml:"environment"`
-	Secrets                    map[string]secretFileReference `yaml:"secrets"`
-	HelperSecrets              map[string]secretFileReference `yaml:"helperSecrets"`
-	RetireSecretKeys           map[string][]string            `yaml:"retireSecretKeys"`
+	ConverterConfig  string                         `yaml:"converterConfig"`
+	ClusterEnvPath   string                         `yaml:"clusterEnvPath"`
+	EnvOverlayPath   string                         `yaml:"envOverlayPath"`
+	LoggingPolicy    string                         `yaml:"loggingPolicy"`
+	DependencyPolicy string                         `yaml:"dependencyPolicy"`
+	Environment      map[string]string              `yaml:"environment"`
+	Secrets          map[string]secretFileReference `yaml:"secrets"`
+	HelperSecrets    map[string]secretFileReference `yaml:"helperSecrets"`
+	RetireSecretKeys map[string][]string            `yaml:"retireSecretKeys"`
 }
 
 type secretFileReference struct {
@@ -210,12 +209,6 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 	}
 	target.ClusterEnvPath = resolve(selectValue(defaults.ClusterEnvPath, stack.ClusterEnvPath))
 	target.EnvOverlayPath = resolve(selectValue(defaults.EnvOverlayPath, stack.EnvOverlayPath))
-	if defaults.EmbeddedApplicationLogging != nil {
-		target.EmbeddedApplicationLogging = *defaults.EmbeddedApplicationLogging
-	}
-	if stack.EmbeddedApplicationLogging != nil {
-		target.EmbeddedApplicationLogging = *stack.EmbeddedApplicationLogging
-	}
 	target.LoggingPolicy = selectValue(defaults.LoggingPolicy, stack.LoggingPolicy)
 	target.DependencyPolicy = selectValue(defaults.DependencyPolicy, stack.DependencyPolicy)
 	environment := map[string]string{}
@@ -244,6 +237,36 @@ func resolveKubernetesSettings(dir string, defaults, stack kubernetesSettings, t
 		}
 	}
 	return target
+}
+
+// Expand only declared non-secret manifest values after per-stack overrides.
+func expandKubernetesEnvironment(options *KubernetesOptions, defaults, stack kubernetesSettings) error {
+	values := map[string]string{}
+	for _, source := range []map[string]string{defaults.Environment, stack.Environment} {
+		for key, value := range source {
+			values[key] = value
+		}
+	}
+	secrets := map[string]secretFileReference{}
+	for _, source := range []map[string]secretFileReference{defaults.Secrets, stack.Secrets, defaults.HelperSecrets, stack.HelperSecrets} {
+		for key, ref := range source {
+			secrets[key] = ref
+		}
+	}
+	expanded, err := expandManifestEnvironment(values, secrets, "Kubernetes", true)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(expanded))
+	for key := range expanded {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	options.Environment = nil
+	for _, key := range keys {
+		options.Environment = append(options.Environment, key+"="+expanded[key])
+	}
+	return nil
 }
 
 // Match raw Compose environment references before interpolation so secret
@@ -430,7 +453,7 @@ func containsComposeVariableReference(value, key string) bool {
 
 func conversionInputsSpecified(o KubernetesOptions) bool {
 	return len(o.ConverterConfigs) > 0 || o.ClusterEnvPath != "" || o.EnvOverlayPath != "" ||
-		o.EmbeddedApplicationLogging || o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.SecretMounts) > 0 || len(o.RetireSecretKeys) > 0
+		o.LoggingPolicy != "" || o.DependencyPolicy != "" || len(o.Environment) > 0 || len(o.SecretFiles) > 0 || len(o.SecretEnvironment) > 0 || len(o.SecretMounts) > 0 || len(o.RetireSecretKeys) > 0
 }
 
 // loadKubernetesConfig validates the complete list and up-input existence before
@@ -481,11 +504,11 @@ func (c *Controller) loadKubernetesConfigSelection(filename, mode string, target
 			}
 			options := resolveKubernetesSettings(filepath.Dir(filename), config.Defaults, service.Settings, target)
 			if operation == "up" {
+				if err := expandKubernetesEnvironment(&options, config.Defaults, service.Settings); err != nil {
+					return nil, fmt.Errorf("%s: %w", stack, err)
+				}
 				if err := expandKubernetesInputPaths(&options); err != nil {
 					return nil, err
-				}
-				if options.Konverter == "" {
-					return nil, errors.New("Kubernetes up requires --konverter")
 				}
 				if err := c.validateKubernetesConfigInputs(stack, options); err != nil {
 					return nil, fmt.Errorf("%s: %w", stack, err)
@@ -637,7 +660,7 @@ func (c *Controller) validateKubernetesConfigInputs(stack string, options Kubern
 }
 
 // ApplyKubernetesConfig preserves each stack's existing lock, receipt, identity,
-// preflight and catalog checks. Omitted stacks are never stopped or pruned.
+// preflight checks. Omitted stacks are never stopped or pruned.
 func (c *Controller) ApplyKubernetesConfig(ctx context.Context, commands Commands, filename, mode string, target KubernetesOptions) error {
 	entries, err := c.loadKubernetesConfig(filename, mode, target)
 	if err != nil {

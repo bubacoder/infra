@@ -1,0 +1,3 @@
+version: 1
+requireForwardAuth:
+  code-server: code.apps.example.invalid

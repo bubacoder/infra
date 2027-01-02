@@ -45,9 +45,9 @@ services:
       homepage.icon: gitea.png
       homepage.href: https://gitea.${MYDOMAIN}/
       homepage.description: "Self-hosted Git service"
-    x-konverter:
-      rollout:
-        strategy: recreate
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
 
 networks:
   proxy:

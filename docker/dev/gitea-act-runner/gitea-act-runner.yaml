@@ -11,6 +11,8 @@ services:
       GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_REGISTRATION_TOKEN}
       GITEA_RUNNER_NAME: ${GITEA_RUNNER_NAME:-act-runner}
       GITEA_RUNNER_LABELS: ${GITEA_RUNNER_LABELS:-docker:docker://node:20-bookworm,ubuntu-latest:docker://node:20-bookworm}
+    extra_hosts:
+      - "gitea.${MYDOMAIN}:192.168.1.12"
     volumes:
       - ${DOCKER_VOLUMES}/act-runner:/data
       - ./config/config.yaml:/config.yaml:ro

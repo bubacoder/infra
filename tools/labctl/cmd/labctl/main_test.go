@@ -43,17 +43,19 @@ func TestKubernetesCLIRejectsImplicitTargetsAndMixedFlags(t *testing.T) {
 		message string
 	}{
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes"}, 1, "requires explicit"},
-		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--embedded-application-logging"}, 1, "requires explicit"},
-		{[]string{"service", "up", "tools/demo", "--embedded-application-logging"}, 2, "--embedded-application-logging is not supported"},
 		{[]string{"service", "up", "tools/demo", "--backend", "unknown"}, 2, "--backend must"},
 		{[]string{"service", "up", "tools/demo", "--context", "not-a-compose-option"}, 2, "--context is not supported"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--pull-before-start"}, 2, "--pull-before-start is not supported"},
-		{[]string{"service", "down", "tools/demo", "--backend", "kubernetes", "--konverter", "ignored"}, 2, "--konverter is not supported"},
+		{[]string{"service", "down", "tools/demo", "--backend", "kubernetes", "--konverter", "ignored"}, 2, "flag provided but not defined"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--confirm-uninstall"}, 2, "--confirm-uninstall is not supported"},
 		{[]string{"service", "down", "tools/demo", "--delete-data"}, 2, "--delete-data is not supported"},
 		{[]string{"service", "uninstall", "tools/demo", "--backend", "compose"}, 2, "only for Kubernetes"},
-		{[]string{"service", "uninstall", "tools/demo", "--backend", "kubernetes", "--konverter", "ignored"}, 2, "--konverter is not supported"},
+		{[]string{"service", "uninstall", "tools/demo", "--backend", "kubernetes", "--konverter", "ignored"}, 2, "flag provided but not defined"},
 		{[]string{"service", "uninstall", "tools/demo", "--backend", "kubernetes", "--confirm-uninstall", "--delete-data"}, 1, "requires explicit"},
+		{[]string{"service", "redeploy", "tools/demo", "--backend", "kubernetes"}, 2, "requires a configured Kubernetes profile"},
+		{[]string{"service", "redeploy", "tools/demo", "--backend", "compose", "--confirm-data-loss"}, 2, "only for Kubernetes redeploy"},
+		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--confirm-data-loss"}, 2, "only for Kubernetes redeploy"},
+		{[]string{"service", "redeploy", "tools/demo", "--backend", "kubernetes", "--force"}, 2, "flag provided but not defined"},
 		{[]string{"service", "migrate-state", "tools/demo", "--backend", "compose"}, 2, "unknown operation"},
 		{[]string{"service", "up", "tools/demo", "--backend", "kubernetes", "--confirm-state-migration"}, 2, "flag provided but not defined"},
 		{[]string{"service", "logs", "tools/demo", "--backend", "kubernetes"}, 1, "supports only up and down"},
@@ -98,9 +100,6 @@ esac
 			state := filepath.Join(t.TempDir(), "state")
 			args := []string{"service", operation, "tools/demo", "--backend", "kubernetes",
 				"--kubeconfig", "unused", "--context", "test", "--state-dir", state, "--timeout", "100ms"}
-			if operation == "up" {
-				args = append(args, "--konverter", "unused")
-			}
 			var stdout, stderr bytes.Buffer
 			start := time.Now()
 			if code := run(context.Background(), args, &stdout, &stderr); code != 1 ||
@@ -115,23 +114,6 @@ esac
 				t.Fatalf("state directory entries = %v, error = %v", entries, err)
 			}
 		})
-	}
-}
-
-func TestConfigMigrateIsOffline(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("LABCTL_ROOT", dir)
-	path := filepath.Join(dir, "services.yaml")
-	if err := os.WriteFile(path, []byte("services:\n - dev:\n   - name: httpbin\n     state: down\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "migrate", "--config", path}, &stdout, &stderr); code != 0 {
-		t.Fatalf("%d: %s", code, stderr.String())
-	}
-	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "dev/httpbin:") || !strings.Contains(stdout.String(), "original backup:") {
-		t.Fatal("migration not routed")
 	}
 }
 

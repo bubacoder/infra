@@ -13,7 +13,7 @@ services:
       HOMEPAGE_VAR_LATITUDE: ${LOCATION_LATITUDE:-""}
       HOMEPAGE_VAR_LONGITUDE: ${LOCATION_LONGITUDE:-""}
       # https://gethomepage.dev/installation/#homepage_allowed_hosts
-      HOMEPAGE_ALLOWED_HOSTS: home.${MYDOMAIN}
+      HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_ALLOWED_HOSTS:-home.${MYDOMAIN}}
     volumes:
       - ./config:/app/config
       - ${STORAGE_HOMEPAGE_ICONS:-./icons}:/app/public/icons:ro
@@ -26,6 +26,27 @@ services:
       traefik.http.routers.homepage.rule: Host(`home.${MYDOMAIN}`)
       traefik.http.routers.homepage.middlewares: localaccess@file
       traefik.http.services.homepage.loadbalancer.server.port: 3000
+    x-kubernetes:
+      access:
+        automountServiceAccountToken: true
+        permissions:
+          - scope: cluster
+            rules:
+              - apiGroups: [""]
+                resources: [namespaces, pods]
+                verbs: [get, list]
+              - apiGroups: [traefik.io]
+                resources: [ingressroutes]
+                verbs: [get, list]
+              - apiGroups: [apiextensions.k8s.io]
+                resources: [customresourcedefinitions, customresourcedefinitions/status]
+                resourceNames: [ingressroutes.traefik.io]
+                verbs: [get]
+      configFiles:
+        - target: /app/config/kubernetes.yaml
+          source: kubernetes-config/kubernetes.yaml
+        - target: /app/config/docker.yaml
+          source: kubernetes-config/docker.yaml
 
 networks:
   proxy:

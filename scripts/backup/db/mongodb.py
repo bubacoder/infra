@@ -1,7 +1,6 @@
 """Full-instance MongoDB archives with standalone-writer quiescing."""
 
 import gzip
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -21,6 +20,7 @@ from ..common import (
     staged_export,
     valid_relative_path,
 )
+from ..runtime import current_runtime
 
 
 def validate_target(target: dict, path: Path) -> None:
@@ -52,9 +52,7 @@ def verify_mongo_archive(archive: Path) -> None:
 
 def dump_instance(target: dict, destination: Path) -> dict:
     """Keep credentials in tmpfs and restart a paused writer even on failure."""
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
+    runtime = current_runtime()
     container, writer = target["container"], target["writer"]
     container_config = Path("/dev/shm") / "infra-db-backup-mongo.yaml"  # noqa: S108 - container tmpfs
     username = container_environment(container, "MONGO_INITDB_ROOT_USERNAME")
@@ -66,10 +64,10 @@ def dump_instance(target: dict, destination: Path) -> dict:
         with secret_file.open("x") as stream:
             secret_file.chmod(0o600)
             yaml.safe_dump({"password": password}, stream)
-        subprocess.run([docker, "exec", container, "rm", "-f", str(container_config)], check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+        subprocess.run(runtime.exec_argv(container, ["rm", "-f", str(container_config)]), check=True, stdout=subprocess.DEVNULL)  # noqa: S603
         with secret_file.open("rb") as stream:
             subprocess.run(  # noqa: S603
-                [docker, "exec", "--interactive", container, "sh", "-c", f"umask 077; cat > {container_config}"],
+                runtime.exec_argv(container, ["sh", "-c", f"umask 077; cat > {container_config}"], interactive=True),
                 stdin=stream,
                 check=True,
                 stdout=subprocess.DEVNULL,
@@ -86,32 +84,33 @@ def dump_instance(target: dict, destination: Path) -> dict:
             try:
                 if was_running:
                     paused = True
-                    subprocess.run([docker, "stop", "--time", "30", writer], check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+                    subprocess.run(runtime.lifecycle_argv("stop", writer, writer=True), check=True, stdout=subprocess.DEVNULL)  # noqa: S603
                 result = docker_dump(
-                    [
-                        "docker",
-                        "exec",
+                    runtime.exec_argv(
                         container,
-                        "mongodump",
-                        f"--config={container_config}",
-                        "--username",
-                        username,
-                        "--authenticationDatabase",
-                        "admin",
-                        "--archive",
-                        "--gzip",
-                    ],
+                        [
+                            "mongodump",
+                            f"--config={container_config}",
+                            "--username",
+                            username,
+                            "--authenticationDatabase",
+                            "admin",
+                            "--archive",
+                            "--gzip",
+                        ],
+                    ),
                     destination,
                 )
                 verify_mongo_archive(destination)
             finally:
                 try:
                     if paused and not docker_is_running(writer):
-                        subprocess.run([docker, "start", writer], check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+                        subprocess.run(runtime.lifecycle_argv("start", writer, writer=True), check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+                        runtime.wait_running(writer, writer=True)
                 finally:
                     signal.signal(signal.SIGTERM, original_handler)
         finally:
-            subprocess.run([docker, "exec", container, "rm", "-f", str(container_config)], check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+            subprocess.run(runtime.exec_argv(container, ["rm", "-f", str(container_config)]), check=True, stdout=subprocess.DEVNULL)  # noqa: S603
     return result
 
 

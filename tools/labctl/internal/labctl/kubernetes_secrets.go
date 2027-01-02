@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-const secretRevisionAnnotation = "labctl.misiko.li/secret-revision"
+const secretRevisionAnnotation = "labctl.invalid/secret-revision"
 
 func validSecretName(name string) bool {
 	if len(name) > 253 || !secretNamePattern.MatchString(name) {
@@ -537,7 +537,7 @@ func prepareSecretRollouts(objects []kubeObject, live map[string]kubeObject, ret
 		for _, ref := range refs {
 			if revision, ok := revisions[ref[0]]; ok {
 				sum := sha256.Sum256([]byte(ref[0]))
-				annotations["labctl.misiko.li/secret-"+hex.EncodeToString(sum[:8])] = revision
+				annotations["labctl.invalid/secret-"+hex.EncodeToString(sum[:8])] = revision
 			}
 		}
 	}

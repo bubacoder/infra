@@ -1,0 +1,19 @@
+version: 1
+databases:
+  engine: sqlite
+  database: crowdsec/data/crowdsec.db
+files:
+  root: crowdsec
+  required:
+    # LAPI identity/CAPI/console state and the acquisition agent's Hub/config.
+    - data/local_api_credentials.yaml
+    - data/online_api_credentials.yaml
+    - data/console.yaml
+    - agent/etc/hub/.index.json
+    - agent/etc/acquis.yaml
+  ignore:
+    # The SQLite export covers the live database; the raw WAL is not a backup.
+    - /crowdsec/data/crowdsec.db
+    - /crowdsec/data/crowdsec.db-wal
+    - /crowdsec/data/crowdsec.db-shm
+    - /crowdsec/data/crowdsec.db-journal

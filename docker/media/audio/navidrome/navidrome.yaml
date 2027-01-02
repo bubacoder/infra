@@ -25,9 +25,6 @@ services:
       homepage.icon: navidrome.png
       homepage.href: https://navidrome.${MYDOMAIN}/
       homepage.description: Music collection
-    x-konverter:
-      rollout:
-        strategy: recreate
 
 networks:
   proxy:

@@ -1,0 +1,7 @@
+version: 1
+namespaceRoot: ../../../../docker
+networkPolicy: cilium
+traefik:
+  namespace: kube-system
+  podSelector:
+    app.kubernetes.io/name: traefik

@@ -1,0 +1,7 @@
+name: synthetic-lan-sync
+services:
+  sync:
+    image: example.invalid/synthetic-sync:1
+    network_mode: host
+    x-kubernetes:
+      hostNetwork: true

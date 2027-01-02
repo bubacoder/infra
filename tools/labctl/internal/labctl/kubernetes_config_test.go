@@ -11,12 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bubacoder/infra/tools/labctl/internal/konverter"
 )
 
 type batchCommands struct {
 	fake        *fakeKubernetes
 	order       []string
-	conversions [][]string
+	conversions []konverter.Options
 	failStack   string
 	target      string
 	targets     []string
@@ -46,20 +48,21 @@ func (b *batchCommands) Run(ctx context.Context, executable string, in Invocatio
 			b.targets = append(b.targets, string(data))
 		}
 	}
-	if executable == "converter" {
-		path := in.Args[slices.Index(in.Args, "--compose")+1]
-		name := strings.TrimSuffix(filepath.Base(path), ".yaml")
-		b.order = append(b.order, name)
-		b.conversions = append(b.conversions, slices.Clone(in.Args))
-		if b.target != "" {
-			b.target = "second-cluster"
-		}
-		if name == b.failStack {
-			return errors.New("synthetic conversion failure")
-		}
-		b.fake.generated = strings.ReplaceAll(generatedFixture, "tools-demo", "batch-"+name)
-	}
 	return b.fake.Run(ctx, executable, in)
+}
+
+func (b *batchCommands) convert(ctx context.Context, options konverter.Options) (konverter.Result, error) {
+	name := strings.TrimSuffix(filepath.Base(options.ComposeFile), ".yaml")
+	b.order = append(b.order, name)
+	b.conversions = append(b.conversions, options)
+	if b.target != "" {
+		b.target = "second-cluster"
+	}
+	if name == b.failStack {
+		return konverter.Result{}, errors.New("synthetic conversion failure")
+	}
+	b.fake.generated = strings.ReplaceAll(generatedFixture, "tools-demo", "batch-"+name)
+	return b.fake.convert(ctx, options)
 }
 
 func batchFixture(t *testing.T) (*Controller, *batchCommands, KubernetesOptions, string) {
@@ -91,7 +94,9 @@ services:
         TIMEZONE: Europe/Budapest
   - tools/third: {}
 `)
-	return c, &batchCommands{fake: f}, o, config
+	commands := &batchCommands{fake: f}
+	c.convert = commands.convert
+	return c, commands, o, config
 }
 
 func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
@@ -103,27 +108,21 @@ func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
 		t.Fatal(commands.order)
 	}
 	dir := filepath.Dir(config)
-	for i, args := range commands.conversions {
-		if !slices.Contains(args, filepath.Join(dir, "common.yaml")) || !slices.Contains(args, filepath.Join(dir, "env")) {
-			t.Fatal("missing file-relative defaults", args)
-		}
-		joined := strings.Join(args, " ")
+	for i, options := range commands.conversions {
+		configFiles := []string{filepath.Join(dir, "common.yaml")}
+		policy, zone := "app-retry", "TIMEZONE=UTC"
 		if i == 1 {
-			common, extra := slices.Index(args, filepath.Join(dir, "common.yaml")), slices.Index(args, filepath.Join(dir, "second.yaml"))
-			if common < 0 || extra <= common || !strings.Contains(joined, "--dependency-policy reject") ||
-				!strings.Contains(joined, "--env TIMEZONE=Europe/Budapest") || strings.Contains(joined, "TIMEZONE=UTC") {
-				t.Fatal(args)
-			}
-		} else if slices.Contains(args, filepath.Join(dir, "second.yaml")) || !strings.Contains(joined, "--dependency-policy app-retry") ||
-			!strings.Contains(joined, "--env TIMEZONE=UTC") {
-			t.Fatal("per-stack settings leaked", args)
+			configFiles = append(configFiles, filepath.Join(dir, "second.yaml"))
+			policy, zone = "reject", "TIMEZONE=Europe/Budapest"
 		}
-		if !strings.Contains(joined, "--env SHARED=common") {
-			t.Fatal(args)
+		if !slices.Equal(options.ConfigFiles, configFiles) ||
+			options.ClusterEnvPath != filepath.Join(dir, "env") ||
+			options.DependencyPolicy != policy ||
+			!slices.Equal(options.Environment, []string{"SHARED=common", zone}) {
+			t.Fatalf("unexpected merged conversion settings: %+v", options)
 		}
 	}
-	// Down needs receipts, not the converter or its input files.
-	o.Konverter = ""
+	// Down needs receipts, not conversion inputs.
 	if err := os.Remove(filepath.Join(dir, "common.yaml")); err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +140,60 @@ func TestKubernetesConfigOrderDefaultsAndOverrides(t *testing.T) {
 		if reference(obj).workload() && obj["spec"].(map[string]any)["replicas"] != float64(0) {
 			t.Fatal("workload not stopped")
 		}
+	}
+}
+
+func TestKubernetesProfileEnvironmentReferences(t *testing.T) {
+	c, _, target, config := batchFixture(t)
+	writeFile(t, config, `version: 1
+defaults:
+  environment:
+    ROOT: /default
+    MEDIA: ${ROOT}/media
+    BOOKS: ${MEDIA}/books
+services:
+  - tools/first:
+      environment:
+        ROOT: /override
+`)
+	entries, err := c.loadKubernetesConfigSelection(config, "", target, "tools/first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(entries[0].options.Environment, "BOOKS=/override/media/books") {
+		t.Fatalf("nested environment not expanded: %v", entries[0].options.Environment)
+	}
+	inspected, err := inspectionEntries(config, "kubernetes", "tools/first", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(inspected[0].kubernetes.Environment, "BOOKS=/override/media/books") {
+		t.Fatalf("inspection did not use expanded environment: %v", inspected[0].kubernetes.Environment)
+	}
+}
+
+func TestKubernetesProfileEnvironmentRejectsUnsafeReferences(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		secrets map[string]secretFileReference
+		helper  map[string]secretFileReference
+	}{
+		{"missing", map[string]string{"PATH": "${MISSING}"}, nil, nil},
+		{"cycle", map[string]string{"A": "${B}", "B": "${A}"}, nil, nil},
+		{"secret", map[string]string{"PATH": "${TOKEN}"}, map[string]secretFileReference{"TOKEN": {File: "unused"}}, nil},
+		{"shadowed secret", map[string]string{"TOKEN": "public", "PATH": "${TOKEN}"}, map[string]secretFileReference{"TOKEN": {File: "unused"}}, nil},
+		{"helper secret", map[string]string{"PATH": "${TOKEN}"}, nil, map[string]secretFileReference{"TOKEN": {File: "unused"}}},
+		{"default expression", map[string]string{"PATH": "${ROOT:-/tmp}"}, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			settings := kubernetesSettings{Environment: tt.env, Secrets: tt.secrets, HelperSecrets: tt.helper}
+			var options KubernetesOptions
+			if err := expandKubernetesEnvironment(&options, settings, kubernetesSettings{}); err == nil {
+				t.Fatal("expected invalid environment reference to fail")
+			}
+		})
 	}
 }
 
@@ -212,7 +265,6 @@ func TestKubernetesConfigRejectsWholeFileBeforeCommands(t *testing.T) {
 
 func TestKubernetesConfigMissingReceiptStopsDownWithoutConversion(t *testing.T) {
 	c, commands, o, config := batchFixture(t)
-	o.Konverter = ""
 	err := c.ApplyKubernetesConfig(context.Background(), commands, config, "down", o)
 	if err == nil || !strings.Contains(err.Error(), "cannot load stack receipt") {
 		t.Fatal(err)
@@ -336,16 +388,14 @@ func TestKubernetesBatchExpandsHomeInputs(t *testing.T) {
 	if err := c.ApplyKubernetesConfig(context.Background(), commands, config, "", o); err != nil {
 		t.Fatal(err)
 	}
-	args := commands.conversions[0]
-	for _, path := range []string{filepath.Join(home, "converter.yaml"), home, filepath.Join(home, "overlay")} {
-		if !slices.Contains(args, path) {
-			t.Fatalf("missing expanded path %s in %v", path, args)
-		}
+	options := commands.conversions[0]
+	if !slices.Equal(options.ConfigFiles, []string{filepath.Join(home, "converter.yaml")}) ||
+		options.ClusterEnvPath != home || options.EnvOverlayPath != filepath.Join(home, "overlay") {
+		t.Fatalf("unexpected expanded paths: %+v", options)
 	}
 }
 
 func TestKubernetesConfigRealConverter(t *testing.T) {
-	binary := realKonverterBinary(t)
 	c, commands, o, config := batchFixture(t)
 	for _, name := range []string{"first", "second"} {
 		writeFile(t, filepath.Join(c.DockerStacks, "tools", name, name+".yaml"), "name: "+name+"\nservices:\n  worker:\n    image: example.invalid/worker:1\n    restart: always\n")
@@ -360,9 +410,9 @@ services:
   - tools/second:
       converterConfig: second.yaml
 `)
-	real := &realConversion{fake: commands, binary: binary}
+	c.convert = nil
 	for _, mode := range []string{"", "down", "up"} {
-		if err := c.ApplyKubernetesConfig(context.Background(), real, config, mode, o); err != nil {
+		if err := c.ApplyKubernetesConfig(context.Background(), commands, config, mode, o); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -378,6 +428,63 @@ services:
 	}
 	if !reflect.DeepEqual(workloads, map[string]bool{"batch-first": true, "batch-second": true}) {
 		t.Fatal("per-stack namespace inputs lost", workloads)
+	}
+}
+
+func TestDestinationOwnedDatabaseIngress(t *testing.T) {
+	c, commands, o, config := batchFixture(t)
+	c.convert = nil
+	writeFile(t, filepath.Join(c.DockerStacks, "tools", "first", "first.yaml"), `name: postgresql
+services:
+  postgresql:
+    image: example.invalid/postgres:18
+    restart: always
+    expose: ["5432"]
+    networks: [proxy]
+networks:
+  proxy: {external: true}
+`)
+	writeFile(t, config, "version: 1\nservices:\n  - tools/first:\n      converterConfig: db.yaml\n")
+	apply := func(callers string) kubeObject {
+		t.Helper()
+		writeFile(t, filepath.Join(filepath.Dir(config), "db.yaml"), "version: 1\nnamespace: database-postgresql\nnetworkPolicy: cilium\ningressFrom:\n  database-postgresql/postgresql: "+callers+"\n")
+		if err := c.ApplyKubernetesConfig(context.Background(), commands, config, "", o); err != nil {
+			t.Fatal(err)
+		}
+		var found kubeObject
+		for _, obj := range commands.fake.objects {
+			r := reference(obj)
+			if r.Namespace != "" && r.Namespace != "database-postgresql" {
+				t.Fatal("foreign namespace write", r)
+			}
+			if r.Kind == "CiliumNetworkPolicy" && strings.HasPrefix(r.Name, "allow-from-") {
+				if found != nil {
+					t.Fatal("multiple policies for the same destination")
+				}
+				found = obj
+			}
+		}
+		if found == nil {
+			t.Fatal("missing destination policy")
+		}
+		return found
+	}
+	policy := apply(`{"tools-mattermost/mattermost": "5432/tcp"}`)
+	spec := policy["spec"].(map[string]any)
+	want := map[string]any{
+		"endpointSelector": map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": "database-postgresql", "app.kubernetes.io/instance": "postgresql"}},
+		"description":      "Destination-owned cross-namespace ingress",
+		"ingress": []any{map[string]any{
+			"fromEndpoints": []any{map[string]any{"matchLabels": map[string]any{"k8s:io.kubernetes.pod.namespace": "tools-mattermost", "k8s:app.kubernetes.io/name": "tools-mattermost", "k8s:app.kubernetes.io/instance": "mattermost"}}},
+			"toPorts":       []any{map[string]any{"ports": []any{map[string]any{"port": "5432", "protocol": "TCP"}}}},
+		}},
+	}
+	if !reflect.DeepEqual(spec, want) {
+		t.Fatalf("incorrect ingress scope: %#v", spec)
+	}
+	revoked := apply("{}")
+	if reference(revoked).Name != reference(policy).Name || !reflect.DeepEqual(revoked["spec"].(map[string]any)["ingress"], []any{map[string]any{}}) {
+		t.Fatal("revocation must replace the same policy with Cilium default-deny ingress")
 	}
 }
 

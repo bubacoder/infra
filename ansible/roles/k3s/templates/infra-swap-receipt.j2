@@ -1,0 +1,7 @@
+infra-k3s-swap-v1
+{{ k3s_swap_version }}
+{{ k3s_swap_system_reserved_memory }}
+{{ k3s_swap_kube_reserved_memory }}
+{% if k3s_existing_network | default('flannel') == 'cilium' %}
+network=cilium
+{% endif %}

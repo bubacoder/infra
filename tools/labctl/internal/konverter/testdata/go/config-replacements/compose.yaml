@@ -1,0 +1,7 @@
+name: dashboard
+services:
+  dashboard:
+    image: example.invalid/dashboard:1
+    restart: always
+    volumes:
+      - ./config:/app/config

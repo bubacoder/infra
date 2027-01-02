@@ -1,0 +1,16 @@
+name: synthetic-profiles
+services:
+  desktop:
+    image: example.invalid/synthetic-desktop:1
+    security_opt: [seccomp:unconfined]
+  backup:
+    image: example.invalid/synthetic-backup:1
+    security_opt: [apparmor:unconfined]
+  combined:
+    image: example.invalid/synthetic-worker:1
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=unconfined
+      - apparmor=unconfined
+  control:
+    image: example.invalid/synthetic-control:1

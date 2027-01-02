@@ -1,6 +1,8 @@
 # Public deployment profile; no credential values or private host addresses.
 # Pass its absolute path to ansible/playbooks/observability.yaml.
 cluster: homelab
-# Existing services remain intact; opt application namespaces in after smoke.
+# Existing services remain intact. Application namespaces are collected
+# automatically; Kubernetes, Cilium, default, CrowdSec and the observability
+# namespace are excluded.
 collector:
-  namespaces: [observability-smoke]
+  mode: applications

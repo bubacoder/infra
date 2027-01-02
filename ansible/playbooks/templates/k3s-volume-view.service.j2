@@ -1,0 +1,17 @@
+[Unit]
+Description=Assemble K3s local-path volumes for backup snapshots
+After=local-fs.target k3s.service infra-postgresql-storage.service
+Wants=infra-postgresql-storage.service
+Before=docker.service
+ConditionPathIsDirectory=/var/lib/rancher/k3s/storage
+
+[Service]
+Type=oneshot
+Environment=K3S_VOLUME_VIEW_RETRY_SECONDS=300
+ExecStart={{ k3s_volume_view_python }} {{ k3s_volume_view_repo_root }}/scripts/backup/k3s_volume_view.py --apply
+RemainAfterExit=yes
+TimeoutStartSec=360
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service

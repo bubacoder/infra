@@ -9,10 +9,15 @@ services:
       LOG_LEVEL: "warn"
       EXTENDED_LOGGING: "true"
       IP_HEADER: "X-Forwarded-For"
+      SIGNUPS_ALLOWED: ${VAULTWARDEN_SIGNUPS_ALLOWED:-false}
+      DOMAIN: ${VAULTWARDEN_DOMAIN:?Set VAULTWARDEN_DOMAIN to the public HTTPS URL}
     volumes:
       - ${DOCKER_VOLUMES}/vaultwarden:/data
     networks:
       - tools-vaultwarden
+    x-kubernetes:
+      omitEnvironment:
+        - LOG_FILE
     labels:
       traefik.enable: true
       traefik.docker.network: tools-vaultwarden

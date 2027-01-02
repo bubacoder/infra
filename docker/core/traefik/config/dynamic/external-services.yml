@@ -6,6 +6,37 @@
 http:
 
   routers:
+    # Rollback-only dynamic configuration for the stopped Docker Traefik.
+    # K3s Traefik now owns 80/443; this file is not the active public edge.
+    # Before restarting Docker Traefik, first restore K3s Traefik to the
+    # documented alternate 18080/18443 ports and verify they are listening.
+    # During the earlier staged migration, hosts whose Docker service had been
+    # stopped fell through to K3s Traefik on those alternate ports. Existing
+    # Docker routers had longer Host rules and kept precedence while they ran.
+    k3s-migrated:
+      rule: 'HostRegexp(`^.+\.{{env "MYDOMAIN"}}$`)'
+      priority: 1
+      service: k3s-traefik
+    k3s-openspeedtest:
+      rule: 'Host(`speedtest.{{env "MYDOMAIN"}}`)'
+      service: k3s-traefik
+      middlewares:
+        - publicaccess@file
+    k3s-personal-web:
+      rule: 'Host(`{{env "MYDOMAIN"}}`) || Host(`www.{{env "MYDOMAIN"}}`)'
+      service: k3s-traefik
+      middlewares:
+        - publicaccess@file
+    k3s-jellyfin:
+      rule: 'Host(`jellyfin.{{env "MYDOMAIN"}}`)'
+      service: k3s-traefik
+      middlewares:
+        - publicaccess@file
+    hermes:
+      rule: 'Host(`hermes.{{env "MYDOMAIN"}}`)'
+      service: hermes
+      middlewares:
+        - localaccess@file
     router:
       rule: 'Host(`router.{{env "MYDOMAIN"}}`)'
       service: router
@@ -18,6 +49,16 @@ http:
         - localaccess@file
 
   services:
+    k3s-traefik:
+      loadBalancer:
+        serversTransport: insecureTransport
+        # Rollback-only: requires K3s Traefik to be restored to 18443 first.
+        servers:
+          - url: https://192.168.1.12:18443
+    hermes:
+      loadBalancer:
+        servers:
+          - url: http://192.168.1.12:9119
     router:
       loadBalancer:
         serversTransport: insecureTransport

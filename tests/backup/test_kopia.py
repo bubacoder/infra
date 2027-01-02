@@ -83,6 +83,24 @@ class KopiaBackupTests(BackupTestCase):
         with self.assertRaisesRegex(BackupError, "No database backup root"):
             kopia.prune_local("tools/vaultwarden", self.root, self.export_root, 7)
 
+    def test_read_only_coverage_checks_newest_export_without_pruning(self) -> None:
+        service = "tools/vaultwarden"
+        service_dir = self.export_root / "tools-vaultwarden"
+        fresh = service_dir / "20260930T000000000000Z"
+        stale = service_dir / "20260928T000000000000Z"
+        stale.mkdir(parents=True)
+        sources = kopia.SnapshotSources()
+        since = datetime(2026, 9, 29, tzinfo=UTC)
+        with patch.object(kopia, "kopia_has_export", return_value=True) as coverage:
+            with self.assertRaisesRegex(BackupError, "older than 24 hours"):
+                kopia.check_latest_coverage(service, self.export_root, sources, since)
+            coverage.assert_not_called()
+            fresh.mkdir()
+            kopia.check_latest_coverage(service, self.export_root, sources, since)
+            coverage.assert_called_once_with(service, fresh, sources.exports, sources.applications, recent_since=since)
+        self.assertTrue(stale.is_dir())
+        self.assertTrue(fresh.is_dir())
+
     def test_kopia_wrong_source_or_old_snapshot_cannot_authorize_local_pruning(self) -> None:
         export = self.make_export({})
         snapshots = [

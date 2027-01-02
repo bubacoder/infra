@@ -186,6 +186,9 @@ services:
   - monitoring/prometheus:
       state: up
 
+  - monitoring/cadvisor:
+      state: down
+
   - monitoring/grafana:
       state: up
       secrets:
@@ -349,6 +352,9 @@ services:
 
   - tools/vaultwarden:
       state: up
+      environment:
+        VAULTWARDEN_SIGNUPS_ALLOWED: "false"
+        VAULTWARDEN_DOMAIN: https://vault.example.com
 
   - tools/openspeedtest:
       state: up

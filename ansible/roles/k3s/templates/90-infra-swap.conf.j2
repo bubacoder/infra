@@ -1,0 +1,11 @@
+---
+# Managed by the infra k3s role. Do not edit by hand.
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+failSwapOn: false
+memorySwap:
+  swapBehavior: LimitedSwap
+systemReserved:
+  memory: "{{ k3s_swap_system_reserved_memory }}"
+kubeReserved:
+  memory: "{{ k3s_swap_kube_reserved_memory }}"

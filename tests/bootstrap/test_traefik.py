@@ -38,6 +38,47 @@ def profile(target="proxmox"):
 
 
 class TraefikTests(unittest.TestCase):
+    def test_scoped_forward_auth(self):
+        value = profile()
+        settings = value["k3s"]["traefik"]
+        settings["middlewares"].append("localaccess-authentik")
+        slugs = ["adminer", "code-server", "kopia-b2", "metube", "obsidian", "qbittorrent", "scrutiny", "uptime-kuma"]
+        for selected in (slugs[:1], slugs):
+            settings["forward_auth_apps"] = selected
+            validate(value, "proxmox")
+            cm = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+            http = yaml.safe_load(cm["data"]["middlewares.yaml"])["http"]
+            upstream = "http://server.core-authentik.svc.cluster.local:9000"
+            self.assertEqual(http["services"]["authentik-outpost"]["loadBalancer"]["servers"], [{"url": upstream}])
+            self.assertEqual(http["middlewares"]["authentik"]["forwardAuth"]["address"], upstream + "/outpost.goauthentik.io/auth/traefik")
+            self.assertEqual(http["middlewares"]["localaccess-authentik"]["chain"]["middlewares"], ["local-ip-allowlist", "authentik"])
+            self.assertEqual(set(http["routers"]), {f"authentik-{slug}-outpost" for slug in selected})
+            for router in http["routers"].values():
+                self.assertEqual(router["middlewares"], ["localaccess@file"])
+                self.assertEqual(router["entryPoints"], ["websecure"])
+                self.assertEqual(router["tls"], {})
+                self.assertIn(" && PathPrefix(`/outpost.goauthentik.io/`)", router["rule"])
+
+    def test_forward_auth_refuses_unreviewed_routes(self):
+        value = profile()
+        settings = value["k3s"]["traefik"]
+        settings["forward_auth_apps"] = ["adminer"]
+        with self.assertRaises(ConfigError):
+            validate(value, "proxmox")
+        settings["middlewares"].append("localaccess-authentik")
+        for bad in (None, [], "adminer", ["adminer", "adminer"], ["grafana"], ["unknown"], ["*"]):
+            settings["forward_auth_apps"] = bad
+            with self.assertRaises(ConfigError):
+                validate(value, "proxmox")
+        settings["forward_auth_apps"] = ["adminer"]
+        original = Path.read_text
+        for old, new in (("localaccess@file", "publicaccess@file"), ("10.0.0.0/8", "0.0.0.0/0"), ("authentik-server:9000", "foreign:9000")):
+            with (
+                patch.object(Path, "read_text", lambda path, *a, old=old, new=new, **kw: original(path, *a, **kw).replace(old, new)),
+                self.assertRaises(ConfigError),
+            ):
+                validate(value, "proxmox")
+
     def setUp(self):
         reader = patch("scripts.bootstrap.config.load_secret_files", return_value={"cloudflare_token": "SYNTHETIC_TOKEN_NOT_REAL"})
         reader.start()
@@ -78,6 +119,7 @@ class TraefikTests(unittest.TestCase):
         values = yaml.safe_load(hcc["spec"]["valuesContent"])
         self.assertEqual(values["deployment"]["replicas"], 1)
         self.assertEqual(values["updateStrategy"], {"type": "Recreate", "rollingUpdate": None})
+        self.assertEqual(values["logs"], {"access": {"enabled": True, "format": "json"}})
         self.assertEqual(values["podSecurityContext"]["fsGroupChangePolicy"], "OnRootMismatch")
         self.assertTrue(values["persistence"]["enabled"])
         pvc = yaml.safe_load(rendered["k3s-traefik-pvc.yaml"])
@@ -88,6 +130,44 @@ class TraefikTests(unittest.TestCase):
         self.assertEqual(acme["storage"], "/data/acme-staging.json")
         self.assertIn("staging", acme["caServer"])
         self.assertFalse(values["providers"]["kubernetesCRD"]["allowCrossNamespace"])
+
+    def test_ports_share_managed_helm_config_with_acme_and_are_optional(self):
+        value = profile()
+        default = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertNotIn("ports", default)
+        value["k3s"]["traefik"].update(http_port=18080, https_port=18443)
+        validate(value, "proxmox")
+        rendered = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertEqual(rendered["ports"], {"web": {"exposedPort": 18080}, "websecure": {"exposedPort": 18443}})
+        self.assertEqual(rendered["certificatesResolvers"], default["certificatesResolvers"])
+        self.assertEqual(rendered["persistence"], default["persistence"])
+        self.assertEqual(rendered["volumes"], default["volumes"])
+        configmap = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+        redirects = yaml.safe_load(configmap["data"]["middlewares.yaml"])["http"]["middlewares"]["https-only"]
+        self.assertEqual(redirects["redirectScheme"], {"scheme": "https", "port": "18443"})
+        value["k3s"]["traefik"].update(http_port=80, https_port=443)
+        updated = yaml.safe_load(yaml.safe_load(outputs(value)["k3s-traefik-helmchartconfig.yaml"])["spec"]["valuesContent"])
+        self.assertEqual(updated["ports"]["web"]["exposedPort"], 80)
+        self.assertEqual(updated["ports"]["websecure"]["exposedPort"], 443)
+        self.assertEqual(updated["persistence"], default["persistence"])
+        configmap = yaml.safe_load(outputs(value)["k3s-traefik-configmap.yaml"])
+        redirects = yaml.safe_load(configmap["data"]["middlewares.yaml"])["http"]["middlewares"]["https-only"]
+        self.assertEqual(redirects["redirectScheme"], {"scheme": "https"})
+
+    def test_port_settings_must_be_valid_and_paired(self):
+        for ports in (
+            {"http_port": 18080},
+            {"https_port": 18443},
+            {"http_port": True, "https_port": 18443},
+            {"http_port": 0, "https_port": 18443},
+            {"http_port": 65536, "https_port": 18443},
+            {"http_port": 18080, "https_port": 18080},
+        ):
+            with self.subTest(ports=ports):
+                value = profile()
+                value["k3s"]["traefik"].update(ports)
+                with self.assertRaises(ConfigError):
+                    validate(value, "proxmox")
 
     def test_dns_challenge_uses_public_resolvers_like_compose_despite_split_dns(self):
         rendered = outputs(profile())

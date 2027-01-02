@@ -1,0 +1,20 @@
+name: transport-regression
+services:
+  gateway:
+    image: nginx:stable
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.web.loadbalancer.server.port: "8443"
+      traefik.http.services.web.loadbalancer.server.scheme: https
+      traefik.http.services.web.loadbalancer.serversTransport: synthetic-file@file
+      traefik.http.services.admin.loadbalancer.server.port: "9443"
+      traefik.http.services.admin.loadbalancer.server.scheme: https
+      traefik.http.services.admin.loadbalancer.serversTransport: synthetic-crd
+      traefik.http.services.plain.loadbalancer.server.port: "10443"
+      traefik.http.services.plain.loadbalancer.server.scheme: https
+      traefik.http.routers.web.service: web
+      traefik.http.routers.web.rule: Host(`web.example.invalid`)
+      traefik.http.routers.admin.service: admin
+      traefik.http.routers.admin.rule: Host(`admin.example.invalid`)
+      traefik.http.routers.plain.service: plain
+      traefik.http.routers.plain.rule: Host(`plain.example.invalid`)

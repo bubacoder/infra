@@ -66,7 +66,6 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
                 "converterConfig",
                 "clusterEnvPath",
                 "envOverlayPath",
-                "embeddedApplicationLogging",
                 "loggingPolicy",
                 "dependencyPolicy",
                 "helperSecrets",
@@ -75,10 +74,6 @@ def example_services(content: str) -> str:  # noqa: PLR0915 -- Explicit allowlis
         if not isinstance(value, dict) or not set(value) <= allowed:
             raise ValueError("Unsupported services settings")
         result: dict = {}
-        if "embeddedApplicationLogging" in value:
-            if not isinstance(value["embeddedApplicationLogging"], bool):
-                raise ValueError("Invalid embedded application logging selection")
-            result["embeddedApplicationLogging"] = value["embeddedApplicationLogging"]
         if stack and "state" in value:
             state = value["state"]
             if not isinstance(state, str) or state not in {"up", "down", "pull", "restart", "recreate", "config", "logs"}:

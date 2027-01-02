@@ -15,20 +15,6 @@ SCRIPT = ROOT / "scripts/update-example-profile.py"
 
 
 class UpdateExampleEnvironmentTests(unittest.TestCase):
-    def test_embedded_logging_selection_is_preserved(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            source = Path(temporary) / "services.yaml"
-            output = Path(temporary) / "example.yaml"
-            source.write_text(
-                "version: 1\nbackend: kubernetes\ndefaults:\n"
-                "  embeddedApplicationLogging: true\nservices:\n"
-                "  - core/example:\n      embeddedApplicationLogging: false\n"
-            )
-            subprocess.run([sys.executable, str(SCRIPT), str(source), str(output)], check=True)
-            document = yaml.safe_load(output.read_text())
-            self.assertIs(document["defaults"]["embeddedApplicationLogging"], True)
-            self.assertIs(document["services"][0]["core/example"]["embeddedApplicationLogging"], False)
-
     def test_preserves_comments_and_formatting(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "services.yaml"

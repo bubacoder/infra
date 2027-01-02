@@ -32,6 +32,9 @@ services:
       # 8080 not exposed on host - Traefik reaches it via proxy network
       - 6881:6881/tcp # Bittorrent incoming connections
       - 6881:6881/udp # Bittorrent incoming connections
+    x-kubernetes:
+      workload:
+        omitPublishedPorts: true
     labels:
       traefik.enable: true
       traefik.http.routers.qbittorrent.middlewares: localaccess-authentik@file

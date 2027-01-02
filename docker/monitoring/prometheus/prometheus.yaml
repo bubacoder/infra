@@ -22,7 +22,7 @@ services:
       homepage.icon: prometheus.png
       homepage.href: https://prometheus.${MYDOMAIN}/
       homepage.description: "Exporters: node-exporter, cadvisor"
-    x-konverter:
+    x-kubernetes:
       connections:
         endlessh:
           service: "endlessh/endlessh"

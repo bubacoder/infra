@@ -23,6 +23,7 @@ BACKUP_SERVICES = (
     "media/photo/immich",
     "security/wg-easy",
     "ai/qdrant",
+    "core/crowdsec",
 )
 
 # Export IDs are persistent storage identities, not Compose directory paths.
@@ -40,10 +41,12 @@ def load_definition(path: Path) -> dict:
         not isinstance(target, dict)
         or type(target.get("version")) is not int
         or target["version"] != 1
-        or set(target) - {"version", "databases", "files"}
+        or set(target) - {"version", "databases", "files", "runtime"}
         or not ({"databases", "files"} & set(target))
     ):
         raise BackupError(f"Invalid backup definition: {path}")
+    if "runtime" in target:
+        validate_runtime(target["runtime"], path)
     if "databases" in target:
         databases = target["databases"]
         allowed = {
@@ -67,6 +70,27 @@ def load_definition(path: Path) -> dict:
         if "databases" not in target and set(target["files"]) != {"ignore"}:
             raise BackupError(f"Files-only manifests support only files.ignore: {path}")
     return target
+
+
+def validate_runtime(runtime: object, path: Path) -> None:
+    """Optional Kubernetes destination identity; credentials stay in the cluster."""
+
+    def workload(value: object) -> bool:
+        return (
+            isinstance(value, dict)
+            and set(value) == {"namespace", "workload", "container"}
+            and all(isinstance(value[field], str) and SERVICE_PART.fullmatch(value[field]) for field in ("namespace", "workload", "container"))
+        )
+
+    if not isinstance(runtime, dict) or set(runtime) != {"kubernetes"}:
+        raise BackupError(f"Invalid runtime section in {path}")
+    kubernetes = runtime["kubernetes"]
+    if not isinstance(kubernetes, dict) or set(kubernetes) - {"namespace", "workload", "container", "writer"}:
+        raise BackupError(f"Invalid Kubernetes runtime settings in {path}")
+    if not workload({key: kubernetes.get(key) for key in ("namespace", "workload", "container")}):
+        raise BackupError(f"Invalid Kubernetes runtime workload in {path}")
+    if "writer" in kubernetes and not workload(kubernetes["writer"]):
+        raise BackupError(f"Invalid Kubernetes runtime writer in {path}")
 
 
 def validate_files(files: object, path: Path) -> None:
@@ -123,6 +147,8 @@ def load_target(service: str, docker_dir: Path = ROOT / "docker") -> dict:
         postgresql.validate_target(target, path)
     else:
         raise BackupError(f"Unsupported backup definition: {path}")
+    if "runtime" in definition:
+        target["kubernetes"] = definition["runtime"]["kubernetes"]
     return target
 
 
@@ -169,6 +195,18 @@ def backup_root(host: str, volumes: Path, config_dir: Path = ROOT / "config/prof
     if result.is_symlink() or result.resolve().is_relative_to(volumes.resolve()):
         raise BackupError("DB_BACKUP_ROOT must be a real directory outside DOCKER_VOLUMES")
     return result
+
+
+def explicit_volume_root(value: str | None) -> Path | None:
+    """Validate a K3s volume view without resolving it through a Compose profile."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise BackupError("Invalid backup volume root")
+    path = Path(value)
+    if not path.is_absolute() or not path.is_dir():
+        raise BackupError(f"Backup volume root must be an existing absolute directory: {path}")
+    return path
 
 
 def configured_services(host: str, export_root: Path) -> tuple[str, ...]:

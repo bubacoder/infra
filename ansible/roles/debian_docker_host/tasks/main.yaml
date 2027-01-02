@@ -10,3 +10,7 @@
 
     - name: Configure Docker
       ansible.builtin.import_tasks: 20-docker-config.yaml
+
+    - name: Configure Docker logging defaults
+      ansible.builtin.import_tasks: 30-docker-logging.yaml
+      when: debian_docker_host_manage_log_rotation | bool

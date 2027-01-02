@@ -1,0 +1,9 @@
+name: synthetic-models
+services:
+  worker:
+    image: example.invalid/synthetic-models:1
+    cpu_shares: 512
+    expose: ["11434"]
+    networks: [proxy]
+networks:
+  proxy: {}

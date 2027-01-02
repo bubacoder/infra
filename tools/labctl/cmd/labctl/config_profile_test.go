@@ -28,7 +28,6 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"config", "validate", "--profile", "sample"},
-		{"config", "migrate", "--profile", "sample"},
 		{"config", "env", "--profile", "localhost", "--defaults", "--name", "VALUE"},
 		{"config", "exec", "--profile", "sample", "--defaults", "--name", "VALUE", "--", "true"},
 		{"config", "compare-secret", "--profile", "sample", "--stack", "dev/demo", "--name", "TOKEN", "--file", filepath.Join(dir, "token")},
@@ -37,17 +36,6 @@ func TestProfileSelectionAcrossConfigCommands(t *testing.T) {
 		if code := run(context.Background(), args, &out, &stderr); code != 0 {
 			t.Fatalf("%v: code %d, stderr %s", args, code, stderr.String())
 		}
-	}
-	kubeDir := filepath.Join(root, "config", "profiles", "kube")
-	if err := os.MkdirAll(kubeDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(kubeDir, "services.yaml"), []byte("services: []\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var migrated, migrateErr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "migrate", "--backend", "kubernetes", "--profile", "kube"}, &migrated, &migrateErr); code != 0 {
-		t.Fatalf("Kubernetes migrate: %d %s", code, migrateErr.String())
 	}
 	var missing, missingErr bytes.Buffer
 	if code := run(context.Background(), []string{"config", "validate", "--profile", "missing"}, &missing, &missingErr); code != 1 {
@@ -74,32 +62,6 @@ func TestExternalLoggingFlagRejected(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if code := run(context.Background(), []string{"service", "up", "tools/example", "--application-logging", "obsolete.yaml"}, &out, &stderr); code == 0 {
 		t.Fatal("obsolete external logging flag accepted")
-	}
-}
-
-func TestLegacyNestedLoggingMigrationCLI(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("LABCTL_ROOT", root)
-	stack := filepath.Join(root, "docker", "storage", "webdav")
-	if err := os.MkdirAll(stack, 0700); err != nil {
-		t.Fatal(err)
-	}
-	profile := filepath.Join(root, "services.yaml")
-	for path, content := range map[string]string{
-		profile:                             "version: 1\nbackend: kubernetes\nservices:\n  - storage:\n      - name: webdav\n        applicationLogging: logging.yaml\n",
-		filepath.Join(root, "logging.yaml"): "version: 1\nservices:\n  webdav: {relayDisabled: true}\n",
-		filepath.Join(stack, "webdav.yaml"): "services:\n  webdav:\n    x-konverter:\n      applicationLogging: {relayDisabled: true}\n",
-	} {
-		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var out, stderr bytes.Buffer
-	if code := run(context.Background(), []string{"config", "migrate", "--config", profile, "--embedded-logging-stack", "storage/webdav"}, &out, &stderr); code != 0 {
-		t.Fatalf("migration failed: %d %s", code, stderr.String())
-	}
-	if code := run(context.Background(), []string{"config", "validate", "--config", profile}, &out, &stderr); code != 0 {
-		t.Fatalf("migrated profile invalid: %d %s", code, stderr.String())
 	}
 }
 

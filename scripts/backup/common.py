@@ -21,6 +21,8 @@ DB_IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z0-9_-]*\Z")
 DEFAULT_KOPIA_CONTAINER = "kopia"
 DEFAULT_KOPIA_SOURCE = "/sources/local/db-backups"
 DEFAULT_KOPIA_VOLUMES_SOURCE = "/sources/local/docker-volumes"
+# The historical source name is retained for snapshot identity. Kopia now
+# mounts the current K3s volume view at this path.
 
 
 class BackupError(RuntimeError):
@@ -101,14 +103,14 @@ def staged_export(service: str, export_root: Path) -> Iterator[ExportRun]:
 
 
 def docker_dump(command: list[str], destination: Path) -> dict:
-    """Stream a dump into a private host file, checking completion and signature."""
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
+    """Stream a native export into a private host file, checking completion and signature."""
+    executable = shutil.which(command[0])
+    if executable is None:
+        raise BackupError(f"Backup runtime executable not found: {command[0]}")
     with destination.open("xb") as stream:
         destination.chmod(0o600)
         try:
-            subprocess.run([docker, *command[1:]], stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.PIPE, text=True, check=True)  # noqa: S603
+            subprocess.run([executable, *command[1:]], stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.PIPE, text=True, check=True)  # noqa: S603
         except subprocess.CalledProcessError as error:
             raise BackupError(f"Export command failed ({error.returncode}): {error.stderr.strip()}") from error
         stream.flush()
@@ -123,27 +125,18 @@ def docker_dump(command: list[str], destination: Path) -> dict:
 
 def container_environment(container: str, name: str) -> str:
     """Read container-held credentials without putting values in args or logs."""
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
+    from .runtime import current_runtime  # noqa: PLC0415 -- avoids a module cycle
+
     try:
-        result = subprocess.run([docker, "exec", container, "printenv", name], capture_output=True, text=True, check=True, timeout=30)  # noqa: S603
+        value = current_runtime().capture(container, ["printenv", name], timeout=30).rstrip("\n")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise BackupError(f"Container {container} is missing {name}") from error
-    value = result.stdout.rstrip("\n")
     if not value:
         raise BackupError(f"Container {container} is missing {name}")
     return value
 
 
 def docker_is_running(container: str) -> bool:
-    docker = shutil.which("docker")
-    if docker is None:
-        raise BackupError("Docker executable not found")
-    try:
-        result = subprocess.run(  # noqa: S603
-            [docker, "inspect", "--format", "{{.State.Running}}", container], capture_output=True, text=True, check=True, timeout=30
-        )
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise BackupError(f"Cannot inspect MongoDB writer {container}") from error
-    return result.stdout.strip() == "true"
+    from .runtime import current_runtime  # noqa: PLC0415 -- avoids a module cycle
+
+    return current_runtime().is_running(container, writer=True)

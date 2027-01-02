@@ -1,0 +1,161 @@
+---
+# Existing-host production CrowdSec. The first run stages storage only;
+# activation requires the separately fenced cutover.
+- name: Stage or activate the production CrowdSec LAPI and agent
+  hosts: k3s_existing_hosts
+  gather_facts: false
+  become: true
+  vars:
+    k3s_crowdsec_repo_root: /home/buba/repos/infra
+    k3s_crowdsec_profile_defaults:
+      namespace: security-crowdsec
+      storage_class: local-path
+      lapi_storage_size: 2Gi
+      agent_storage_size: 1Gi
+      lapi_cluster_ip: ""
+      online_api: true
+      console: true
+      sharing: true
+      lapi_resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      agent_resources:
+        requests: {cpu: 100m, memory: 128Mi}
+        limits: {cpu: "1", memory: 512Mi}
+      acquisition: [auth, traefik]
+  tasks:
+    - name: Merge the private profile over the reviewed defaults
+      ansible.builtin.set_fact:
+        k3s_crowdsec_profile: "{{ k3s_crowdsec_profile_defaults | combine(k3s_crowdsec_profile | default({}), recursive=True) }}"
+        k3s_crowdsec_role_start_enabled: "{{ k3s_crowdsec_start_enabled | default(false) | bool }}"
+        k3s_crowdsec_role_forward_enabled: "{{ k3s_crowdsec_forward_enabled | default(false) | bool }}"
+        k3s_crowdsec_role_agent_credentials_file: "{{ k3s_crowdsec_agent_credentials_file | default('') }}"
+
+    - name: Require one explicitly acknowledged existing host
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_existing_hosts'] | length == 1
+          - k3s_crowdsec_profile.namespace is match('^[a-z0-9-]+$')
+          - k3s_crowdsec_profile.lapi_cluster_ip is match('^[0-9.]+$')
+          - k3s_crowdsec_repo_root is match('^/[a-zA-Z0-9_./-]+$')
+          - k3s_crowdsec_agent_credentials_file is match('^/[a-zA-Z0-9_./-]+$')
+        fail_msg: Select exactly one host and supply the complete private CrowdSec profile and agent credential file.
+
+    - name: Require an approved cutover before starting either writer
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_cutover_acknowledged | default(false) | bool
+          - k3s_crowdsec_forward_enabled | bool
+          - k3s_crowdsec_profile.online_api | bool
+          - k3s_crowdsec_profile.console | bool
+          - k3s_crowdsec_profile.sharing | bool
+        fail_msg: Activation requires the cutover acknowledgement, loopback LAPI forward, and preserved CAPI/console/sharing settings.
+      when: k3s_crowdsec_role_start_enabled | bool
+
+    - name: Compile the public manifests on the controller
+      ansible.builtin.command:
+        argv: [python3, -m, scripts.bootstrap.existing_host_crowdsec]
+        chdir: "{{ k3s_crowdsec_repo_root }}"
+        stdin: "{{ k3s_crowdsec_profile | combine({'name': inventory_hostname}) | to_json }}"
+        stdin_add_newline: false
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: k3s_crowdsec_compiled
+      no_log: true
+
+    - name: Create a private controller staging directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp/opencode
+        prefix: crowdsec-manifests-
+      delegate_to: localhost
+      become: false
+      register: k3s_crowdsec_compile_dir
+      changed_when: false
+
+    - name: Write the public manifests without credentials
+      ansible.builtin.copy:
+        content: "{{ item.value }}"
+        dest: "{{ k3s_crowdsec_compile_dir.path }}/{{ item.key }}"
+        mode: "0600"
+      loop: "{{ ((k3s_crowdsec_compiled.stdout | from_json).manifests | dict2items) }}"
+      loop_control:
+        label: "{{ item.key }}"
+      delegate_to: localhost
+      become: false
+      no_log: true
+      changed_when: false
+
+    - name: Read existing Service addresses before reserving the stable LAPI ClusterIP
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, get, svc, -A, -o, json]
+      register: k3s_crowdsec_services
+      changed_when: false
+      check_mode: false
+
+    - name: Require the configured ClusterIP to be free or owned by this LAPI
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_ip_owners | length == 0 or
+            (k3s_crowdsec_ip_owners | length == 1 and
+             k3s_crowdsec_ip_owners[0].metadata.namespace == k3s_crowdsec_profile.namespace and
+             k3s_crowdsec_ip_owners[0].metadata.name == 'bootstrap-crowdsec')
+        fail_msg: The configured LAPI ClusterIP is already used by another Service.
+      vars:
+        k3s_crowdsec_ip_owners: >-
+          {{ (k3s_crowdsec_services.stdout | from_json)['items']
+             | selectattr('spec.clusterIP', 'defined')
+             | selectattr('spec.clusterIP', 'equalto', k3s_crowdsec_profile.lapi_cluster_ip) | list }}
+
+    - name: Check the legacy Docker writer
+      ansible.builtin.command:
+        argv: [docker, inspect, --format, "{{ '{{' }}.State.Running{{ '}}' }}", crowdsec]
+      register: k3s_crowdsec_docker_state
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      when: k3s_crowdsec_role_start_enabled | bool
+
+    - name: Refuse to start a second LAPI/CAPI writer
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_docker_state.rc != 0 or k3s_crowdsec_docker_state.stdout | trim != 'true'
+        fail_msg: Stop the Docker CrowdSec writer through the approved cutover before activating K3s.
+      when: k3s_crowdsec_role_start_enabled | bool
+
+    - name: Stage or activate the LAPI  # noqa: var-naming[no-role-prefix] -- compiler profile interface
+      ansible.builtin.include_role:
+        name: k3s_crowdsec
+      vars:
+        bootstrap:
+          name: "{{ inventory_hostname }}"
+          target: existing-host
+          k3s:
+            crowdsec: "{{ k3s_crowdsec_profile | combine({'enabled': true}) }}"
+        k3s_crowdsec_existing_host: true
+        k3s_crowdsec_start_enabled: "{{ k3s_crowdsec_role_start_enabled }}"
+        k3s_crowdsec_forward_enabled: "{{ k3s_crowdsec_role_forward_enabled }}"
+        k3s_crowdsec_input_dir: "{{ k3s_crowdsec_compile_dir.path }}"
+
+    - name: Stage or activate the acquisition agent  # noqa: var-naming[no-role-prefix] -- compiler profile interface
+      ansible.builtin.include_role:
+        name: k3s_crowdsec_agent
+      vars:
+        bootstrap:
+          name: "{{ inventory_hostname }}"
+          k3s:
+            crowdsec_agent:
+              enabled: true
+              namespace: "{{ k3s_crowdsec_profile.namespace }}"
+        k3s_crowdsec_agent_input_dir: "{{ k3s_crowdsec_compile_dir.path }}"
+        k3s_crowdsec_agent_credentials_file: "{{ k3s_crowdsec_role_agent_credentials_file }}"
+        k3s_crowdsec_agent_start_enabled: "{{ k3s_crowdsec_role_start_enabled }}"
+
+    - name: Remove the temporary controller manifests
+      ansible.builtin.file:
+        path: "{{ k3s_crowdsec_compile_dir.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      changed_when: false

@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // KubernetesUninstall previews or removes receipt-owned resources. The receipt
@@ -52,6 +51,12 @@ func (c *Controller) KubernetesUninstall(ctx context.Context, commands Commands,
 }
 
 func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData bool) error {
+	return b.uninstallSelection(ctx, confirm, deleteData, nil, "")
+}
+
+// A non-nil selection is a redeploy plan. Its keys, not their values, select
+// resources; intent values are recorded durably immediately before deletion.
+func (b *kubernetesBackend) uninstallSelection(ctx context.Context, confirm, deleteData bool, selection map[string]bool, digest string) error {
 	if len([]byte(b.receipt.Stack)) > 108 {
 		return errors.New("stack name is too long for a safe uninstall archive")
 	}
@@ -61,14 +66,30 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 	if b.receipt.Uninstall != nil && b.receipt.Uninstall.DeleteData != deleteData {
 		return errors.New("uninstall data selection is immutable; retry with original selection")
 	}
-	// Refuse unsafe catalog state before any cluster mutation.
-	catalog, err := b.emptyCatalog()
-	if err != nil {
-		return err
+	if selection != nil {
+		proposed := b.receipt
+		proposed.Uninstalling = true
+		proposed.Uninstall = &uninstallJournal{DeleteData: deleteData, Redeploy: true, Selected: selection, DesiredDigest: digest}
+		if !validUninstallJournal(proposed) {
+			return errors.New("invalid redeploy resource selection; preserve receipt")
+		}
+	}
+	if b.receipt.Uninstall != nil {
+		journal := b.receipt.Uninstall
+		if journal.Redeploy != (selection != nil) || (selection != nil && (!sameSelection(journal.Selected, selection) || journal.DesiredDigest != digest)) {
+			return errors.New("uninstall resource selection is immutable; preserve receipt and retry original operation")
+		}
+	}
+	selected := func(r resourceRecord) bool {
+		if selection == nil {
+			return uninstallSelected(r, deleteData)
+		}
+		_, ok := selection[r.key()]
+		return ok
 	}
 	live := make(map[string]kubeObject)
 	for _, r := range b.receipt.Resources {
-		if !uninstallSelected(r, deleteData) {
+		if !selected(r) {
 			object, err := b.get(ctx, r)
 			if err != nil {
 				return err
@@ -121,25 +142,20 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 		}
 	}
 	if b.receipt.Uninstall == nil {
-		selected := map[string]bool{}
+		selectedResources := map[string]bool{}
 		for _, r := range b.receipt.Resources {
-			if uninstallSelected(r, deleteData) {
-				selected[r.key()] = false
+			if selected(r) {
+				selectedResources[r.key()] = false
 			}
 		}
 		b.receipt.Uninstalling = true
-		b.receipt.Uninstall = &uninstallJournal{DeleteData: deleteData, Selected: selected}
+		b.receipt.Uninstall = &uninstallJournal{DeleteData: deleteData, Selected: selectedResources, Redeploy: selection != nil, DesiredDigest: digest}
+		if !validUninstallJournal(b.receipt) {
+			return errors.New("invalid uninstall selection; preserve receipt")
+		}
 		if err := b.save(); err != nil {
 			return err
 		}
-	}
-	if err := b.withdrawEmptyCatalog(catalog); err != nil {
-		return err
-	}
-	if current, err := b.emptyCatalog(); err != nil {
-		return err
-	} else if current != nil {
-		return errors.New("catalog appeared during withdrawal; preserve receipt")
 	}
 	// Delete workloads before services and storage, regardless of receipt order.
 	for _, workloads := range []bool{true, false} {
@@ -151,6 +167,15 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 			if r.Kind == "PersistentVolumeClaim" {
 				if err := b.checkPVCConsumers(ctx, true, live); err != nil {
 					return err
+				}
+				if selection != nil {
+					current, err := b.get(ctx, r)
+					if err != nil || current == nil || text(current.metadata(), "resourceVersion") != text(object.metadata(), "resourceVersion") {
+						return errors.New("claim changed before deletion; preserve receipt")
+					}
+					if err := b.validateRedeployClaim(ctx, r, current); err != nil {
+						return err
+					}
 				}
 			}
 			if !b.receipt.Uninstall.Selected[r.key()] {
@@ -190,7 +215,7 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 		}
 	}
 	for _, r := range b.receipt.Resources {
-		if !uninstallSelected(r, deleteData) {
+		if !selected(r) {
 			continue
 		}
 		current, err := b.get(ctx, r)
@@ -203,11 +228,6 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 			}
 			return fmt.Errorf("%s deletion pending; preserve receipt and retry", r.key())
 		}
-	}
-	if current, err := b.emptyCatalog(); err != nil {
-		return err
-	} else if current != nil {
-		return errors.New("catalog appeared before completion; preserve receipt")
 	}
 	if !b.receipt.Uninstall.Completed {
 		id := make([]byte, 16)
@@ -225,6 +245,18 @@ func (b *kubernetesBackend) uninstall(ctx context.Context, confirm, deleteData b
 	}
 	fmt.Fprintf(b.controller.Out, "Uninstalled %s; receipt and retained resources preserved\n", b.receipt.Stack)
 	return nil
+}
+
+func sameSelection(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key := range a {
+		if _, ok := b[key]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func uninstallSelected(r resourceRecord, deleteData bool) bool {
@@ -254,7 +286,28 @@ func validUninstallJournal(receipt stackReceipt) bool {
 			expected[r.key()] = true
 		}
 	}
-	if len(expected) != len(j.Selected) {
+	if !j.Redeploy && len(expected) != len(j.Selected) {
+		return false
+	}
+	if j.Redeploy {
+		hash, err := hex.DecodeString(j.DesiredDigest)
+		if !j.DeleteData || err != nil || len(hash) != 32 || hex.EncodeToString(hash) != j.DesiredDigest {
+			return false
+		}
+		for _, r := range receipt.Resources {
+			if r.Kind != "PersistentVolumeClaim" && r.Kind != "Secret" && uninstallSelected(r, true) {
+				if _, exists := j.Selected[r.key()]; !exists {
+					return false
+				}
+			}
+			if r.Kind == "Secret" {
+				if _, exists := j.Selected[r.key()]; exists {
+					return false
+				}
+			}
+		}
+	}
+	if !j.Redeploy && j.DesiredDigest != "" {
 		return false
 	}
 	for key := range j.Selected {
@@ -266,106 +319,6 @@ func validUninstallJournal(receipt stackReceipt) bool {
 		}
 	}
 	return true
-}
-
-// Only an empty publication can be withdrawn without validating and updating
-// consumer state. checkCatalogDestination validates ownership and file safety.
-func (b *kubernetesBackend) emptyCatalog() (os.FileInfo, error) {
-	info, err := b.checkCatalogDestination()
-	if err != nil || info == nil {
-		return info, err
-	}
-	if err := b.validateEmptyCatalogFile(b.catalogPath(), info); err != nil {
-		return nil, err
-	}
-	return info, nil
-}
-
-func (b *kubernetesBackend) validateEmptyCatalogFile(path string, expected os.FileInfo) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !os.SameFile(info, expected) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("catalog identity changed; preserve receipt")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, catalogRecordLimit+1))
-	if err != nil {
-		return err
-	}
-	var record catalogRecord
-	if len(data) > catalogRecordLimit || strictCatalogJSON(data, &record) != nil ||
-		record.Version != 1 || record.Stack != b.receipt.Stack || record.Cluster != b.receipt.Cluster ||
-		record.Owner != b.receipt.Owner || record.Entries == nil || len(record.Entries) != 0 {
-		return errors.New("catalog is not a verified empty owned record; preserve receipt")
-	}
-	current, err := os.Lstat(path)
-	if err != nil || !os.SameFile(info, current) {
-		return errors.New("catalog changed during validation; preserve receipt")
-	}
-	return nil
-}
-
-func (b *kubernetesBackend) withdrawEmptyCatalog(expected os.FileInfo) error {
-	current, err := b.emptyCatalog()
-	if err != nil {
-		return err
-	}
-	if expected == nil {
-		if current != nil {
-			return errors.New("catalog appeared during uninstall; preserve receipt")
-		}
-		if err := syncDirectory(filepath.Dir(b.catalogPath())); err != nil {
-			return err
-		}
-		history := filepath.Join(b.options.StateDir, "catalog-history")
-		if _, err := os.Lstat(history); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		if _, err := privateStatePath(b.options.StateDir, filepath.Join(history, "record"), false); err != nil {
-			return err
-		}
-		return syncDirectory(history)
-	}
-	if current == nil || !os.SameFile(expected, current) {
-		return errors.New("catalog changed during uninstall; preserve receipt")
-	}
-	// Rename atomically into a unique private recovery file, then verify the
-	// moved inode. Never unlink it: even a raced replacement remains evidence.
-	history := filepath.Join(b.options.StateDir, "catalog-history")
-	if _, err := privateStatePath(b.options.StateDir, filepath.Join(history, "record"), true); err != nil {
-		return err
-	}
-	if err := syncDirectory(b.options.StateDir); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(history, "withdrawn-*")
-	if err != nil {
-		return err
-	}
-	dest := f.Name()
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(b.catalogPath(), dest); err != nil {
-		return err
-	}
-	moved, err := os.Lstat(dest)
-	if err != nil || !os.SameFile(expected, moved) || b.validateEmptyCatalogFile(dest, expected) != nil {
-		// Restore without overwriting a concurrently created publication.
-		_ = os.Link(dest, b.catalogPath())
-		_ = syncDirectory(filepath.Dir(dest))
-		_ = syncDirectory(filepath.Dir(b.catalogPath()))
-		return errors.New("catalog changed during withdrawal; preserve recovery files")
-	}
-	if err := syncDirectory(filepath.Dir(dest)); err != nil {
-		return err
-	}
-	return syncDirectory(filepath.Dir(b.catalogPath()))
 }
 
 func (b *kubernetesBackend) deleteOwned(ctx context.Context, r resourceRecord, object kubeObject) error {

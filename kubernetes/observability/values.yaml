@@ -8,6 +8,8 @@ images:
   nodeExporter: quay.io/prometheus/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
   query: nginxinc/nginx-unprivileged:1.28.2-alpine@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8
   kubeStateMetrics: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.18.0@sha256:1545919b72e3ae035454fc054131e8d0f14b42ef6fc5b2ad5c751cafa6b2130e
+  alertmanager: quay.io/prometheus/alertmanager:v0.33.1@sha256:9e082985f56f4c8c9f724e18f2288c6708f472e56a5286b8863d080434ea065d
+  ntfy: python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d
 loki:
   retention: 720h
   storage: {class: local-path, size: 20Gi}
@@ -35,8 +37,10 @@ grafana:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 500m, memory: 512Mi}
 collector:
-  # Deliberately collect only disposable synthetic sources until opted in.
-  mode: allowlist
+  # Collect application namespaces automatically while excluding Kubernetes,
+  # Cilium, default, CrowdSec and this observability namespace. `allowlist`
+  # remains available for explicit narrow collection.
+  mode: applications
   namespaces: [observability-smoke]
   excludeNamespaces: []
   statePath: /var/lib/infra-observability/fluent-bit
@@ -52,6 +56,16 @@ kubeStateMetrics:
     requests: {cpu: 20m, memory: 64Mi}
     limits: {cpu: 300m, memory: 256Mi}
 query:
+  # Grant only the separately deployed CrowdSec agent access when explicitly enabled.
+  crowdsec: {enabled: false, namespace: security-crowdsec}
   resources:
     requests: {cpu: 10m, memory: 16Mi}
     limits: {cpu: 200m, memory: 64Mi}
+alertmanager:
+  # Requires a pre-created Secret with the ntfy webhook URL key.
+  enabled: false
+  ntfySecret: ""
+  ntfyHost: ntfy.sh
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 200m, memory: 128Mi}

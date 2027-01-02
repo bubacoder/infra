@@ -1,0 +1,9 @@
+name: synthetic-runtime-limits
+services:
+  worker:
+    image: example.invalid/synthetic:1
+    pids_limit: 200
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536

@@ -269,7 +269,9 @@ bundled controller with shared dynamic file-provider policies, a Secret-backed
 Cloudflare resolver and explicitly selected persistent ACME storage. It needs
 `host.acme_email` and a `dns.cloudflare_token` file reference, even with `services: []` and DNS
 management disabled. Its application domain is independent of the API hostname.
-Only explicitly selected supported middleware chains are loaded; auth/plugin
+Only explicitly selected supported middleware chains are loaded. The optional
+[`forward_auth_apps` list](authentik-kubernetes.md#protected-route-rehearsal)
+selects reviewed Authentik callback routes. Unsupported auth/plugin
 dependencies fail closed. Existing manually managed Traefik objects are never
 automatically adopted. Omitting this role/feature preserves the default K3s
 profile and does not require TLS credentials.

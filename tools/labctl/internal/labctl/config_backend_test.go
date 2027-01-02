@@ -1,11 +1,36 @@
 package labctl
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestDockerFlatConfigRejectsMalformedBatchBeforeOperations(t *testing.T) {
+	for _, content := range []string{
+		"services:\n - core:\n   - name: demo\n",
+		"services:\n - core/demo: {}\n - core/demo: {}\n",
+		"services:\n - core/demo: {}\n   core/other: {}\n",
+		"services:\n - core/demo:\n     name: obsolete\n",
+		"services:\n - core/demo:\n     state: up\n     state: down\n",
+		"services:\n - core/demo: {}\n - core/other:\n     state: unsupported\n",
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "services.yaml")
+		writeFile(t, path, content)
+		docker := &recordedDocker{}
+		c := New(dir, "host", docker, io.Discard, io.Discard)
+		if err := c.ApplyConfig(context.Background(), path, "", DockerOptions{}); err == nil {
+			t.Fatal("invalid file accepted")
+		}
+		if len(docker.invocations) != 0 {
+			t.Fatal("invalid file invoked Docker")
+		}
+	}
+}
 
 func TestConfigBackend(t *testing.T) {
 	for _, test := range []struct {
@@ -56,7 +81,7 @@ func TestConfigBackendRejectsRootMergeForExplicitBackend(t *testing.T) {
 	}
 }
 
-func TestBackendValidationAndMigration(t *testing.T) {
+func TestBackendValidation(t *testing.T) {
 	for _, backend := range []string{"compose", "kubernetes"} {
 		t.Run(backend, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "services.yaml")
@@ -73,14 +98,6 @@ func TestBackendValidationAndMigration(t *testing.T) {
 			}
 			if err := other(path); err == nil {
 				t.Fatal("wrong backend accepted")
-			}
-			if backup, err := MigrateServicesConfig(path); err != nil || backup != "" {
-				t.Fatalf("flat migration: %q, %v", backup, err)
-			}
-			legacy := strings.Replace(manifest, "  - tools/demo: {}", "  - tools:\n      - name: demo", 1)
-			converted, changed, err := flattenServicesYAML([]byte(legacy))
-			if err != nil || !changed || !strings.Contains(string(converted), "backend: "+backend) {
-				t.Fatalf("migration lost backend: %v", err)
 			}
 		})
 	}

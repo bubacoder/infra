@@ -91,7 +91,7 @@ func TestKubernetesProfileServiceSafetyCLI(t *testing.T) {
 		{[]string{"service", "status", "tools/demo", "--profile", "k3s"}, 1, "requires explicit --context"},
 		{[]string{"service", "down", "tools/demo", "--profile", "k3s", "--converter-config", "extra.yaml"}, 2, "settings belong in the services file"},
 		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--env", "TOKEN=synthetic"}, 2, "settings belong in the services file"},
-		{[]string{"service", "status", "tools/demo", "--profile", "k3s", "--konverter", "ignored"}, 2, "not supported"},
+		{[]string{"service", "status", "tools/demo", "--profile", "k3s", "--konverter", "ignored"}, 2, "flag provided but not defined"},
 		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--backend", "compose"}, 2, "conflicts"},
 		{[]string{"service", "up", "tools/demo", "--config", filepath.Join(root, "config/profiles/k3s/services.yaml"), "--backend", "compose"}, 2, "conflicts"},
 		{[]string{"service", "up", "tools/demo", "--profile", "k3s", "--config", "other.yaml"}, 2, "mutually exclusive"},

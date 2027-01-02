@@ -1,0 +1,9 @@
+name: connect-database
+services:
+  postgresql:
+    image: busybox:1.37.0
+    command: [sleep, "3600"]
+    expose: ["5432/tcp", "5353/udp"]
+    networks: [backend]
+networks:
+  backend: {}

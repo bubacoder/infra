@@ -12,6 +12,9 @@ kubernetes/
 │   ├── cilium-chart.yaml
 │   └── cilium-network.yaml
 ├── crowdsec/
+│   ├── acquis.yaml
+│   ├── agent-start.sh
+│   ├── production-start.sh
 │   ├── profiles.yaml
 │   └── start.sh
 ├── observability/
@@ -30,8 +33,11 @@ kubernetes/
   [Cilium role](../ansible/roles/k3s_cilium/README.md).
 - **`crowdsec/`**: LAPI startup and remediation configuration used by the
   bootstrap compiler and
-  [CrowdSec role](../ansible/roles/k3s_crowdsec/README.md).
-  Application-log acquisition remains separate.
+  [CrowdSec role](../ansible/roles/k3s_crowdsec/README.md). The existing-host
+  production files provide split LAPI/agent startup and K3s acquisition. The
+  Docker rollback acquisition file remains under `docker/core/crowdsec/`.
+  Application-log acquisition is enabled only through the reviewed production
+  profile.
 - **`traefik/crowdsec-plugin/`**: the plugin-only image build context and
   non-fatal source-staging initializer used by the
   [Traefik role](../ansible/roles/k3s_traefik/README.md).

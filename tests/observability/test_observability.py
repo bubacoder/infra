@@ -44,6 +44,51 @@ class ObservabilityTests(unittest.TestCase):
             if obj["kind"] == "Service":
                 self.assertEqual(obj["spec"]["type"], "ClusterIP")
 
+    def test_optional_crowdsec_query_ingress_is_narrow_and_off_by_default(self):
+        baseline = self.by_name["NetworkPolicy", "observability-to-query"]
+        self.assertEqual(len(baseline["spec"]["ingress"][0]["from"]), 1)
+        raw = subprocess.check_output(
+            [
+                HELM,
+                "template",
+                "observability",
+                str(CHART),
+                "-n",
+                "observability",
+                "--set",
+                "query.crowdsec.enabled=true",
+                "--set",
+                "query.crowdsec.namespace=security-agent",
+            ],
+            text=True,
+        )
+        enabled = {(o["kind"], o["metadata"]["name"]): o for o in yaml.safe_load_all(raw)}
+        self.assertEqual(set(enabled), set(self.by_name))
+        changed = [key for key in enabled if enabled[key] != self.by_name[key]]
+        self.assertEqual(changed, [("NetworkPolicy", "observability-to-query")])
+        ingress = enabled["NetworkPolicy", "observability-to-query"]["spec"]["ingress"]
+        self.assertEqual(ingress[0]["ports"], [{"protocol": "TCP", "port": 8080}])
+        self.assertEqual(ingress[0]["from"][0], baseline["spec"]["ingress"][0]["from"][0])
+        self.assertEqual(
+            ingress[0]["from"][1],
+            {
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "security-agent"}},
+                "podSelector": {
+                    "matchLabels": {
+                        "app.kubernetes.io/name": "crowdsec-loki-agent",
+                        "app.kubernetes.io/component": "log-processor",
+                    }
+                },
+            },
+        )
+        invalid = subprocess.run(
+            [HELM, "template", "observability", str(CHART), "--set", "query.crowdsec.namespace=default"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(invalid.returncode, 0)
+
     def test_persistent_backends_and_no_privileged_or_host_network_pods(self):
         claims = [o for o in self.objects if o["kind"] == "PersistentVolumeClaim"]
         self.assertEqual(len(claims), 3)
@@ -76,7 +121,7 @@ class ObservabilityTests(unittest.TestCase):
         self.assertTrue(config["limits_config"]["max_line_size_truncate"])
         self.assertGreaterEqual(config["limits_config"]["ingestion_burst_size_mb"], 16)
 
-    def test_collector_is_allowlisted_and_has_bounded_durable_state(self):
+    def test_collector_covers_applications_and_has_bounded_durable_state(self):
         data = self.by_name["ConfigMap", "observability-fluent-bit"]["data"]
         config = data["fluent-bit.conf"]
         self.assertIn("Read_from_Head Off", config)
@@ -86,7 +131,9 @@ class ObservabilityTests(unittest.TestCase):
         self.assertIn("Skip_Long_Lines On", config)
         self.assertIn("multiline.parser cri", config)
         paths = next(line.strip().split(None, 1)[1] for line in config.splitlines() if line.strip().startswith("Path ")).split(",")
-        self.assertEqual(paths, ["/var/log/containers/*_observability-smoke_*.log"])
+        self.assertEqual(paths, ["/var/log/containers/*.log"])
+        self.assertIn("Exclude_Path ", config)
+        self.assertNotIn("*_security-*_*.log", config)
         self.assertIn("Keep_Log On", config)
         self.assertIn("Auto_Kubernetes_Labels Off", config)
         self.assertIn("Annotations Off", config)
@@ -123,7 +170,15 @@ class ObservabilityTests(unittest.TestCase):
         for namespace in ("kube-system", "kube-new", "cilium-secrets", "security-crowdsec", "default", "observability", "private-app"):
             path = f"/var/log/containers/pod_{namespace}_container-123.log"
             self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in exclusions), namespace)
-        for namespace in ("media-video-jellyfin", "observability-smoke", "new-app"):
+        for namespace in (
+            "media-video-jellyfin",
+            "observability-smoke",
+            "new-app",
+            "security-cloudflared",
+            "security-endlessh",
+            "security-frigate",
+            "security-wg-easy",
+        ):
             path = f"/var/log/containers/pod_{namespace}_container-123.log"
             self.assertFalse(any(fnmatch.fnmatchcase(path, pattern) for pattern in exclusions), namespace)
 

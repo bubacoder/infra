@@ -16,18 +16,18 @@ tasks:
   test:
     desc: Run Go and Python unit tests
     cmds:
-      - go -C tools/labctl test ./...
+      - task: test-go
       - uv run --with-requirements scripts/requirements.txt python3 -m unittest discover --start-directory tests --top-level-directory .
 
   test-go:
-    desc: Run all labctl Go tests
+    desc: Run all labctl and Konverter Go tests
     cmds:
       - go -C tools/labctl test ./...
 
   test-labctl:
-    desc: Run labctl Go tests and validate the example profile
+    desc: Run labctl and Konverter Go tests and validate the example profile
     cmds:
-      - go -C tools/labctl test ./cmd/labctl ./internal/labctl
+      - task: test-go
       - scripts/labctl config validate --config config-example/profiles/docker-host/services.yaml
 
   test-compose:
@@ -44,7 +44,7 @@ tasks:
     desc: Build the labctl Go binary
     sources:
       - tools/labctl/cmd/labctl/**/*.go
-      - tools/labctl/internal/labctl/**/*.go
+      - tools/labctl/internal/**/*.go
       - tools/labctl/go.mod
       - tools/labctl/go.sum
     generates:

@@ -1,0 +1,11 @@
+name: synthetic-tmpfs
+services:
+  worker:
+    image: busybox:1.37.0
+    command: [sleep, '3600']
+    tmpfs:
+      - /plain
+      - '${SYNTHETIC_TMPFS:-/scratch:size=4m}'
+  control:
+    image: busybox:1.37.0
+    command: [sleep, '3600']

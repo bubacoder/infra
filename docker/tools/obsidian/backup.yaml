@@ -1,6 +1,8 @@
 version: 1
 files:
   ignore:
+    # Exclude old vault directories in /config; the live /vaults bind is backed up separately.
+    - /obsidian/vaults
     # Desktop and Electron rendering caches are recreated; retain IndexedDB and application state.
     - /obsidian/.cache
     - /obsidian/.config/obsidian/Cache

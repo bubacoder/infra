@@ -12,7 +12,9 @@ services:
       # SQLite is on local storage; WAL avoids read stalls during blocklist writes.
       USE_WAL: "true"
       # https://app.crowdsec.net/hub/collections
-      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve Dominic-Wagner/vaultwarden LePresidente/jellyfin crowdsecurity/endlessh firix/authentik"
+      COLLECTIONS: "${CROWDSEC_COLLECTIONS-crowdsecurity/traefik crowdsecurity/http-cve Dominic-Wagner/vaultwarden LePresidente/jellyfin crowdsecurity/endlessh firix/authentik}"
+      DISABLE_ONLINE_API: ${CROWDSEC_DISABLE_ONLINE_API:-false}
+      DISABLE_AGENT: ${CROWDSEC_DISABLE_AGENT:-false}
     volumes:
       - ./config/acquis.yaml:/etc/crowdsec/acquis.yaml
       - ${DOCKER_VOLUMES}/crowdsec/etc:/etc/crowdsec
@@ -24,6 +26,8 @@ services:
       - ${DOCKER_VOLUMES}/vaultwarden/vaultwarden.log:/var/log/vaultwarden.log:ro
       - ${DOCKER_VOLUMES}/jellyfin/log:/var/log/jellyfin:ro
       - ${DOCKER_VOLUMES}/endlessh/logs/endlessh:/var/log/endlessh:ro
+      # K3s CRI logs for the Traefik access-log acquisition above.
+      - /var/log/pods:/var/log/pods:ro
     networks:
       - proxy
     labels:
