@@ -112,6 +112,12 @@ class BackupConfigTests(BackupTestCase):
         with self.assertRaises(BackupError):
             config.load_target("tools/vaultwarden", self.root)
 
+    def test_crowdsec_target_uses_its_own_sqlite_database_and_agent_state(self) -> None:
+        target = config.load_target("core/crowdsec")
+        self.assertEqual(target["database"], "crowdsec/data/crowdsec.db")
+        self.assertEqual(target["paired_root"], "crowdsec")
+        self.assertIn("agent/etc/hub/.index.json", target["paired_files"])
+
     def test_gitea_target_requires_its_own_database_and_paired_paths(self) -> None:
         path = self.definition(
             "dev/gitea",

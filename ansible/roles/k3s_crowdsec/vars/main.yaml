@@ -1,10 +1,29 @@
 ---
 k3s_crowdsec: "{{ bootstrap.k3s.crowdsec | default({'enabled': false}) }}" # noqa: var-naming[no-role-prefix] -- compiler profile interface
+k3s_crowdsec_existing_host: false
+k3s_crowdsec_forward_enabled: false
+k3s_crowdsec_start_enabled: true
+k3s_crowdsec_input_dir: "{{ hostvars.localhost.bootstrap_input_dir | default('') }}"
 k3s_crowdsec_directory: /var/lib/rancher/k3s/bootstrap-crowdsec
-k3s_crowdsec_resources:
+k3s_crowdsec_resource_catalog:
   - {kind: namespace, name: "{{ k3s_crowdsec.namespace }}", file: namespace.yaml}
   - {kind: configmap, name: bootstrap-crowdsec, file: configmap.yaml}
   - {kind: persistentvolumeclaim, name: bootstrap-crowdsec, file: pvc.yaml}
   - {kind: service, name: bootstrap-crowdsec, file: service.yaml}
-  - {kind: networkpolicy, name: bootstrap-crowdsec, file: networkpolicy.yaml, api_version: networking.k8s.io/v1}
-  - {kind: deployment, name: bootstrap-crowdsec, file: deployment.yaml, api_version: apps/v1}
+  - {kind: networkpolicy, name: bootstrap-crowdsec, file: networkpolicy.yaml, api_version: networking.k8s.io/v1, bootstrap_only: true}
+  - {kind: ciliumnetworkpolicy, name: bootstrap-crowdsec-host, file: ciliumnetworkpolicy.yaml, api_version: cilium.io/v2, existing_host: true}
+  - {kind: deployment, name: bootstrap-crowdsec, file: deployment.yaml, api_version: apps/v1, start: true}
+k3s_crowdsec_common_resources: "{{ k3s_crowdsec_resource_catalog | rejectattr('existing_host', 'defined') | rejectattr('start', 'defined') | list }}"
+k3s_crowdsec_resources: >-
+  {{ (k3s_crowdsec_common_resources | rejectattr('bootstrap_only', 'defined') | list
+      if k3s_crowdsec_existing_host | bool else k3s_crowdsec_common_resources)
+     + (k3s_crowdsec_resource_catalog | selectattr('existing_host', 'defined') | list
+        if k3s_crowdsec_existing_host | bool else [])
+     + (k3s_crowdsec_resource_catalog | selectattr('start', 'defined') | list
+        if k3s_crowdsec_start_enabled | bool else []) }}
+k3s_crowdsec_staged_resources: >-
+  {{ (k3s_crowdsec_common_resources | rejectattr('bootstrap_only', 'defined') | list
+      if k3s_crowdsec_existing_host | bool else k3s_crowdsec_common_resources)
+     + (k3s_crowdsec_resource_catalog | selectattr('existing_host', 'defined') | list
+        if k3s_crowdsec_existing_host | bool else [])
+     + (k3s_crowdsec_resource_catalog | selectattr('start', 'defined') | list) }}

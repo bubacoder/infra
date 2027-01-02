@@ -1,0 +1,13 @@
+[Unit]
+Description=Forward host-only CrowdSec LAPI port to the K3s Service
+After=network-online.target k3s.service
+Wants=network-online.target k3s.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat TCP-LISTEN:7080,bind=127.0.0.1,fork,reuseaddr TCP:{{ k3s_crowdsec.lapi_cluster_ip }}:8080
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

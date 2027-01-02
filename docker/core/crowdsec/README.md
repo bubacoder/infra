@@ -10,9 +10,14 @@ the Docker socket or `core/docker-socket-proxy`.
 
 ## Kubernetes
 
-K3s uses the separately managed [bootstrap CrowdSec role](../../../ansible/roles/k3s_crowdsec/README.md).
-Its LAPI and Traefik integration do not yet provide application log acquisition
-or a detection agent; see the role guide for its security limitations.
+K3s uses the separately managed
+[bootstrap CrowdSec role](../../../ansible/roles/k3s_crowdsec/README.md).
+The existing-host production path keeps LAPI and the acquisition agent as
+separate workloads and preserves the host firewall bouncer endpoint. It is
+documented in the
+[CrowdSec production K3s migration runbook](../../../docs/crowdsec-k3s-migration.md).
+After cutover, the Docker definition remains only for rollback; do not start
+that writer while K3s owns LAPI/CAPI.
 
 ## Enforcement
 

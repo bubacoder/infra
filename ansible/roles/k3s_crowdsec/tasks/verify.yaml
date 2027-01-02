@@ -34,3 +34,36 @@
       register: k3s_crowdsec_key_stat
       changed_when: false
       failed_when: k3s_crowdsec_key_stat.stdout is not match('^65532:600:[1-9][0-9]*$')
+      when: not k3s_crowdsec_existing_host | bool
+
+    - name: Require an active loopback LAPI forward when enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-active, k3s-crowdsec-lapi-forward.service]
+      changed_when: false
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_enabled | bool
+
+    - name: Require the host firewall bouncer to remain active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, crowdsec-firewall-bouncer.service]
+      changed_when: false
+      when: k3s_crowdsec_existing_host | bool
+
+    - name: Check migrated LAPI identity files without reading their values
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec.namespace }}", exec, deployment/bootstrap-crowdsec, --, stat, '-c', '%u:%a:%s', "{{ item }}"]
+      loop:
+        - /data/local_api_credentials.yaml
+        - /data/online_api_credentials.yaml
+        - /data/console.yaml
+        - /data/crowdsec.db
+      register: k3s_crowdsec_identity_stat
+      changed_when: false
+      failed_when: >-
+        k3s_crowdsec_identity_stat.stdout is not match(
+          '^65532:' ~ ('6[46]0' if item == '/data/crowdsec.db' else '600') ~ ':[1-9][0-9]*$')
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec.online_api | bool or item != '/data/online_api_credentials.yaml'
+        - k3s_crowdsec.console | bool or item != '/data/console.yaml'

@@ -1,7 +1,9 @@
 # CrowdSec ingress validation
 
 Use the [role guide](../ansible/roles/k3s_crowdsec/README.md) to configure the
-opt-in LAPI and Traefik integration and to run the bounded update. The role
+opt-in LAPI and Traefik integration and to run the bounded update. For the
+existing-host production LAPI/agent split and host firewall migration, use the
+[CrowdSec production K3s runbook](crowdsec-k3s-migration.md) instead. The role
 verifies owned resources, configuration, bound storage, controller rollout,
 plugin and key presence, and certificate hostname and validity. These checks do
 not substitute for request-level enforcement.
@@ -25,8 +27,10 @@ production client as part of this test.
 
 ## Limits
 
-- Application-log acquisition remains deferred; manual or community decisions
-  do not provide application-specific local detection coverage.
+- Application-log acquisition remains deferred in the acquisition-free
+  bootstrap profile; the existing-host production profile adds host SSH and
+  K3s Traefik logs after its reviewed cutover. Manual or community decisions do
+  not provide application-specific local detection coverage.
 - Real external-client IP preservation, external denial and upstream proxy
   trust require separate tests through the actual internet-facing path.
 - Isolated tests do not establish live LAPI failure behavior.

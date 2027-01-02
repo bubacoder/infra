@@ -114,6 +114,10 @@ share the lock. The Kopia UI or a direct snapshot command bypasses that coordina
 | `security/wg-easy` | `database.sqlite3` | [wg-easy](../docker/security/wg-easy/README.md#recovery) |
 | `automation/homeassistant` | `homeassistant.tar`, `database.sqlite3` | [Home Assistant](../docker/automation/homeassistant/README.md#recovery) |
 | `ai/qdrant` | `full.snapshot`, `inventory.json` | [Qdrant](../docker/ai/qdrant/README.md#recovery-and-post-restore-check) |
+| `core/crowdsec` | `database.sqlite3` | [CrowdSec recovery](crowdsec-k3s-migration.md#restore-crowdsec-state) |
+
+CrowdSec is included in the scheduled set after its K3s claims and first
+verified export; Colony now schedules 14 targets including Home Assistant.
 
 Every export includes `manifest.json` with artifact sizes and SHA-256 hashes.
 Export IDs are independent of Compose directory categories. In particular,

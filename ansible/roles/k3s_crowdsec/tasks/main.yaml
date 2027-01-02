@@ -6,8 +6,23 @@
     k3s_traefik_directory: "{{ k3s_crowdsec_directory }}"
     k3s_traefik_namespace: "{{ k3s_crowdsec.namespace }}"
     k3s_traefik_manager: infra-bootstrap-crowdsec
-    k3s_traefik_resources: "{{ k3s_crowdsec_resources }}"
+    k3s_traefik_resources: "{{ k3s_crowdsec_staged_resources }}"
   block:
+    - name: Validate explicit existing-host scope
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec.enabled | default(false)
+          - k3s_crowdsec_existing_host | bool
+          - k3s_crowdsec.namespace is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
+          - not k3s_crowdsec.namespace.startswith('kube-')
+          - k3s_crowdsec.namespace != 'default'
+          - k3s_crowdsec.lapi_cluster_ip is match('^[0-9.]+$')
+          - k3s_crowdsec.online_api is boolean
+          - k3s_crowdsec.console is boolean
+          - k3s_crowdsec.sharing is boolean
+        fail_msg: Select the existing-host compiler profile with a stable LAPI ClusterIP.
+      when: k3s_crowdsec_existing_host | bool
+
     - name: Validate explicit bootstrap scope before inspecting or changing resources
       ansible.builtin.assert:
         that:
@@ -21,6 +36,7 @@
           - not k3s_crowdsec.namespace.startswith('kube-')
           - k3s_crowdsec.namespace != 'default'
         fail_msg: Select the compiler-validated CrowdSec profile and ordered roles.
+      when: not k3s_crowdsec_existing_host | bool
     - name: Inspect exact resource identities and private recovery paths
       ansible.builtin.include_tasks: "{{ role_path }}/../k3s_traefik/tasks/inspect.yaml"
     - name: Require the configured storage class
@@ -37,7 +53,7 @@
       ansible.builtin.assert:
         that:
           - (k3s_crowdsec_claim.stdout | from_json).spec.storageClassName == k3s_crowdsec.storage_class
-          - (k3s_crowdsec_claim.stdout | from_json).spec.resources.requests.storage == (lookup('ansible.builtin.file', hostvars.localhost.bootstrap_input_dir + '/k3s-crowdsec-pvc.yaml') | from_yaml).spec.resources.requests.storage
+          - (k3s_crowdsec_claim.stdout | from_json).spec.resources.requests.storage == (lookup('ansible.builtin.file', k3s_crowdsec_input_dir + '/k3s-crowdsec-pvc.yaml') | from_yaml).spec.resources.requests.storage
         fail_msg: Preserve existing CrowdSec storage; resizing/migration requires separate approval.
       when: "'persistentvolumeclaim' in k3s_traefik_receipt.uids"
     - name: Create the private CrowdSec management directory
@@ -57,12 +73,12 @@
       no_log: true
     - name: Stage compiler-generated native manifests verbatim
       ansible.builtin.copy:
-        src: "{{ hostvars.localhost.bootstrap_input_dir }}/k3s-crowdsec-{{ item.file }}"
+        src: "{{ k3s_crowdsec_input_dir }}/k3s-crowdsec-{{ item.file }}"
         dest: "{{ k3s_crowdsec_directory }}/{{ item.file }}"
         owner: root
         group: root
         mode: '0600'
-      loop: "{{ k3s_crowdsec_resources }}"
+      loop: "{{ k3s_crowdsec_staged_resources }}"
       loop_control:
         label: "{{ item.kind }}"
     - name: Hand over only receipt-owned create writers before validating changed values
@@ -95,24 +111,146 @@
       loop_control:
         loop_var: k3s_traefik_resource
         label: "{{ k3s_traefik_resource.kind }}"
+    - name: Stop after staging the LAPI storage and network boundary
+      ansible.builtin.meta: end_role
+      when: not k3s_crowdsec_start_enabled | bool
+
     - name: Wait for the intended LAPI rollout before delivering its credential
       ansible.builtin.command:
         argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec.namespace }}", rollout, status, deployment/bootstrap-crowdsec, --timeout=300s]
       changed_when: false
+      when: not k3s_crowdsec_existing_host | bool
+
+    - name: Wait for the intended production LAPI rollout
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec.namespace }}", rollout, status, deployment/bootstrap-crowdsec, --timeout=300s]
+      changed_when: false
+      when: k3s_crowdsec_existing_host | bool
     - name: Transfer the generated bouncer credential privately within Ansible
       ansible.builtin.command:
         argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec.namespace }}", exec, deployment/bootstrap-crowdsec, --, cat, /data/bouncer-key]
       register: k3s_crowdsec_key_result
       changed_when: false
       no_log: true
+      when: not k3s_crowdsec_existing_host | bool
     - name: Retain the credential only as a redacted in-memory fact for Traefik
       ansible.builtin.set_fact:
         k3s_crowdsec_bouncer_key: "{{ k3s_crowdsec_key_result.stdout }}"
       no_log: true
+      when: not k3s_crowdsec_existing_host | bool
     - name: Validate the generated key without exposing it
       ansible.builtin.assert:
         that:
           - k3s_crowdsec_bouncer_key is match('^[A-Za-z0-9+/]{32,}={0,2}$')
       no_log: true
+      when: not k3s_crowdsec_existing_host | bool
+
+    - name: Inspect an existing LAPI forward unit before replacing it
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s-crowdsec-lapi-forward.service
+        follow: false
+        get_checksum: false
+      register: k3s_crowdsec_forward_state
+      when: k3s_crowdsec_existing_host | bool
+
+    - name: Read an existing LAPI forward unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/k3s-crowdsec-lapi-forward.service
+      register: k3s_crowdsec_forward_existing
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_state.stat.exists
+
+    - name: Refuse to overwrite a foreign LAPI forward unit
+      ansible.builtin.assert:
+        that:
+          - "'CrowdSec LAPI' in (k3s_crowdsec_forward_existing.content | b64decode)"
+        fail_msg: An existing LAPI forward unit is not managed by this role.
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_state.stat.exists
+
+    - name: Install the loopback-only LAPI forward for the host firewall bouncer
+      ansible.builtin.template:
+        src: k3s-crowdsec-lapi-forward.service.j2
+        dest: /etc/systemd/system/k3s-crowdsec-lapi-forward.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: k3s_crowdsec_existing_host | bool
+      register: k3s_crowdsec_forward_unit
+
+    - name: Inspect an existing bouncer K3s drop-in before replacing it
+      ansible.builtin.stat:
+        path: /etc/systemd/system/crowdsec-firewall-bouncer.service.d/k3s.conf
+        follow: false
+        get_checksum: false
+      register: k3s_crowdsec_bouncer_dropin_state
+      when: k3s_crowdsec_existing_host | bool
+
+    - name: Read an existing bouncer K3s drop-in
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/crowdsec-firewall-bouncer.service.d/k3s.conf
+      register: k3s_crowdsec_bouncer_dropin_existing
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_bouncer_dropin_state.stat.exists
+
+    - name: Refuse to overwrite a foreign bouncer K3s drop-in
+      ansible.builtin.assert:
+        that:
+          - "'k3s-crowdsec-lapi-forward' in (k3s_crowdsec_bouncer_dropin_existing.content | b64decode)"
+        fail_msg: An existing bouncer K3s drop-in is not managed by this role.
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_bouncer_dropin_state.stat.exists
+
+    - name: Order host firewall enforcement after K3s and the LAPI forward
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/crowdsec-firewall-bouncer.service.d/k3s.conf
+        content: |
+          [Unit]
+          After=k3s.service k3s-crowdsec-lapi-forward.service
+          Wants=k3s.service k3s-crowdsec-lapi-forward.service
+        owner: root
+        group: root
+        mode: "0644"
+      when: k3s_crowdsec_existing_host | bool
+      register: k3s_crowdsec_bouncer_ordering
+
+    - name: Reload host units without restarting enforcement during staging
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_unit is changed or k3s_crowdsec_bouncer_ordering is changed
+
+    - name: Activate the loopback LAPI forward only in the approved cutover
+      ansible.builtin.systemd_service:
+        name: k3s-crowdsec-lapi-forward.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_enabled | bool
+        - not ansible_check_mode
+
+    - name: Require the loopback LAPI endpoint after activation
+      ansible.builtin.uri:
+        url: http://127.0.0.1:7080/health
+        status_code: 200
+        timeout: 5
+        use_proxy: false
+      register: k3s_crowdsec_forward_health
+      until: k3s_crowdsec_forward_health.status | default(0) == 200
+      retries: 30
+      delay: 2
+      no_log: true
+      when:
+        - k3s_crowdsec_existing_host | bool
+        - k3s_crowdsec_forward_enabled | bool
+        - not ansible_check_mode
+
     - name: Independently verify owned configuration and readiness
       ansible.builtin.include_tasks: verify.yaml

@@ -4,7 +4,34 @@ Opt-in native Kubernetes LAPI and Traefik bouncer integration. Docker CrowdSec
 and its credentials are not moved, adopted or changed. No application route is
 changed by this role, and no Konverter change is required.
 
-## Explicit profile
+## Existing-host production split
+
+The acquisition-free bootstrap profile above is unchanged. The existing-host
+production migration uses a separate LAPI and agent design:
+
+- The LAPI remains non-root, single-replica and persistent, but receives the
+  migrated database, CAPI/console identity and console settings. It does not
+  install the Traefik plugin.
+- A companion [agent role](../k3s_crowdsec_agent/README.md) runs acquisition
+  separately, so parser/acquisition changes do not restart LAPI.
+- A loopback-only forward preserves the host firewall bouncer's existing LAPI
+  endpoint. A stable, explicitly selected Service ClusterIP is required.
+- The companion `k3s-crowdsec.yaml` playbook supports a staging run
+  (`k3s_crowdsec_start_enabled=false`) and a separately acknowledged fenced
+  cutover. It must not be used to start a second LAPI/CAPI writer.
+- Production uses a single CiliumNetworkPolicy for LAPI: host traffic for the
+  loopback forward and kubelet probes, plus the agent Pod. The bootstrap
+  NetworkPolicy shape remains unchanged.
+- Production runs LAPI as UID 65532 with primary GID 1000 so the existing
+  unprivileged host backup identity can read the SQLite database through its
+  group without making credentials world-readable.
+- Credentials and migrated state are never rendered into public manifests.
+  The migration helper validates a consistent SQLite export and refuses
+  non-empty or differently-migrated destination claims.
+
+See [the production migration runbook](../../../docs/crowdsec-k3s-migration.md)
+for staging, restore, activation and rollback. The bootstrap commands below
+continue to apply only to the acquisition-free profile.
 
 Add `k3s_crowdsec` after `k3s` and before `k3s_traefik` in the existing private
 bootstrap source. Keep all existing Traefik settings and add `publicaccess` to

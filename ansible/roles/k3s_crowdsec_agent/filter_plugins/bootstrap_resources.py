@@ -1,0 +1,1 @@
+../../k3s_crowdsec/filter_plugins/bootstrap_resources.py

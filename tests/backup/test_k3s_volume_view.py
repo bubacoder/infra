@@ -17,6 +17,18 @@ class K3sVolumeViewTests(BackupTestCase):
             "homeassistant",
         )
         self.assertEqual(
+            k3s_volume_view.derive_target("security-crowdsec", "data-x", ["/data"], Counter({"security-crowdsec": 2})),
+            "crowdsec/data",
+        )
+        self.assertEqual(
+            k3s_volume_view.derive_target("security-crowdsec", "agent-x", ["/etc/crowdsec"], Counter({"security-crowdsec": 2})),
+            "crowdsec/agent",
+        )
+        self.assertEqual(
+            k3s_volume_view.derive_target("security-crowdsec", "agent-x", ["/var/lib/crowdsec/data"], Counter({"security-crowdsec": 2})),
+            "crowdsec/agent",
+        )
+        self.assertEqual(
             k3s_volume_view.derive_target("core-authentik", "data-x", ["/var/lib/postgresql/data"], Counter({"core-authentik": 4})),
             "authentik/postgresql",
         )

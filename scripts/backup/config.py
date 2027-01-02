@@ -23,6 +23,7 @@ BACKUP_SERVICES = (
     "media/photo/immich",
     "security/wg-easy",
     "ai/qdrant",
+    "core/crowdsec",
 )
 
 # Export IDs are persistent storage identities, not Compose directory paths.

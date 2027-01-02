@@ -52,6 +52,9 @@ TARGET_OVERRIDES = {
     ("media-photo-immich", "/var/lib/postgresql/data"): "immich/postgres",
     ("automation-n8n", "/var/lib/postgresql/data"): "n8n/postgres-data",
     ("security-wg-easy", "/etc/wireguard"): "wg-easy-v15",
+    ("security-crowdsec", "/data"): "crowdsec/data",
+    ("security-crowdsec", "/etc/crowdsec"): "crowdsec/agent",
+    ("security-crowdsec", "/var/lib/crowdsec/data"): "crowdsec/agent",
     ("tools-mattermost", "/mattermost/client/plugins"): "mattermost/client-plugins",
 }
 HOST_ENTRIES = (

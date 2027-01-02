@@ -1,0 +1,17 @@
+---
+k3s_crowdsec_agent: "{{ bootstrap.k3s.crowdsec_agent | default({'enabled': false}) }}" # noqa: var-naming[no-role-prefix] -- compiler profile interface
+k3s_crowdsec_agent_directory: /var/lib/rancher/k3s/bootstrap-crowdsec-agent
+k3s_crowdsec_agent_input_dir: "{{ hostvars.localhost.bootstrap_input_dir | default('') }}"
+k3s_crowdsec_agent_credentials_file: ""
+k3s_crowdsec_agent_start_enabled: true
+k3s_crowdsec_agent_lapi_url: "http://bootstrap-crowdsec.{{ k3s_crowdsec_agent.namespace }}.svc:8080/"
+k3s_crowdsec_agent_resources:
+  - {kind: configmap, name: bootstrap-crowdsec-agent, file: agent-configmap.yaml}
+  - {kind: persistentvolumeclaim, name: bootstrap-crowdsec-agent, file: agent-pvc.yaml}
+  - {kind: secret, name: bootstrap-crowdsec-agent-api, file: agent-secret.yaml, api_version: v1, start: true}
+  - {kind: networkpolicy, name: bootstrap-crowdsec-agent, file: agent-networkpolicy.yaml, api_version: networking.k8s.io/v1, start: true}
+  - {kind: deployment, name: bootstrap-crowdsec-agent, file: agent-deployment.yaml, api_version: apps/v1, start: true}
+k3s_crowdsec_agent_active_resources: >-
+  {{ k3s_crowdsec_agent_resources | rejectattr('start', 'defined') | list
+     + (k3s_crowdsec_agent_resources | selectattr('start', 'defined') | list
+        if k3s_crowdsec_agent_start_enabled | bool else []) }}

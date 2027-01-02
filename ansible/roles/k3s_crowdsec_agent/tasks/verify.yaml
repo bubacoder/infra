@@ -1,0 +1,49 @@
+---
+- name: Verify the agent without reading credential values
+  become: true
+  vars:
+    k3s_traefik_directory: "{{ k3s_crowdsec_agent_directory }}"
+    k3s_traefik_namespace: "{{ k3s_crowdsec_agent.namespace }}"
+    k3s_traefik_manager: infra-bootstrap-crowdsec-agent
+    k3s_traefik_resources: "{{ k3s_crowdsec_agent_active_resources }}"
+  block:
+    - name: Inspect the cluster-bound resource ownership
+      ansible.builtin.include_tasks: "{{ role_path }}/../k3s_traefik/tasks/inspect.yaml"
+
+    - name: Require a complete installation receipt
+      ansible.builtin.assert:
+        that:
+          - k3s_traefik_paths.results[1].stat.exists
+          - k3s_traefik_receipt.uids | length == k3s_crowdsec_agent_active_resources | length
+
+    - name: Check applied public resources without reading Secret data
+      ansible.builtin.include_tasks: verify-resource.yaml
+      loop: "{{ k3s_crowdsec_agent_active_resources | rejectattr('kind', 'equalto', 'secret') | list }}"
+      loop_control:
+        loop_var: k3s_crowdsec_agent_verify_resource
+        label: "{{ k3s_crowdsec_agent_verify_resource.kind }}"
+
+    - name: Require a ready agent deployment
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec_agent.namespace }}", rollout, status, deployment/bootstrap-crowdsec-agent, --timeout=180s]
+      changed_when: false
+
+    - name: Require bound persistent storage
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, "--namespace={{ k3s_crowdsec_agent.namespace }}", wait, '--for=jsonpath={.status.phase}=Bound', pvc/bootstrap-crowdsec-agent, --timeout=60s]
+      changed_when: false
+
+    - name: Check the private staged Secret metadata only
+      ansible.builtin.stat:
+        path: "{{ k3s_crowdsec_agent_directory }}/agent-secret.yaml"
+        follow: false
+        get_checksum: false
+      register: k3s_crowdsec_agent_secret_stat
+
+    - name: Require owner-private Secret staging
+      ansible.builtin.assert:
+        that:
+          - k3s_crowdsec_agent_secret_stat.stat.isreg
+          - not k3s_crowdsec_agent_secret_stat.stat.islnk
+          - k3s_crowdsec_agent_secret_stat.stat.mode == '0600'
+          - k3s_crowdsec_agent_secret_stat.stat.uid == 0
