@@ -1,7 +1,7 @@
 version: 1
 files:
   ignore:
-    # The vault is a live host mount backed by Kopia's separate repos source.
+    # Exclude old vault directories in /config; the live /vaults bind is backed up separately.
     - /obsidian/vaults
     # Desktop and Electron rendering caches are recreated; retain IndexedDB and application state.
     - /obsidian/.cache
