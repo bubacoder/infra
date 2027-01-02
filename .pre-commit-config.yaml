@@ -74,8 +74,9 @@ repos:
     rev: 45.43.8
     hooks:
       - id: renovate-config-validator
-        # TODO Old nodeenv (v0.13.4) does not support "lts" - remove after Ubuntu upgrade, which contains at least v1.6.0
-        language_version: "22.17.1"
+        # Renovate 45 requires Node >= 24.22.3; old nodeenv (v0.13.4) does not support "lts",
+        # so pin an exact version - remove after Ubuntu upgrade, which contains at least v1.6.0
+        language_version: "24.24.0"
 
   # pre-commit git hooks to take care of Terraform configurations
   - repo: https://github.com/antonbabenko/pre-commit-terraform
